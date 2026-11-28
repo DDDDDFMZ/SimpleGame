@@ -2,14 +2,25 @@ extends SceneTree
 
 
 func _initialize() -> void:
-	var select_scene: Node = load("res://main/level_select.tscn").instantiate()
-	root.add_child(select_scene)
-	await process_frame
 	var gs := root.get_node_or_null("GameState")
 	if gs == null:
 		printerr("GameState autoload missing")
 		quit(1)
 		return
+	# Let the GameState autoload finish its first load before simulating first launch.
+	await process_frame
+	# First launch should prompt for an origin before the contract board is usable.
+	gs.origin_chosen = false
+	var select_scene: Node = load("res://main/level_select.tscn").instantiate()
+	root.add_child(select_scene)
+	await process_frame
+	if not select_scene.origin_panel.visible:
+		printerr("origin panel should open on first launch")
+		quit(1)
+		return
+	gs.origin_chosen = true
+	select_scene.origin_panel.visible = false
+	select_scene.queue_redraw()
 	select_scene._open_settings()
 	if not select_scene.settings_panel.visible:
 		printerr("settings overlay should open")

@@ -11,6 +11,8 @@ var unlocked_guilds: Array = ["iron"]
 var guild_favor: Dictionary = {"iron": 0, "verdant": 0, "arcane": 0}
 var best_endless: Dictionary = {"score": 0, "waves": 0}
 var endless_unlocked: bool = false
+var origin_id: String = "iron_veteran"
+var origin_chosen: bool = false
 var selected_contract: int = 1
 var endless_mode: bool = false
 var tutorial_seen: bool = false
@@ -42,14 +44,19 @@ func _defaults() -> Dictionary:
 				starting_guilds.append(guild_id)
 	if starting_guilds.is_empty():
 		starting_guilds = ["iron"]
+	var default_origin := "iron_veteran"
+	if game_data != null and not game_data.origin_defs.has(default_origin) and not game_data.origin_order.is_empty():
+		default_origin = String(game_data.origin_order[0])
 	return {
-		"version": 4,
+		"version": 5,
 		"unlocked_contracts": [1],
 		"stars": {},
 		"unlocked_guilds": starting_guilds,
 		"guild_favor": favor if not favor.is_empty() else {"iron": 0},
 		"best_endless": {"score": 0, "waves": 0},
 		"endless_unlocked": false,
+		"origin_id": default_origin,
+		"origin_chosen": false,
 		"tutorial_seen": false,
 	}
 
@@ -75,13 +82,26 @@ func _load() -> void:
 	load_status = String(save_service.last_status) if save_service != null else "missing"
 	if loaded.is_empty():
 		loaded = _defaults()
-	elif int(loaded.get("version", 1)) < 4:
-		var merged := _defaults()
-		for key in merged:
-			if loaded.has(key):
-				merged[key] = loaded[key]
-		merged["version"] = 4
-		loaded = merged
+	else:
+		var loaded_version := int(loaded.get("version", 1))
+		if loaded_version < 4:
+			var merged := _defaults()
+			for key in merged:
+				if loaded.has(key):
+					merged[key] = loaded[key]
+			merged["version"] = 4
+			loaded = merged
+			loaded_version = 4
+		if loaded_version < 5:
+			var merged_v5 := _defaults()
+			for key in merged_v5:
+				if not loaded.has(key):
+					loaded[key] = merged_v5[key]
+			if not loaded.has("origin_id") or String(loaded.get("origin_id", "")) == "":
+				loaded["origin_id"] = String(merged_v5["origin_id"])
+			# Existing saves keep the current Iron Oath opening; don't prompt.
+			loaded["origin_chosen"] = true
+			loaded["version"] = 5
 	var settings_service := _settings_service()
 	if settings_service != null:
 		var legacy_settings: Variant = loaded.get("settings", {})
@@ -103,6 +123,10 @@ func _apply_loaded(loaded: Dictionary) -> void:
 	best_endless = loaded.get("best_endless", {"score": 0, "waves": 0})
 	endless_unlocked = bool(loaded.get("endless_unlocked", false))
 	tutorial_seen = bool(loaded.get("tutorial_seen", false))
+	origin_id = String(loaded.get("origin_id", "iron_veteran"))
+	if game_data != null and not game_data.origin_defs.has(origin_id):
+		origin_id = String(game_data.origin_order[0]) if not game_data.origin_order.is_empty() else "iron_veteran"
+	origin_chosen = bool(loaded.get("origin_chosen", true))
 	var order: Array = game_data.guild_order if game_data != null else ["iron"]
 	for guild_id in order:
 		if not guild_favor.has(guild_id):
@@ -114,13 +138,15 @@ func _apply_loaded(loaded: Dictionary) -> void:
 
 func save(make_backup: bool = true) -> bool:
 	var data := {
-		"version": 4,
+		"version": 5,
 		"unlocked_contracts": unlocked_contracts,
 		"stars": stars,
 		"unlocked_guilds": unlocked_guilds,
 		"guild_favor": guild_favor,
 		"best_endless": best_endless,
 		"endless_unlocked": endless_unlocked,
+		"origin_id": origin_id,
+		"origin_chosen": origin_chosen,
 		"tutorial_seen": tutorial_seen,
 	}
 	var save_service := _save_service()
@@ -157,11 +183,16 @@ func restore_backup(path: String) -> bool:
 	return true
 
 
-func new_game() -> bool:
+func new_game(p_origin_id: String = "iron_veteran") -> bool:
 	var save_service := _save_service()
 	if save_service == null:
 		return false
+	_ensure_data()
+	if game_data != null and not game_data.origin_defs.has(p_origin_id):
+		p_origin_id = origin_id if game_data.origin_defs.has(origin_id) else "iron_veteran"
 	var data := _defaults()
+	data["origin_id"] = p_origin_id
+	data["origin_chosen"] = true
 	data["tutorial_seen"] = false
 	var written: Dictionary = save_service.new_game_data(data)
 	if written.is_empty():
@@ -190,7 +221,26 @@ func profile() -> Dictionary:
 		"unlocked_guilds": unlocked_guilds.duplicate(),
 		"guild_favor": guild_favor.duplicate(),
 		"station_order": station_order(),
+		"origin_id": origin_id,
 	}
+
+
+func origin_name() -> String:
+	_ensure_data()
+	if game_data != null and game_data.origin_defs.has(origin_id):
+		return String(game_data.origin_defs[origin_id].get("name_cn", origin_id))
+	return origin_id
+
+
+func set_origin(p_origin_id: String) -> bool:
+	_ensure_data()
+	if game_data == null or not game_data.origin_defs.has(p_origin_id):
+		return false
+	origin_id = p_origin_id
+	origin_chosen = true
+	save()
+	progress_changed.emit()
+	return true
 
 
 func default_station_order() -> Array:
@@ -203,6 +253,9 @@ func _default_station_order() -> Array:
 		return []
 	var order: Array = []
 	for def_id in game_data.unit_order:
+		var def: Dictionary = game_data.unit_defs.get(String(def_id), {})
+		if not bool(def.get("recruitable", true)) or bool(def.get("hidden", false)):
+			continue
 		order.append(String(def_id))
 	order.sort_custom(func(a, b) -> bool:
 		var da: Dictionary = game_data.unit_defs.get(String(a), {})
@@ -338,5 +391,7 @@ func reset_progress() -> void:
 	guild_favor = defaults["guild_favor"]
 	best_endless = defaults["best_endless"]
 	endless_unlocked = false
+	origin_id = String(defaults["origin_id"])
+	origin_chosen = bool(defaults["origin_chosen"])
 	save()
 	progress_changed.emit()

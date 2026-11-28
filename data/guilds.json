@@ -9,22 +9,22 @@
     "sort_order": 0,
     "tiers": [
       {
-        "cost": 30,
+        "cost": 28,
         "cap": 1,
         "rank_gate": 0
       },
       {
-        "cost": 60,
+        "cost": 55,
         "cap": 2,
         "rank_gate": 0
       },
       {
-        "cost": 110,
+        "cost": 100,
         "cap": 2,
         "rank_gate": 1
       },
       {
-        "cost": 160,
+        "cost": 150,
         "cap": 1,
         "rank_gate": 2
       }
@@ -40,12 +40,12 @@
     "sort_order": 1,
     "tiers": [
       {
-        "cost": 30,
+        "cost": 34,
         "cap": 1,
         "rank_gate": 0
       },
       {
-        "cost": 60,
+        "cost": 55,
         "cap": 2,
         "rank_gate": 0
       },
@@ -55,7 +55,7 @@
         "rank_gate": 1
       },
       {
-        "cost": 160,
+        "cost": 150,
         "cap": 1,
         "rank_gate": 2
       }
@@ -71,7 +71,7 @@
     "sort_order": 2,
     "tiers": [
       {
-        "cost": 30,
+        "cost": 50,
         "cap": 1,
         "rank_gate": 0
       },
@@ -81,7 +81,7 @@
         "rank_gate": 0
       },
       {
-        "cost": 110,
+        "cost": 120,
         "cap": 2,
         "rank_gate": 1
       },

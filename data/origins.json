@@ -1,0 +1,32 @@
+{
+  "iron_veteran": {
+    "name_cn": "铁誓旧部",
+    "short_cn": "旧部",
+    "description_cn": "你在铁誓会当过边军，知道怎么把一排人钉在路中间。",
+    "starting_guild": "iron",
+    "free_tier0": true,
+    "company_veteran": "company_veteran",
+    "sort_order": 0,
+    "recommended": true
+  },
+  "verdant_ranger": {
+    "name_cn": "绿荫巡林客",
+    "short_cn": "巡林",
+    "description_cn": "你在雾沼边缘追过狼，习惯先看见敌人再拔刀。",
+    "starting_guild": "verdant",
+    "free_tier0": true,
+    "company_veteran": "company_veteran",
+    "sort_order": 1,
+    "recommended": false
+  },
+  "arcane_scholar": {
+    "name_cn": "星环游学者",
+    "short_cn": "游学",
+    "description_cn": "你在星环塔里抄过禁书，知道雾里的东西也有规律。",
+    "starting_guild": "arcane",
+    "free_tier0": true,
+    "company_veteran": "company_veteran",
+    "sort_order": 2,
+    "recommended": false
+  }
+}

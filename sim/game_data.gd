@@ -3,6 +3,7 @@ extends RefCounted
 
 const UNITS_PATH := "res://data/units.json"
 const GUILDS_PATH := "res://data/guilds.json"
+const ORIGINS_PATH := "res://data/origins.json"
 const BALANCE_PATH := "res://data/balance.json"
 const COUNTERS_PATH := "res://data/counters.json"
 const CAMPAIGN_PATH := "res://data/campaign.json"
@@ -18,6 +19,10 @@ const REQUIRED_GUILD_FIELDS := [
 	"name_cn", "short_cn", "identity_cn", "unlock_after", "sort_order", "tiers",
 ]
 const REQUIRED_TIER_FIELDS := ["cost", "cap", "rank_gate"]
+const REQUIRED_ORIGIN_FIELDS := [
+	"name_cn", "short_cn", "description_cn", "starting_guild",
+	"free_tier0", "company_veteran", "sort_order",
+]
 const REQUIRED_BALANCE := [
 	"base_pop", "pop_per_rank", "promo_kills", "promo_cost",
 	"wave_gold_base", "wave_gold_per_wave", "target_gold",
@@ -64,6 +69,7 @@ const KNOWN_BALANCE := [
 
 var units_path: String = UNITS_PATH
 var guilds_path: String = GUILDS_PATH
+var origins_path: String = ORIGINS_PATH
 var balance_path: String = BALANCE_PATH
 var counters_path: String = COUNTERS_PATH
 var campaign_path: String = CAMPAIGN_PATH
@@ -72,6 +78,8 @@ var unit_defs: Dictionary = {}
 var unit_order: Array = []
 var guild_defs: Dictionary = {}
 var guild_order: Array = []
+var origin_defs: Dictionary = {}
+var origin_order: Array = []
 var balance: Dictionary = {}
 var counters: Dictionary = {}
 var campaign: Dictionary = {}
@@ -83,9 +91,10 @@ var endless_path: String = ""
 var errors: Array = []
 
 
-func configure_paths(p_units: String = UNITS_PATH, p_guilds: String = GUILDS_PATH, p_balance: String = BALANCE_PATH, p_counters: String = COUNTERS_PATH, p_campaign: String = CAMPAIGN_PATH) -> void:
+func configure_paths(p_units: String = UNITS_PATH, p_guilds: String = GUILDS_PATH, p_balance: String = BALANCE_PATH, p_counters: String = COUNTERS_PATH, p_campaign: String = CAMPAIGN_PATH, p_origins: String = ORIGINS_PATH) -> void:
 	units_path = p_units
 	guilds_path = p_guilds
+	origins_path = p_origins
 	balance_path = p_balance
 	counters_path = p_counters
 	campaign_path = p_campaign
@@ -97,6 +106,8 @@ func load_all() -> bool:
 	unit_order.clear()
 	guild_defs.clear()
 	guild_order.clear()
+	origin_defs.clear()
+	origin_order.clear()
 	balance.clear()
 	counters.clear()
 	level_paths.clear()
@@ -106,6 +117,7 @@ func load_all() -> bool:
 
 	_load_units()
 	_load_guilds()
+	_load_origins()
 	_load_balance()
 	_load_counters()
 	_load_campaign()
@@ -191,6 +203,8 @@ func _load_units() -> void:
 			"relation_tier": _as_int(d.get("relation_tier"), 0),
 			"role": String(d.get("role", "")),
 			"recruitable": _as_bool(d.get("recruitable"), true),
+			"hidden": _as_bool(d.get("hidden"), false),
+			"enemy_pool": _as_bool(d.get("enemy_pool"), true),
 			"cost": _as_int(d.get("cost"), 0),
 			"pop": _as_int(d.get("pop"), 1),
 			"hp": _as_float(d.get("hp"), 100.0),
@@ -287,6 +301,45 @@ func _load_guilds() -> void:
 	guild_order.clear()
 	for entry in sortable:
 		guild_order.append(String(entry["id"]))
+
+
+func _load_origins() -> void:
+	var source := _read_json(origins_path)
+	for key in source:
+		var origin_id := String(key).strip_edges()
+		if origin_id == "":
+			errors.append("%s: empty origin id" % origins_path)
+			continue
+		var row: Variant = source[key]
+		if typeof(row) != TYPE_DICTIONARY:
+			errors.append("%s.%s: origin must be an object" % [origins_path, origin_id])
+			continue
+		var d: Dictionary = row
+		for field in REQUIRED_ORIGIN_FIELDS:
+			if not d.has(field):
+				errors.append("%s.%s: missing field %s" % [origins_path, origin_id, field])
+		origin_defs[origin_id] = {
+			"id": origin_id,
+			"name_cn": String(d.get("name_cn", origin_id)),
+			"short_cn": String(d.get("short_cn", d.get("name_cn", origin_id))),
+			"description_cn": String(d.get("description_cn", "")),
+			"starting_guild": String(d.get("starting_guild", "")),
+			"free_tier0": _as_bool(d.get("free_tier0"), true),
+			"company_veteran": String(d.get("company_veteran", "")),
+			"sort_order": _as_int(d.get("sort_order"), origin_order.size()),
+			"recommended": _as_bool(d.get("recommended"), false),
+		}
+	var sortable: Array = []
+	for origin_id in origin_defs:
+		sortable.append({"id": origin_id, "sort_order": int(origin_defs[origin_id]["sort_order"])})
+	sortable.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a["sort_order"]) == int(b["sort_order"]):
+			return String(a["id"]) < String(b["id"])
+		return int(a["sort_order"]) < int(b["sort_order"])
+	)
+	origin_order.clear()
+	for entry in sortable:
+		origin_order.append(String(entry["id"]))
 
 
 func _load_balance() -> void:
@@ -419,6 +472,23 @@ func _validate() -> void:
 	for unlock in unlock_guilds:
 		if not guild_defs.has(String(unlock.get("guild", ""))):
 			errors.append("%s: unlock references unknown guild %s" % [campaign_path, String(unlock.get("guild", ""))])
+	if origin_order.is_empty():
+		errors.append("%s: no origins loaded" % origins_path)
+	var seen_origin_guilds := {}
+	for origin_id in origin_order:
+		var origin: Dictionary = origin_defs[String(origin_id)]
+		var guild_id := String(origin.get("starting_guild", ""))
+		if not guild_defs.has(guild_id):
+			errors.append("%s.%s: unknown starting_guild %s" % [origins_path, origin_id, guild_id])
+		elif seen_origin_guilds.has(guild_id):
+			errors.append("%s.%s: duplicate starting_guild %s" % [origins_path, origin_id, guild_id])
+		else:
+			seen_origin_guilds[guild_id] = true
+		var veteran_id := String(origin.get("company_veteran", ""))
+		if veteran_id == "" or not unit_defs.has(veteran_id):
+			errors.append("%s.%s: unknown company_veteran %s" % [origins_path, origin_id, veteran_id])
+		elif bool(unit_defs[veteran_id].get("recruitable", true)):
+			errors.append("%s.%s: company_veteran must be non-recruitable" % [origins_path, origin_id])
 	for key in REQUIRED_BALANCE:
 		if not balance.has(key):
 			errors.append("%s: missing key %s" % [balance_path, key])

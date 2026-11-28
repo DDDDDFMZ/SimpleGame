@@ -340,6 +340,7 @@ func _draw_company() -> void:
 	var max_rank := int(snapshot.get("max_rank", 3))
 	draw_string(font, COMPANY_RECT.position + Vector2(12.0, 38.0), "声望 R%d   功勋 %d/%d（累计）   晋级 %d金" % [rank, fame, promo_kills, promo_cost], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#B8B0C8"))
 	draw_string(font, COMPANY_RECT.position + Vector2(12.0, 52.0), "下一级：%s" % _rank_effect(rank, max_rank), HORIZONTAL_ALIGNMENT_LEFT, 374.0, 7, Color("#D9A441"))
+	draw_string(font, COMPANY_RECT.position + Vector2(12.0, 66.0), "旧职：%s · 开局协会已建交 · 灰鸦老兵随队" % String(snapshot.get("origin_name", "铁誓旧部")), HORIZONTAL_ALIGNMENT_LEFT, 374.0, 7, Color("#8FD3C7"))
 	draw_rect(PROMOTE_RECT, Color("#252232"))
 	draw_rect(PROMOTE_RECT, Color("#D9A441") if rank < max_rank else Color("#4A4658"), false, 1.0)
 	draw_string(font, PROMOTE_RECT.position + Vector2(18.0, 15.0), "晋级 R%d" % mini(rank + 1, max_rank), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#E8D5A9") if rank < max_rank else Color("#6B6B6B"))

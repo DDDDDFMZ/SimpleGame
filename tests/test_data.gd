@@ -8,8 +8,12 @@ func _initialize() -> void:
 	var ok := data.load_all()
 	_check(ok, "GameData loads")
 	_check(data.errors.is_empty(), "GameData has no validation errors")
-	_check(data.unit_defs.size() == 8, "eight units loaded")
+	_check(data.unit_defs.size() == 9, "nine units loaded (8 recruitable + veteran)")
 	_check(data.guild_defs.size() == 3, "three guilds loaded")
+	_check(data.origin_defs.size() == 3, "three origins loaded")
+	_check(data.origin_defs["iron_veteran"]["starting_guild"] == "iron", "origin starting guild loaded")
+	_check(bool(data.unit_defs["company_veteran"]["hidden"]), "company veteran is hidden")
+	_check(not bool(data.unit_defs["company_veteran"]["enemy_pool"]), "company veteran is not in endless enemy pool")
 	_check(data.unit_defs.has("cleric"), "cleric present")
 	_check(data.unit_defs["swordsman"]["display_name_cn"] == "剑士", "Chinese unit display name loaded")
 	_check(float(data.unit_defs["swordsman"]["body_width"]) > 0.0, "unit collision body loaded")
@@ -77,7 +81,20 @@ func _test_negative_fixtures() -> void:
 	_check(_has_error(bad_balance, "unknown key typo_key"), "unknown balance key reports a path")
 	_check(_has_error(bad_balance, "base_pop must be numeric"), "balance type error reports a path")
 
-	for path in [bad_units_path, unknown_guild_path, bad_balance_path]:
+	var bad_origins_path := "user://test_bad_origins.json"
+	var origins_data: Variant = JSON.parse_string(FileAccess.get_file_as_string(GameData.ORIGINS_PATH))
+	var origins_dict: Dictionary = {}
+	if origins_data is Dictionary:
+		origins_dict = (origins_data as Dictionary).duplicate(true)
+	if origins_dict.has("iron_veteran"):
+		origins_dict["iron_veteran"]["starting_guild"] = "missing_guild"
+	_write_json(bad_origins_path, origins_dict)
+	var bad_origins := GameData.new()
+	bad_origins.configure_paths(GameData.UNITS_PATH, GameData.GUILDS_PATH, GameData.BALANCE_PATH, GameData.COUNTERS_PATH, GameData.CAMPAIGN_PATH, bad_origins_path)
+	_check(not bad_origins.load_all(), "origin with unknown starting guild is rejected")
+	_check(_has_error(bad_origins, "unknown starting_guild"), "bad origin reports a path")
+
+	for path in [bad_units_path, unknown_guild_path, bad_balance_path, bad_origins_path]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(String(path)))
 
 

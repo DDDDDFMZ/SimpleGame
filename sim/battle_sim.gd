@@ -20,8 +20,15 @@ var commands: Array = []
 var data: GameData
 var unit_defs: Dictionary = {}
 var guild_defs: Dictionary = {}
+var origin_defs: Dictionary = {}
 var unit_order: Array = []
 var guild_order: Array = []
+var origin_order: Array = []
+var origin_id: String = "iron_veteran"
+var origin_guild: String = "iron"
+var origin_name: String = "铁誓旧部"
+var origin_free_tier0: bool = true
+var company_veteran_id: String = "company_veteran"
 var promo_kills: Array = [1, 3, 5]
 var promo_cost: Array = [40, 80, 120]
 var counter_matrix: Dictionary = {}
@@ -110,8 +117,28 @@ func _init(p_seed: int = 1, p_base_hp: int = 20, p_base_damage: int = 1, p_level
 		data.load_all()
 	unit_defs = data.unit_defs
 	guild_defs = data.guild_defs
+	origin_defs = data.origin_defs
 	unit_order = data.unit_order
 	guild_order = data.guild_order
+	origin_order = data.origin_order
+	var wants_origin := p_profile.has("origin_id")
+	origin_id = String(p_profile.get("origin_id", ""))
+	if wants_origin:
+		if not origin_defs.has(origin_id) and not origin_order.is_empty():
+			origin_id = String(origin_order[0])
+		wants_origin = origin_defs.has(origin_id)
+	if wants_origin:
+		var origin_def: Dictionary = origin_defs[origin_id]
+		origin_guild = String(origin_def.get("starting_guild", ""))
+		origin_name = String(origin_def.get("name_cn", origin_id))
+		origin_free_tier0 = bool(origin_def.get("free_tier0", true))
+		company_veteran_id = String(origin_def.get("company_veteran", "company_veteran"))
+	else:
+		origin_id = ""
+		origin_guild = ""
+		origin_name = ""
+		origin_free_tier0 = false
+		company_veteran_id = ""
 	promo_kills = data.get_balance("promo_kills", [1, 3, 5])
 	promo_cost = data.get_balance("promo_cost", [40, 80, 120])
 	counter_matrix = data.counters
@@ -176,11 +203,22 @@ func _init(p_seed: int = 1, p_base_hp: int = 20, p_base_damage: int = 1, p_level
 
 	meta_unlocked_guilds = p_profile.get("unlocked_guilds", [])
 	guild_favor = p_profile.get("guild_favor", {})
-	level_available_guilds = level.get("available_guilds", guild_order)
+	level_available_guilds = (level.get("available_guilds", guild_order) as Array).duplicate()
+	if origin_guild != "" and not level_available_guilds.has(origin_guild):
+		level_available_guilds.append(origin_guild)
 	for guild_id in guild_order:
-		guild_tier[guild_id] = -1
+		guild_tier[guild_id] = 0 if origin_guild != "" and origin_free_tier0 and guild_id == origin_guild else -1
 		guild_usage[guild_id] = 0
 	_recompute_cap()
+	if origin_guild != "":
+		_spawn_company_veteran()
+
+
+func _station_eligible(def_id: String) -> bool:
+	if not unit_defs.has(def_id):
+		return false
+	var def: Dictionary = unit_defs[def_id]
+	return bool(def.get("recruitable", true)) and not bool(def.get("hidden", false))
 
 
 func _build_station_order(profile: Dictionary) -> Array:
@@ -189,7 +227,7 @@ func _build_station_order(profile: Dictionary) -> Array:
 	if custom is Array:
 		for value in custom:
 			var def_id := String(value)
-			if unit_defs.has(def_id) and not result.has(def_id):
+			if _station_eligible(def_id) and not result.has(def_id):
 				result.append(def_id)
 	var defaults: Array = unit_order.duplicate()
 	defaults.sort_custom(func(a, b) -> bool:
@@ -202,7 +240,7 @@ func _build_station_order(profile: Dictionary) -> Array:
 		return ra < rb
 	)
 	for def_id in defaults:
-		if not result.has(def_id):
+		if _station_eligible(String(def_id)) and not result.has(def_id):
 			result.append(String(def_id))
 	return result
 
@@ -221,6 +259,8 @@ func _guild_is_unlocked(guild_id: String) -> bool:
 		return false
 	if not level_available_guilds.has(guild_id):
 		return false
+	if origin_guild != "" and guild_id == origin_guild:
+		return true
 	if meta_unlocked_guilds.is_empty():
 		return true
 	return meta_unlocked_guilds.has(guild_id)
@@ -998,7 +1038,7 @@ func _apply_return_squad(unit_ids: Array) -> void:
 		u.path_index = 0
 
 
-func _spawn_unit(team: int, route_value: Variant, def_id: String, elite: bool = false, is_target: bool = false, wave_number: int = 0) -> void:
+func _spawn_unit(team: int, route_value: Variant, def_id: String, elite: bool = false, is_target: bool = false, wave_number: int = 0, free: bool = false) -> void:
 	if not unit_defs.has(def_id):
 		_error("未知职业")
 		return
@@ -1009,14 +1049,19 @@ func _spawn_unit(team: int, route_value: Variant, def_id: String, elite: bool = 
 	var route_id := String(spawn_data.get("id", ""))
 	var def: Dictionary
 	if team == PLAYER:
-		if economy_enabled and not _unit_unlocked(def_id):
+		if economy_enabled and not free and not _unit_unlocked(def_id):
 			_error("职业尚未解锁")
 			return
 		def = _effective_def(def_id)
 	else:
 		def = unit_defs[def_id]
 
-	if team == PLAYER and economy_enabled:
+	if team == PLAYER and free:
+		var free_pop := int(def.get("pop", 1))
+		if get_pop_used() + free_pop > pop_max:
+			_error("已达招募上限")
+			return
+	elif team == PLAYER and economy_enabled:
 		var cost := int(def.get("cost", 0))
 		var pop := int(def.get("pop", 1))
 		if gold < cost:
@@ -1035,7 +1080,8 @@ func _spawn_unit(team: int, route_value: Variant, def_id: String, elite: bool = 
 		route_cooldowns[def_id] = float(def.get("cooldown", 3.0))
 		spawn_cd[route_id] = route_cooldowns
 		var guild_id := String(def.get("guild", ""))
-		guild_usage[guild_id] = int(guild_usage.get(guild_id, 0)) + 1
+		if guild_id != "":
+			guild_usage[guild_id] = int(guild_usage.get(guild_id, 0)) + 1
 
 	var base_id := String(spawn_data.get("base", ""))
 	var spawn_pos := map_data.node_pos(base_id)
@@ -1058,6 +1104,17 @@ func _spawn_unit(team: int, route_value: Variant, def_id: String, elite: bool = 
 			unit.target_edge_s = _rally_target_s(unit, rally)
 	next_id += 1
 	units.append(unit)
+
+
+func _spawn_company_veteran() -> void:
+	if player_spawns.is_empty():
+		return
+	if company_veteran_id == "" or not unit_defs.has(company_veteran_id):
+		return
+	var spawn_id := String(player_spawns[0].get("id", ""))
+	if spawn_id == "":
+		return
+	_spawn_unit(PLAYER, spawn_id, company_veteran_id, false, false, 0, true)
 
 
 func _update_waves() -> void:
@@ -1115,7 +1172,12 @@ func _spawn_endless_wave(wave_number: int) -> void:
 		var remaining := budget - spent
 		var candidates: Array = []
 		for candidate_id in unit_order:
-			if unit_defs.has(candidate_id) and float(unit_defs[candidate_id].get("cost", 30)) <= remaining:
+			if not unit_defs.has(candidate_id):
+				continue
+			var candidate: Dictionary = unit_defs[candidate_id]
+			if not bool(candidate.get("enemy_pool", true)):
+				continue
+			if float(candidate.get("cost", 30)) <= remaining:
 				candidates.append(candidate_id)
 		if candidates.is_empty():
 			break
@@ -2007,6 +2069,8 @@ func _catalog() -> Array:
 		if not unit_defs.has(def_id):
 			continue
 		var base: Dictionary = unit_defs[def_id]
+		if bool(base.get("hidden", false)):
+			continue
 		var effective: Dictionary = _effective_def(def_id)
 		var guild_id := String(base.get("guild", ""))
 		var tier_needed := int(base.get("relation_tier", 0))
@@ -2210,6 +2274,9 @@ func get_snapshot() -> Dictionary:
 	return {
 		"tick": tick_count,
 		"elapsed": elapsed,
+		"origin_id": origin_id,
+		"origin_name": origin_name,
+		"origin_guild": origin_guild,
 		"base_hp": base_hp.duplicate(),
 		"base_hp_max": base_hp_max,
 		"base_damage": base_damage,

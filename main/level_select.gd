@@ -11,12 +11,14 @@ const SAVE_RECT := Rect2(56.0, 68.0, 528.0, 242.0)
 const SETTINGS_BUTTON := Rect2(548.0, 12.0, 72.0, 24.0)
 
 @onready var settings_panel: SettingsPanel = $SettingsPanel
+@onready var origin_panel = $OriginPanel
 
 var font: Font
 var levels: Array = []
 var contract_ids: Array = []
 var message: String = ""
 var save_panel_open: bool = false
+var pending_new_game: bool = false
 var backups: Array = []
 var selected_backup: int = 0
 var save_confirm: String = ""
@@ -35,7 +37,11 @@ func _ready() -> void:
 	elif GameState.load_status == "corrupt":
 		message = "主存档损坏且无可用备份，已使用默认进度"
 	settings_panel.closed.connect(queue_redraw)
+	origin_panel.origin_selected.connect(_on_origin_selected)
+	origin_panel.closed.connect(_on_origin_panel_closed)
 	queue_redraw()
+	if not GameState.origin_chosen:
+		call_deferred("_open_origin_panel", false)
 	if _has_map_editor_arg() and not GameState.map_editor_auto_opened:
 		GameState.map_editor_auto_opened = true
 		call_deferred("_open_map_editor", true)
@@ -59,6 +65,7 @@ func _draw() -> void:
 	draw_string(font, Vector2(30.0, 30.0), "灰港委托", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 22, Color("#E8D5A9"))
 	draw_string(font, Vector2(150.0, 30.0), "灰鸦小队 · 冒险者协会委托板", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color("#8A8498"))
 	draw_string(font, Vector2(30.0, 50.0), "选择一份委托，带上你的冒险者守住灰港。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color("#B8B0C8"))
+	draw_string(font, Vector2(430.0, 30.0), "旧职：%s" % GameState.origin_name(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#8FD3C7"))
 	draw_rect(SETTINGS_BUTTON, Color("#252232"))
 	draw_rect(SETTINGS_BUTTON, Color("#4A4658"), false, 1.0)
 	_center_text_in("设置 [O]", SETTINGS_BUTTON, 8, Color("#E8D5A9"))
@@ -249,10 +256,11 @@ func _apply_save_confirm() -> void:
 		else:
 			message = "恢复失败：备份文件无效"
 	elif action == "new":
-		if GameState.new_game():
-			message = "已开始新存档（旧进度已备份）"
-		else:
-			message = "新存档失败"
+		save_panel_open = false
+		pending_new_game = true
+		origin_panel.open(GameState.origin_id, true)
+		queue_redraw()
+		return
 	_refresh_backups()
 	queue_redraw()
 
@@ -276,8 +284,42 @@ func _open_settings() -> void:
 	settings_panel.open(0)
 
 
+func _open_origin_panel(for_new_game: bool) -> void:
+	pending_new_game = for_new_game
+	save_panel_open = false
+	save_confirm = ""
+	if settings_panel.visible:
+		settings_panel.close()
+	origin_panel.open(GameState.origin_id, for_new_game)
+	queue_redraw()
+
+
+func _on_origin_selected(origin_id: String) -> void:
+	var was_new_game := pending_new_game
+	pending_new_game = false
+	if was_new_game:
+		if GameState.new_game(origin_id):
+			message = "已开始新存档（旧进度已备份）"
+		else:
+			message = "新存档失败"
+	else:
+		if GameState.set_origin(origin_id):
+			message = "旧职已记录：%s" % GameState.origin_name()
+		else:
+			message = "旧职选择失败"
+	_refresh_backups()
+	queue_redraw()
+
+
+func _on_origin_panel_closed() -> void:
+	pending_new_game = false
+	queue_redraw()
+
+
 func _gui_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton) or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if origin_panel.visible:
 		return
 	if settings_panel.visible:
 		return
@@ -307,6 +349,8 @@ func _center_text_in(text: String, rect: Rect2, size: int, color: Color) -> void
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	if origin_panel.visible:
 		return
 	if settings_panel.visible:
 		return

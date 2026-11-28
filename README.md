@@ -4,10 +4,12 @@
 
 ## 当前状态
 
-M7.3（源码 0.7.3）：路径容量无上限 + 同行按路宽分排 + 友方相向避让/敌方不避让 + WASAPI 报错修复；不生成试玩包。
+M8.0（源码 0.8.0）：旧职出身 + 开局协会免费 T0 + 灰鸦老兵 + 存档 v5 + 协会费用 first pass；不生成试玩包。
 
-- 3 委托 + 无尽；关卡选择/星级/存档 v4
-- 8 职业、3 协会；关内金币/声望/协会；局外委托/协会解锁/人情
+- 3 委托 + 无尽；关卡选择/星级/存档 v5
+- 3 旧职出身：铁誓旧部/绿荫巡林客/星环游学者；出身协会开局免费 T0 且 C1 可用，其他协会仍可解锁
+- 每局 1 名隐藏“灰鸦老兵”，非可招募、不进图鉴/站位/无尽池，保证任何出身都有前排
+- 8 职业、3 协会；关内金币/声望/协会；局外委托/协会解锁/人情；协会费用已做轻量差异化
 - 俯视 2D 节点图：单玩家/单敌方基地，多出生路线与交汇；单位沿道路寻路并可反向
 - 相机 2D 平移/缩放 0.5–1.5×；2D 小地图与相机框同步；框选锚点可在道路外
 - 索敌：全兵种仅在自身射程 120% 内获取目标；不再无限同边追击，远程跨边只打射程内
@@ -22,7 +24,7 @@ M7.3（源码 0.7.3）：路径容量无上限 + 同行按路宽分排 + 友方�
 - 存档：主档 + 轮换备份 + 恢复 + 新存档（新档前自动备份）；恢复/新档不改设置
 - 全中文战斗 HUD、卡牌、tooltip、协会、结算、指南、关卡选择、地图编辑器
 - 调试节点图编辑器：F3（调试版）或 `--map-editor`；节点/边/基地/宽度/校验/保存
-- 自动试玩：C1 20/20、C2 8/20、C3 17/20、无尽 16 波（M7.3 路径/阵型基线，真人待验证）
+- 自动试玩（M8.0，单局脚本）：铁誓/绿荫/星环 C1-C3 均完成；无尽 15 波（第 15 波失守）。真人难度待验证
 - 占位矩形美术；音频驱动设为 Dummy（无音频，避免 WASAPI GetBufferSize/Start failed 报错）；玩家地图编辑器/多基地/2.5D 高度留后续
 
 ## 运行
@@ -56,7 +58,7 @@ M7.3（源码 0.7.3）：路径容量无上限 + 同行按路宽分排 + 友方�
 | S（关卡选择） | 存档/备份/新存档 |
 | F3（调试版） | 地图编辑器 |
 
-**先做**：B 打开协会 -> 与铁誓会建交 -> 1 招募 -> Shift+右键设集结点 -> 击杀悬赏目标 -> 功勋达标后晋级声望。
+**先做**：首次启动选旧职 -> B 打开协会（出身协会已免费 T0）-> 1 招募 -> Shift+右键设集结点 -> 击杀悬赏目标 -> 功勋达标后晋级声望。其他协会仍可花金币建交。
 
 ## 测试
 
@@ -73,11 +75,12 @@ M7.3（源码 0.7.3）：路径容量无上限 + 同行按路宽分排 + 友方�
 "D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_settings.gd
 "D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m7_squad.gd
 "D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m7_focus.gd
+"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m8_origin.gd
 "D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_flow.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/autoplay.gd
+"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/autoplay.gd -- --origin=iron_veteran
 ```
 
-自动试玩：C1 20/20、C2 8/20、C3 17/20；无尽 16 波（第 16 波失守）。
+自动试玩（M8.0，单局脚本）：铁誓/绿荫/星环 C1-C3 均完成；无尽 15 波（第 15 波失守）。真人待验证。
 
 音频：项目驱动已设为 `Dummy`（当前无音频），不会再触发 Windows WASAPI 的 GetBufferSize/Start failed；外部若强制真实驱动可加 `--audio-driver Dummy`。
 

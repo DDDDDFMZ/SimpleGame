@@ -6,13 +6,24 @@ const LEVELS := [
 	{"path": "res://data/levels/level_03.json", "guilds": ["iron", "verdant", "arcane"]},
 ]
 const SPAM := ["archer", "mage", "swordsman", "spearman", "rogue", "cleric", "knight", "catapult"]
+const ORIGIN_GUILDS := {
+	"iron_veteran": "iron",
+	"verdant_ranger": "verdant",
+	"arcane_scholar": "arcane",
+}
 
 
 func _initialize() -> void:
+	var origin_id := _origin_from_args()
+	print("origin=%s" % origin_id)
 	var all_won := true
 	for entry in LEVELS:
 		var level := _load_json(String(entry["path"]))
-		var result := _run_level(level, entry["guilds"])
+		var run_guilds: Array = (entry["guilds"] as Array).duplicate()
+		var origin_guild := String(ORIGIN_GUILDS.get(origin_id, ""))
+		if origin_guild != "" and not run_guilds.has(origin_guild):
+			run_guilds.append(origin_guild)
+		var result := _run_level(level, run_guilds, origin_id)
 		print("%s: finished=%s winner=%d t=%.1f base=%s wave=%d/%d gold=%.1f cap=%d/%d" % [
 			String(entry["path"]).get_file(), result["finished"], result["winner"], result["elapsed"],
 			str(result["base"]), result["wave"], result["wave_count"], result["gold"],
@@ -30,7 +41,7 @@ func _initialize() -> void:
 		"available_guilds": ["iron", "verdant", "arcane"],
 		"waves": [],
 	}
-	var endless := _run_level(endless_level, ["iron", "verdant", "arcane"])
+	var endless := _run_level(endless_level, ["iron", "verdant", "arcane"], origin_id)
 	print("endless: waves=%d finished=%s winner=%d base=%s score=%d" % [
 		endless["endless_wave"], endless["finished"], endless["winner"], str(endless["base"]), endless["score"],
 	])
@@ -39,8 +50,23 @@ func _initialize() -> void:
 	quit(0 if all_won else 1)
 
 
-func _run_level(level: Dictionary, guilds: Array) -> Dictionary:
-	var sim := BattleSim.new(12345, 20, 1, level, true, {"unlocked_guilds": guilds})
+func _origin_from_args() -> String:
+	var args := OS.get_cmdline_user_args()
+	for i in range(args.size()):
+		var arg := String(args[i])
+		if arg.begins_with("--origin="):
+			var value := arg.substr("--origin=".length())
+			if ORIGIN_GUILDS.has(value):
+				return value
+		elif arg == "--origin" and i + 1 < args.size():
+			var value := String(args[i + 1])
+			if ORIGIN_GUILDS.has(value):
+				return value
+	return "iron_veteran"
+
+
+func _run_level(level: Dictionary, guilds: Array, origin_id: String) -> Dictionary:
+	var sim := BattleSim.new(12345, 20, 1, level, true, {"unlocked_guilds": guilds, "origin_id": origin_id})
 	var lines_set := false
 
 	for i in range(18000):
