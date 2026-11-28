@@ -55,21 +55,26 @@ func _test_level_select_gate() -> void:
 	root.add_child(select_scene)
 	await process_frame
 	select_scene._start_contract(4)
-	_check(select_scene.patron_panel.visible, "noble node prompts for a patron")
-	_check(select_scene.patron_panel.faction_ids.size() == 2, "noble node lists only crown and free ports")
-	_check(not select_scene.patron_panel.allow_neutral, "noble node does not allow neutral")
-	select_scene.patron_panel.close()
-	_check(select_scene.pending_contract_id == 0, "canceling patron clears pending contract")
+	_check(select_scene.expedition_panel.visible, "noble node opens the expedition panel")
+	_check(select_scene.expedition_panel.faction_ids.size() == 2, "expedition panel lists only crown and free ports")
+	_check(select_scene.expedition_panel.support_units.size() == 2, "crown expedition lists two support units")
+	select_scene.expedition_panel.close()
+	_check(select_scene.pending_contract_id == 0, "canceling expedition clears pending contract")
 	select_scene._start_contract(4)
-	select_scene._on_patron_selected("crown")
+	select_scene.expedition_panel.selected_patron = "crown"
+	select_scene.expedition_panel._refresh_options()
+	select_scene.expedition_panel.selected_support = ["royal_knight"]
+	select_scene.expedition_panel._confirm()
 	await process_frame
 	await process_frame
 	_check(gs.selected_patron == "crown", "patron selection is stored before battle")
 	_check(int(gs.profile().get("patron_bonus", {}).get("support_slots", 0)) == 1, "profile carries rank-1 support slots")
-	_check(current_scene != null and current_scene.name == "Battle", "patron selection starts the battle")
+	_check(gs.selected_support_units == ["royal_knight"], "support selection reaches the battle profile")
+	_check(current_scene != null and current_scene.name == "Battle", "expedition confirm starts the battle")
 	if current_scene != null and current_scene.get("sim") != null:
 		_check(current_scene.sim.patron_id == "crown", "battle receives the selected patron")
 		_check(current_scene.sim.patron_gold_bonus == 10, "battle receives rank-1 crown gold bonus")
+		_check(current_scene.sim.charter_used == 1, "preselected support consumes a support slot")
 		var hud = current_scene.get("hud")
 		if hud != null:
 			hud.toggle_charter()

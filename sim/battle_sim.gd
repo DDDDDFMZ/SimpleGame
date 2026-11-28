@@ -242,6 +242,10 @@ func _init(p_seed: int = 1, p_base_hp: int = 20, p_base_damage: int = 1, p_level
 	pop_max += patron_pop_bonus + contract_pop_bonus
 	if origin_guild != "":
 		_spawn_company_veteran()
+	var preselected: Variant = p_profile.get("preselected_support", [])
+	if preselected is Array:
+		for value in preselected:
+			_spawn_preselected_support(String(value))
 
 
 func _station_eligible(def_id: String) -> bool:
@@ -1194,6 +1198,24 @@ func _spawn_unit(team: int, route_value: Variant, def_id: String, elite: bool = 
 	next_id += 1
 	units.append(unit)
 	return true
+
+
+func _spawn_preselected_support(def_id: String) -> void:
+	if patron_id == "" or charter_slots() <= 0 or player_spawns.is_empty():
+		return
+	if not unit_defs.has(def_id):
+		return
+	var def: Dictionary = unit_defs[def_id]
+	if String(def.get("charter_faction", "")) != patron_id:
+		return
+	if patron_rank < int(def.get("charter_rank", 1)):
+		return
+	if charter_used >= charter_slots() or int(charter_counts.get(def_id, 0)) >= 1:
+		return
+	var spawn_id := String(player_spawns[0].get("id", ""))
+	if _spawn_unit(PLAYER, spawn_id, def_id, false, false, 0, false, true):
+		charter_used += 1
+		charter_counts[def_id] = int(charter_counts.get(def_id, 0)) + 1
 
 
 func _spawn_company_veteran() -> void:

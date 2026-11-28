@@ -413,6 +413,14 @@ func _on_result_action(action: String) -> void:
 					if GameState.is_contract_unlocked(int(contract_id)) and GameState.star_for(int(contract_id)) <= 0:
 						next_contract = int(contract_id)
 						break
+			if next_contract >= 0 and String(GameState.campaign_node(next_contract).get("issuer_type", "")) == "faction":
+				# Noble contracts need the expedition panel (patron/contract/support).
+				get_tree().change_scene_to_file("res://main/level_select.tscn")
+				return
+			if next_contract >= 0:
+				GameState.set_patron("")
+				GameState.set_contract_term("")
+				GameState.set_support_selection([])
 			if next_contract >= 0 and GameState.select_contract(next_contract):
 				_reset_and_start()
 			else:

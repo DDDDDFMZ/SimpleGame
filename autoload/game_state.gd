@@ -19,6 +19,7 @@ var faction_trust: Dictionary = {"crown": 0, "freeports": 0}
 var faction_awards: Dictionary = {}
 var selected_patron: String = ""
 var selected_contract_term: String = ""
+var selected_support_units: Array = []
 var last_faction_text: String = ""
 var last_favor_text: String = ""
 var hero_level: int = 1
@@ -182,6 +183,7 @@ func _apply_loaded(loaded: Dictionary) -> void:
 	if selected_patron != "" and (game_data == null or not game_data.faction_defs.has(selected_patron)):
 		selected_patron = ""
 	selected_contract_term = String(loaded.get("selected_contract_term", ""))
+	selected_support_units.clear()
 	last_faction_text = ""
 	last_favor_text = ""
 	hero_level = maxi(1, int(loaded.get("hero_level", 1)))
@@ -379,6 +381,7 @@ func profile() -> Dictionary:
 		"contract_term": selected_contract_term,
 		"contract_text": String(contract_bonus().get("text", "")),
 		"contract_bonus": contract_bonus(),
+		"preselected_support": selected_support_units.duplicate(),
 		"hero_level": hero_level,
 		"hero_xp": hero_xp,
 	}
@@ -408,9 +411,19 @@ func set_patron(p_faction_id: String) -> bool:
 		return false
 	selected_patron = p_faction_id
 	selected_contract_term = ""
+	selected_support_units.clear()
 	last_faction_text = ""
 	progress_changed.emit()
 	return true
+
+
+func set_support_selection(ids: Array) -> void:
+	selected_support_units.clear()
+	for value in ids:
+		var def_id := String(value)
+		if not selected_support_units.has(def_id):
+			selected_support_units.append(def_id)
+	progress_changed.emit()
 
 
 func faction_contracts(p_faction_id: String) -> Array:
@@ -824,6 +837,7 @@ func reset_progress() -> void:
 	faction_awards = {}
 	selected_patron = ""
 	selected_contract_term = ""
+	selected_support_units.clear()
 	last_faction_text = ""
 	last_favor_text = ""
 	hero_level = int(defaults.get("hero_level", 1))

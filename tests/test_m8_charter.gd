@@ -19,6 +19,7 @@ func _initialize() -> void:
 	_test_crown_rank_two(data, level)
 	_test_freeports_rank_one(data, level)
 	_test_freeports_rank_two(data, level)
+	_test_preselected(data, level)
 
 	if failures == 0:
 		print("M8 CHARTER TESTS PASS")
@@ -122,3 +123,27 @@ func _test_freeports_rank_two(data: GameData, level: Dictionary) -> void:
 	sim.tick()
 	_check(sim.charter_used == 2, "free ports rank 2 can bring both support units")
 	_check(_support_count(sim, "freeports") == 2, "both free ports support units spawned")
+
+
+func _test_preselected(data: GameData, level: Dictionary) -> void:
+	var crown_profile := _profile(1)
+	crown_profile["preselected_support"] = ["royal_knight"]
+	var crown_sim := BattleSim.new(15, 20, 1, level, true, crown_profile, data)
+	_check(crown_sim.charter_used == 1, "preselected crown support consumes a slot")
+	_check(_support_count(crown_sim, "crown") == 1, "preselected crown support spawns at battle start")
+	_check(int(crown_sim.gold) == int(level.get("starting_gold", 300)) - 90, "preselected support pays its cost")
+	crown_sim.queue_charter_spawn("court_mage", 0)
+	crown_sim.tick()
+	_check(_support_count(crown_sim, "crown") == 1, "preselected support leaves no free slot at R1")
+
+	var fp_profile := _profile(1, "freeports")
+	fp_profile["preselected_support"] = ["free_captain"]
+	var fp_sim := BattleSim.new(16, 20, 1, level, true, fp_profile, data)
+	_check(fp_sim.charter_used == 1, "preselected free ports support consumes a slot")
+	_check(_support_count(fp_sim, "freeports") == 1, "preselected free ports support spawns at battle start")
+
+	var wrong_profile := _profile(1, "crown")
+	wrong_profile["preselected_support"] = ["free_captain"]
+	var wrong_sim := BattleSim.new(17, 20, 1, level, true, wrong_profile, data)
+	_check(wrong_sim.charter_used == 0, "preselected cross-faction support is ignored")
+	_check(_support_count(wrong_sim, "freeports") == 0, "cross-faction preselected unit does not spawn")

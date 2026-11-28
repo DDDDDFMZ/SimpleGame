@@ -13,6 +13,7 @@ const SETTINGS_BUTTON := Rect2(548.0, 12.0, 72.0, 24.0)
 @onready var origin_panel = $OriginPanel
 @onready var patron_panel = $PatronPanel
 @onready var contract_panel = $ContractPanel
+@onready var expedition_panel = $ExpeditionPanel
 
 var font: Font
 var levels: Array = []
@@ -51,6 +52,8 @@ func _ready() -> void:
 	patron_panel.closed.connect(_on_patron_panel_closed)
 	contract_panel.contract_selected.connect(_on_contract_selected)
 	contract_panel.closed.connect(_on_contract_panel_closed)
+	expedition_panel.confirmed.connect(_on_expedition_confirmed)
+	expedition_panel.closed.connect(_on_expedition_closed)
 	queue_redraw()
 	if not GameState.origin_chosen:
 		call_deferred("_open_origin_panel", false)
@@ -413,7 +416,7 @@ func _on_origin_panel_closed() -> void:
 func _gui_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton) or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
 		return
-	if origin_panel.visible or patron_panel.visible or contract_panel.visible:
+	if origin_panel.visible or patron_panel.visible or contract_panel.visible or expedition_panel.visible:
 		return
 	if settings_panel.visible:
 		return
@@ -445,7 +448,7 @@ func _center_text_in(text: String, rect: Rect2, size: int, color: Color) -> void
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
-	if origin_panel.visible or patron_panel.visible or contract_panel.visible:
+	if origin_panel.visible or patron_panel.visible or contract_panel.visible or expedition_panel.visible:
 		return
 	if settings_panel.visible:
 		return
@@ -508,20 +511,14 @@ func _start_contract(contract_id: int) -> void:
 	var issuer_type := String(node.get("issuer_type", "neutral"))
 	var issuer_id := String(node.get("issuer_id", ""))
 	var allowed: Array = node.get("allowed_patrons", [])
-	if issuer_type == "faction" and not allowed.is_empty():
+	if issuer_type == "faction":
 		pending_contract_id = contract_id
-		patron_panel.open(contract_id, GameState.selected_patron, allowed)
+		expedition_panel.open(contract_id, GameState.selected_patron, GameState.selected_contract_term, GameState.selected_support_units)
 		queue_redraw()
 		return
-	if issuer_type == "faction" and issuer_id != "":
-		GameState.set_patron(issuer_id)
-		if issuer_id == "freeports":
-			pending_contract_id = contract_id
-			contract_panel.open(GameState.selected_contract_term)
-			queue_redraw()
-			return
 	GameState.set_patron("")
 	GameState.set_contract_term("")
+	GameState.set_support_selection([])
 	_begin_contract(contract_id)
 
 
@@ -565,9 +562,30 @@ func _on_patron_panel_closed() -> void:
 	queue_redraw()
 
 
+func _on_expedition_confirmed(patron_id: String, term_id: String, support_ids: Array) -> void:
+	if not GameState.set_patron(patron_id):
+		message = "委托方无效"
+		queue_redraw()
+		return
+	if patron_id == "freeports" and not GameState.set_contract_term(term_id):
+		message = "商约无效"
+		queue_redraw()
+		return
+	GameState.set_support_selection(support_ids)
+	var contract_id := pending_contract_id
+	pending_contract_id = 0
+	_begin_contract(contract_id)
+
+
+func _on_expedition_closed() -> void:
+	pending_contract_id = 0
+	queue_redraw()
+
+
 func _start_endless() -> void:
 	GameState.set_patron("")
 	GameState.set_contract_term("")
+	GameState.set_support_selection([])
 	if not GameState.select_endless():
 		message = "通关终局委托后解锁无尽"
 		queue_redraw()

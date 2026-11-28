@@ -84,18 +84,24 @@ func _test_level_select_flow() -> void:
 	gs.origin_chosen = true
 	gs.factions_unlocked = true
 	gs.stars = {"1": 3, "2": 3}
+	gs.faction_trust["freeports"] = 3
 	gs.set_patron("freeports")
 	_check(gs.set_contract_term("supply"), "free ports contract term is accepted")
 	_check(is_equal_approx(float(gs.profile().get("contract_bonus", {}).get("cost_mult", 0.0)), 0.92), "profile carries contract bonus")
+	gs.set_support_selection(["free_captain"])
 	gs.set_patron("crown")
 	_check(gs.selected_contract_term == "", "changing patron clears contract term")
+	_check(gs.selected_support_units.is_empty(), "changing patron clears support selection")
 	gs.set_patron("freeports")
 	var select_scene: Node = load("res://main/level_select.tscn").instantiate()
 	root.add_child(select_scene)
 	await process_frame
 	select_scene._start_contract(4)
-	select_scene._on_patron_selected("freeports")
-	_check(select_scene.contract_panel.visible, "free ports selection prompts for a contract")
-	select_scene.contract_panel.close()
-	_check(select_scene.pending_contract_id == 0, "canceling contract clears pending contract")
+	_check(select_scene.expedition_panel.visible, "noble node opens the expedition panel")
+	select_scene.expedition_panel.selected_patron = "freeports"
+	select_scene.expedition_panel._refresh_options()
+	_check(select_scene.expedition_panel.contracts.size() == 3, "expedition panel lists three free ports terms")
+	_check(select_scene.expedition_panel.support_units.size() == 2, "expedition panel lists free ports support")
+	select_scene.expedition_panel.close()
+	_check(select_scene.pending_contract_id == 0, "canceling expedition clears pending contract")
 	select_scene.queue_free()
