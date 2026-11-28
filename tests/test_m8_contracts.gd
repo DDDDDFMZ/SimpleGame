@@ -83,6 +83,7 @@ func _test_level_select_flow() -> void:
 		return
 	gs.origin_chosen = true
 	gs.factions_unlocked = true
+	gs.stars = {"1": 3, "2": 3}
 	gs.set_patron("freeports")
 	_check(gs.set_contract_term("supply"), "free ports contract term is accepted")
 	_check(is_equal_approx(float(gs.profile().get("contract_bonus", {}).get("cost_mult", 0.0)), 0.92), "profile carries contract bonus")
@@ -92,7 +93,7 @@ func _test_level_select_flow() -> void:
 	var select_scene: Node = load("res://main/level_select.tscn").instantiate()
 	root.add_child(select_scene)
 	await process_frame
-	select_scene._start_contract(1)
+	select_scene._start_contract(4)
 	select_scene._on_patron_selected("freeports")
 	_check(select_scene.contract_panel.visible, "free ports selection prompts for a contract")
 	select_scene.contract_panel.close()

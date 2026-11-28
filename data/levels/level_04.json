@@ -1,0 +1,86 @@
+{
+  "id": "contract_04",
+  "contract": 4,
+  "name": "Greyhaven Ledger: The Noble's Debt",
+  "name_cn": "灰港账簿：贵族的债",
+  "brief": "A noble house wants its ledgers back from Red Banner. The Crown offers order; Free Port offers silver. Both want the road held.",
+  "brief_cn": "贵族要从赤旗团手里拿回账簿。王冠派要秩序，自由港要银钱；两边都只要你守住这条路。",
+  "map": "res://data/maps/greyhaven_road.json",
+  "mode": "defense",
+  "base_hp": 20,
+  "base_damage": 1,
+  "starting_gold": 220,
+  "stipend": 6.0,
+  "star_thresholds": [
+    12,
+    18
+  ],
+  "available_guilds": [
+    "iron",
+    "verdant",
+    "arcane"
+  ],
+  "intro_message": "A noble contract. Hold both roads; the issuer will remember who bled for it.",
+  "intro_message_cn": "贵族委托。守住两条路；发布方会记得谁为它流过血。",
+  "waves": [
+    {
+      "time": 20,
+      "message": "Wave 1: ledger guards",
+      "message_cn": "第 1 波：账簿护卫",
+      "spawns": [
+        {"unit": "swordsman", "count": 3, "route": "enemy_north"},
+        {"unit": "spearman", "count": 2, "route": "enemy_south"},
+        {"unit": "swordsman", "count": 1, "target": true, "route": "enemy_north"}
+      ],
+      "route": "enemy_north"
+    },
+    {
+      "time": 70,
+      "message": "Wave 2: hired bows",
+      "message_cn": "第 2 波：雇佣弓手",
+      "spawns": [
+        {"unit": "archer", "count": 3, "route": "enemy_north"},
+        {"unit": "swordsman", "count": 3, "route": "enemy_south"},
+        {"unit": "archer", "count": 1, "target": true, "route": "enemy_south"}
+      ],
+      "route": "enemy_north"
+    },
+    {
+      "time": 120,
+      "message": "Wave 3: steel escort",
+      "message_cn": "第 3 波：钢铁护卫",
+      "spawns": [
+        {"unit": "knight", "count": 1, "route": "enemy_north"},
+        {"unit": "spearman", "count": 3, "route": "enemy_north"},
+        {"unit": "rogue", "count": 2, "route": "enemy_south"},
+        {"unit": "knight", "count": 1, "target": true, "route": "enemy_south"}
+      ],
+      "route": "enemy_north"
+    },
+    {
+      "time": 170,
+      "message": "Wave 4: the auditor",
+      "message_cn": "第 4 波：审计官",
+      "spawns": [
+        {"unit": "mage", "count": 1, "route": "enemy_north"},
+        {"unit": "swordsman", "count": 4, "route": "enemy_south"},
+        {"unit": "mage", "count": 1, "elite": true, "target": true, "route": "enemy_north"},
+        {"unit": "archer", "count": 2, "route": "enemy_south"}
+      ],
+      "route": "enemy_north"
+    },
+    {
+      "time": 225,
+      "message": "Wave 5: the noble's answer",
+      "message_cn": "第 5 波：贵族的回答",
+      "spawns": [
+        {"unit": "knight", "count": 2, "route": "enemy_north"},
+        {"unit": "mage", "count": 1, "route": "enemy_north"},
+        {"unit": "archer", "count": 3, "route": "enemy_south"},
+        {"unit": "swordsman", "count": 4, "route": "enemy_south"},
+        {"unit": "knight", "count": 1, "elite": true, "target": true, "route": "enemy_north"}
+      ],
+      "route": "enemy_north"
+    }
+  ]
+}

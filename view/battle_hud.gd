@@ -402,7 +402,7 @@ func _draw_company() -> void:
 		else:
 			next_text = ("已满级 · T3：%s" % t3_text) if bool(guild.get("unlocked", false)) and t3_text != "" else ("已满级" if bool(guild.get("unlocked", false)) else "通关前置委托后开放")
 		var gate_text := "需声望 R%d · " % gate if gate > rank and bool(guild.get("unlocked", false)) else ""
-		draw_string(font, rect.position + Vector2(7.0, 28.0), "%s%s  人情 %d" % [gate_text, next_text, int(guild.get("favor", 0))], HORIZONTAL_ALIGNMENT_LEFT, 360.0, 7, Color("#E06666") if gate_text != "" else Color("#8A8498"))
+		draw_string(font, rect.position + Vector2(7.0, 28.0), "%s%s  人情 Lv.%d（%d）" % [gate_text, next_text, int(guild.get("favor_level", 0)), int(guild.get("favor", 0))], HORIZONTAL_ALIGNMENT_LEFT, 360.0, 7, Color("#E06666") if gate_text != "" else Color("#8A8498"))
 	draw_string(font, COMPANY_RECT.position + Vector2(12.0, 220.0), "花金币建交/升级协会：解锁职业并提高兵力上限。人情：+%s%% 生命/伤害，-%s%% 费用。" % [str(_favor_stat()), str(_favor_cost())], HORIZONTAL_ALIGNMENT_LEFT, 376.0, 7, Color("#6B6B6B"))
 
 
@@ -453,11 +453,11 @@ func _rank_effect(rank: int, max_rank: int) -> String:
 
 
 func _favor_stat() -> float:
-	return float(snapshot.get("favor_hp_per_point", 0.01)) * 100.0
+	return float(snapshot.get("favor_hp_per_level", 0.02)) * 100.0
 
 
 func _favor_cost() -> float:
-	return float(snapshot.get("favor_cost_per_point", 0.005)) * 100.0
+	return float(snapshot.get("favor_cost_per_level", 0.01)) * 100.0
 
 
 func _draw_pause_menu() -> void:

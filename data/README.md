@@ -10,14 +10,17 @@
 - `origins.json`：对象 key = 出身 id；`starting_guild`、`free_tier0`、`company_veteran`、`sort_order`、`recommended`。三出身开局协会不重复。
 - `factions.json`：对象 key = 势力 id；`ranks[]` 含 `trust/gold/pop/text`；自由港另有 `contracts[]`（`id/text/gold/pop/cost_mult`）三选一商约。当前王冠/自由港两派；信任上限 12，每委托+势力只结算一次。
 - `balance.json`：扁平键（`base_pop`、`promo_cost`、`road_slot_width`、`squad_spacing`、`target_range_mult`、`lateral_speed` 等）。数组写 `[1, 3, 5]`。
+- 人情：`favor_level_thresholds`（当前 `[2,5,9,14,20]`）+ `favor_level_hp_damage` / `favor_level_cost`；不再按点数线性加成。
+- 英雄经验：`hero_xp_base` / `hero_xp_growth` / `hero_max_level` / `hero_xp_first_base` / `hero_xp_per_star` / `hero_xp_per_tier` / `hero_xp_per_new_star`。
 - `target_range_mult` 控制索敌窗口（射程×倍率）；`threat_memory` 控制受击支援记忆；`lateral_speed` 控制横移；路径总人数无上限，`road_slot_width/padding` 只决定同行并行数。
 - `counters.json`：攻型 → 轻/重甲倍率。
 - JSON 不支持注释和尾逗号；小数用 `.`；UTF-8。
 
 ## 地图/关卡
 
+- `campaign.json` v2：`nodes[]`（`id/path/requires/issuer_type/issuer_id/allowed_patrons/tier/x/y/title_cn`）+ `edges` + `unlock_guilds.after_node` + `factions_unlock_after` + `endless.after_nodes`。节点 1/2 用 `origin_guild`，节点 3 用 `other_guild`，节点 4 用 `faction` + `allowed_patrons`，节点 5 为终局。
 - `maps/*.json`：`nodes` / `edges` / `spawns`；`width` 决定同行并行数（不限制路径总人数），`entry` 是出生边。
-- `levels/*.json`：`map` 引用地图；波次用 `route` 引用敌方出生口（如 `enemy_north`），不要再依赖 `lane` 索引。
+- `levels/*.json`：`map` 引用地图；波次用 `route` 引用敌方出生口（如 `enemy_north`），不要再依赖 `lane` 索引。当前 5 个委托关卡 + 无尽。
 - 图形编辑：调试版 F3，或 `SimpleGame.exe --map-editor`。拖动节点/道路、N 新增节点、C 连线、F8 校验、F5 保存、F9 重载。
 - 改完重启游戏；运行：
 
@@ -25,7 +28,7 @@
 "D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tools/validate_data.gd
 ```
 
-`DATA VALID: units=11 guilds=3 maps=2 levels=3 origins=3 factions=2` 才算通过（11 = 8 可招募 + 老兵 + 2 特许）。
+`DATA VALID: units=11 guilds=3 maps=2 levels=5 origins=3 factions=2 nodes=5` 才算通过（11 = 8 可招募 + 老兵 + 2 特许）。
 
 ## 设置
 

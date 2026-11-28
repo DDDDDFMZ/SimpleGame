@@ -2,7 +2,7 @@ extends Node
 
 signal progress_changed
 
-const FAVOR_CAP := 10
+const FALLBACK_FAVOR_MAX := 20
 const FACTION_TRUST_CAP := 12
 
 var game_data: GameData
@@ -20,6 +20,9 @@ var faction_awards: Dictionary = {}
 var selected_patron: String = ""
 var selected_contract_term: String = ""
 var last_faction_text: String = ""
+var last_favor_text: String = ""
+var hero_level: int = 1
+var hero_xp: int = 0
 var selected_contract: int = 1
 var endless_mode: bool = false
 var tutorial_seen: bool = false
@@ -59,7 +62,7 @@ func _defaults() -> Dictionary:
 		for faction_id in game_data.faction_order:
 			faction_trust[faction_id] = 0
 	return {
-		"version": 6,
+		"version": 7,
 		"unlocked_contracts": [1],
 		"stars": {},
 		"unlocked_guilds": starting_guilds,
@@ -73,6 +76,8 @@ func _defaults() -> Dictionary:
 		"faction_awards": {},
 		"selected_patron": "",
 		"selected_contract_term": "",
+		"hero_level": 1,
+		"hero_xp": 0,
 		"tutorial_seen": false,
 	}
 
@@ -99,34 +104,7 @@ func _load() -> void:
 	if loaded.is_empty():
 		loaded = _defaults()
 	else:
-		var loaded_version := int(loaded.get("version", 1))
-		if loaded_version < 4:
-			var merged := _defaults()
-			for key in merged:
-				if loaded.has(key):
-					merged[key] = loaded[key]
-			merged["version"] = 4
-			loaded = merged
-			loaded_version = 4
-		if loaded_version < 5:
-			var merged_v5 := _defaults()
-			for key in merged_v5:
-				if not loaded.has(key):
-					loaded[key] = merged_v5[key]
-			if not loaded.has("origin_id") or String(loaded.get("origin_id", "")) == "":
-				loaded["origin_id"] = String(merged_v5["origin_id"])
-			# Existing saves keep the current Iron Oath opening; don't prompt.
-			loaded["origin_chosen"] = true
-			loaded["version"] = 5
-			loaded_version = 5
-		if loaded_version < 6:
-			var merged_v6 := _defaults()
-			for key in merged_v6:
-				if not loaded.has(key):
-					loaded[key] = merged_v6[key]
-			# Legacy saves had no faction layer; clearing C3 (endless) unlocks it.
-			loaded["factions_unlocked"] = bool(loaded.get("endless_unlocked", false))
-			loaded["version"] = 6
+		loaded = _migrate_loaded(loaded)
 	var settings_service := _settings_service()
 	if settings_service != null:
 		var legacy_settings: Variant = loaded.get("settings", {})
@@ -134,6 +112,51 @@ func _load() -> void:
 			settings_service.migrate_from_legacy(legacy_settings, _default_station_order())
 		settings_service.bind_unit_order(_default_station_order())
 	_apply_loaded(loaded)
+
+
+func _migrate_loaded(loaded: Dictionary) -> Dictionary:
+	var loaded_version := int(loaded.get("version", 1))
+	if loaded_version < 4:
+		var merged := _defaults()
+		for key in merged:
+			if loaded.has(key):
+				merged[key] = loaded[key]
+		merged["version"] = 4
+		loaded = merged
+		loaded_version = 4
+	if loaded_version < 5:
+		var merged_v5 := _defaults()
+		for key in merged_v5:
+			if not loaded.has(key):
+				loaded[key] = merged_v5[key]
+		if not loaded.has("origin_id") or String(loaded.get("origin_id", "")) == "":
+			loaded["origin_id"] = String(merged_v5["origin_id"])
+		# Existing saves keep the current Iron Oath opening; don't prompt.
+		loaded["origin_chosen"] = true
+		loaded["version"] = 5
+		loaded_version = 5
+	if loaded_version < 6:
+		var merged_v6 := _defaults()
+		for key in merged_v6:
+			if not loaded.has(key):
+				loaded[key] = merged_v6[key]
+		# Legacy saves had no faction layer; clearing C3 (endless) unlocks it.
+		loaded["factions_unlocked"] = bool(loaded.get("endless_unlocked", false))
+		loaded["version"] = 6
+		loaded_version = 6
+	if loaded_version < 7:
+		var merged_v7 := _defaults()
+		for key in merged_v7:
+			if not loaded.has(key):
+				loaded[key] = merged_v7[key]
+		var favor: Dictionary = loaded.get("guild_favor", {})
+		for guild_id in favor:
+			favor[guild_id] = mini(_favor_max_points(), int(favor[guild_id]) * 2)
+		loaded["guild_favor"] = favor
+		loaded["hero_level"] = maxi(1, int(loaded.get("hero_level", 1)))
+		loaded["hero_xp"] = maxi(0, int(loaded.get("hero_xp", 0)))
+		loaded["version"] = 7
+	return loaded
 
 
 func _apply_loaded(loaded: Dictionary) -> void:
@@ -160,6 +183,9 @@ func _apply_loaded(loaded: Dictionary) -> void:
 		selected_patron = ""
 	selected_contract_term = String(loaded.get("selected_contract_term", ""))
 	last_faction_text = ""
+	last_favor_text = ""
+	hero_level = maxi(1, int(loaded.get("hero_level", 1)))
+	hero_xp = maxi(0, int(loaded.get("hero_xp", 0)))
 	var faction_ids: Array = game_data.faction_order if game_data != null else ["crown", "freeports"]
 	for faction_id in faction_ids:
 		if not faction_trust.has(faction_id):
@@ -168,14 +194,15 @@ func _apply_loaded(loaded: Dictionary) -> void:
 	for guild_id in order:
 		if not guild_favor.has(guild_id):
 			guild_favor[guild_id] = 0
-	selected_contract = 1 if not unlocked_contracts.has(selected_contract) else selected_contract
+		guild_favor[guild_id] = mini(_favor_max_points(), int(guild_favor[guild_id]))
+	selected_contract = 1 if not is_contract_unlocked(selected_contract) else selected_contract
 	endless_mode = false
 	progress_changed.emit()
 
 
 func save(make_backup: bool = true) -> bool:
 	var data := {
-		"version": 6,
+		"version": 7,
 		"unlocked_contracts": unlocked_contracts,
 		"stars": stars,
 		"unlocked_guilds": unlocked_guilds,
@@ -189,6 +216,8 @@ func save(make_backup: bool = true) -> bool:
 		"faction_awards": faction_awards,
 		"selected_patron": selected_patron,
 		"selected_contract_term": selected_contract_term,
+		"hero_level": hero_level,
+		"hero_xp": hero_xp,
 		"tutorial_seen": tutorial_seen,
 	}
 	var save_service := _save_service()
@@ -220,8 +249,11 @@ func restore_backup(path: String) -> bool:
 	var data: Dictionary = save_service.restore_backup(path)
 	if data.is_empty():
 		return false
+	data = _migrate_loaded(data)
 	load_status = "restored"
 	_apply_loaded(data)
+	# Rewrite the restored backup in the current schema so the next load is stable.
+	save(false)
 	return true
 
 
@@ -247,7 +279,83 @@ func new_game(p_origin_id: String = "iron_veteran") -> bool:
 
 
 func is_contract_unlocked(contract_id: int) -> bool:
-	return unlocked_contracts.has(contract_id)
+	var node := campaign_node(contract_id)
+	if node.is_empty():
+		return unlocked_contracts.has(contract_id)
+	var requires: Array = node.get("requires", [])
+	for required_id in requires:
+		if star_for(int(required_id)) <= 0:
+			return false
+	return true
+
+
+func campaign_node(contract_id: int) -> Dictionary:
+	_ensure_data()
+	if game_data == null:
+		return {}
+	return (game_data.campaign_nodes.get(contract_id, {}) as Dictionary).duplicate(true)
+
+
+func campaign_ids() -> Array:
+	_ensure_data()
+	if game_data == null:
+		return unlocked_contracts.duplicate()
+	return game_data.campaign_order.duplicate()
+
+
+func campaign_tier(contract_id: int) -> int:
+	var node := campaign_node(contract_id)
+	return int(node.get("tier", 1))
+
+
+func origin_guild_id() -> String:
+	_ensure_data()
+	if game_data != null and game_data.origin_defs.has(origin_id):
+		var origin: Dictionary = game_data.origin_defs[origin_id]
+		return String(origin.get("starting_guild", ""))
+	return ""
+
+
+func other_guild_id() -> String:
+	_ensure_data()
+	if game_data == null:
+		return ""
+	var origin_guild := origin_guild_id()
+	for guild_id in game_data.guild_order:
+		if String(guild_id) != origin_guild:
+			return String(guild_id)
+	return origin_guild
+
+
+func campaign_issuer(contract_id: int) -> Dictionary:
+	var node := campaign_node(contract_id)
+	if node.is_empty():
+		return {"type": "neutral", "id": ""}
+	var issuer_type := String(node.get("issuer_type", "neutral"))
+	var issuer_id := String(node.get("issuer_id", ""))
+	match issuer_type:
+		"origin_guild":
+			issuer_id = origin_guild_id()
+		"other_guild":
+			issuer_id = other_guild_id()
+		"faction":
+			if issuer_id == "" and selected_patron != "":
+				issuer_id = selected_patron
+	return {"type": issuer_type, "id": issuer_id}
+
+
+func current_issuer() -> Dictionary:
+	if endless_mode:
+		return {"type": "neutral", "id": ""}
+	return campaign_issuer(selected_contract)
+
+
+func completed_node_count() -> int:
+	var count := 0
+	for contract_id in campaign_ids():
+		if star_for(int(contract_id)) > 0:
+			count += 1
+	return count
 
 
 func is_guild_unlocked(guild_id: String) -> bool:
@@ -271,6 +379,8 @@ func profile() -> Dictionary:
 		"contract_term": selected_contract_term,
 		"contract_text": String(contract_bonus().get("text", "")),
 		"contract_bonus": contract_bonus(),
+		"hero_level": hero_level,
+		"hero_xp": hero_xp,
 	}
 
 
@@ -356,6 +466,20 @@ func faction_name(p_faction_id: String) -> String:
 	return p_faction_id
 
 
+func guild_name(guild_id: String) -> String:
+	_ensure_data()
+	if game_data != null and game_data.guild_defs.has(guild_id):
+		return String(game_data.guild_defs[guild_id].get("name_cn", guild_id))
+	return guild_id
+
+
+func guild_short_name(guild_id: String) -> String:
+	_ensure_data()
+	if game_data != null and game_data.guild_defs.has(guild_id):
+		return String(game_data.guild_defs[guild_id].get("short_cn", guild_id))
+	return guild_id
+
+
 func faction_next_text(p_faction_id: String) -> String:
 	_ensure_data()
 	if game_data == null or not game_data.faction_defs.has(p_faction_id):
@@ -431,19 +555,17 @@ func get_level_path(contract_id: int) -> String:
 
 
 func get_contracts() -> Array:
-	_ensure_data()
-	if game_data == null:
-		return [1, 2, 3]
-	var contracts: Array = []
-	for contract in game_data.level_paths:
-		contracts.append(int(contract))
-	contracts.sort()
-	return contracts
+	return campaign_ids()
 
 
 func get_max_contract() -> int:
 	_ensure_data()
-	return game_data.get_max_contract() if game_data != null else 3
+	if game_data == null:
+		return 3
+	var maximum := 0
+	for contract_id in game_data.campaign_order:
+		maximum = maxi(maximum, int(contract_id))
+	return maximum
 
 
 func get_endless_path() -> String:
@@ -467,7 +589,7 @@ func select_endless() -> bool:
 	return true
 
 
-func record_result(contract_id: int, earned_stars: int, usage: Dictionary, patron_id: String = "", result: Dictionary = {}) -> void:
+func record_result(contract_id: int, earned_stars: int, usage: Dictionary, patron_id: String = "", result: Dictionary = {}, issuer_type: String = "", issuer_id: String = "") -> void:
 	_ensure_data()
 	if earned_stars <= 0:
 		return
@@ -475,38 +597,39 @@ func record_result(contract_id: int, earned_stars: int, usage: Dictionary, patro
 	var old_stars := int(stars.get(key, 0))
 	stars[key] = maxi(old_stars, earned_stars)
 
-	var max_contract := game_data.get_max_contract() if game_data != null else 3
-	var next_contract := contract_id + 1
-	if next_contract <= max_contract and not unlocked_contracts.has(next_contract):
-		unlocked_contracts.append(next_contract)
-		unlocked_contracts.sort()
-
 	if game_data != null:
 		for unlock in game_data.unlock_guilds:
-			if int(unlock.get("after_contract", 0)) <= contract_id:
+			var after_node := int(unlock.get("after_node", unlock.get("after_contract", 0)))
+			if after_node > 0 and star_for(after_node) > 0:
 				var guild_id := String(unlock.get("guild", ""))
 				if guild_id != "" and not unlocked_guilds.has(guild_id):
 					unlocked_guilds.append(guild_id)
-	if contract_id >= max_contract and earned_stars > 0:
-		endless_unlocked = true
-		factions_unlocked = true
 
-	# Award favor only when the best star result improves, so retries cannot farm it.
-	if earned_stars > old_stars:
-		var guild_order: Array = game_data.guild_order if game_data != null else ["iron"]
-		for guild_id in guild_order:
-			var used := int(usage.get(guild_id, 0))
-			if used <= 0:
-				continue
-			var gain := int(floor(used / 10.0))
-			if earned_stars >= 2:
-				gain += 1
-			if earned_stars >= 3:
-				gain += 1
-			var cap_value := int(game_data.get_balance("favor_cap", FAVOR_CAP)) if game_data != null else FAVOR_CAP
-			guild_favor[guild_id] = mini(cap_value, int(guild_favor.get(guild_id, 0)) + gain)
+	if not factions_unlocked and int(game_data.factions_unlock_after if game_data != null else 0) > 0:
+		if completed_node_count() >= int(game_data.factions_unlock_after):
+			factions_unlocked = true
+	for node_id in campaign_ids():
+		if is_contract_unlocked(int(node_id)) and not unlocked_contracts.has(int(node_id)):
+			unlocked_contracts.append(int(node_id))
+	unlocked_contracts.sort()
+	if not endless_unlocked and game_data != null and not game_data.endless_after_nodes.is_empty():
+		var all_final := true
+		for node_id in game_data.endless_after_nodes:
+			if star_for(int(node_id)) <= 0:
+				all_final = false
+				break
+		if all_final:
+			endless_unlocked = true
 
 	last_faction_text = ""
+	last_favor_text = ""
+	var issuer := {"type": issuer_type, "id": issuer_id}
+	if issuer_type == "":
+		issuer = campaign_issuer(contract_id)
+	if earned_stars > old_stars:
+		_award_favor(contract_id, earned_stars, usage, issuer)
+		_award_hero_xp(contract_id, old_stars, earned_stars)
+
 	if factions_unlocked and patron_id != "" and game_data != null and game_data.faction_defs.has(patron_id):
 		var award_key := "%d:%s" % [contract_id, patron_id]
 		if not faction_awards.has(award_key):
@@ -524,6 +647,122 @@ func record_result(contract_id: int, earned_stars: int, usage: Dictionary, patro
 
 	save()
 	progress_changed.emit()
+
+
+func _award_favor(contract_id: int, stars: int, usage: Dictionary, issuer: Dictionary) -> void:
+	var issuer_type := String(issuer.get("type", "neutral"))
+	var issuer_id := String(issuer.get("id", ""))
+	var issuer_guild := ""
+	if issuer_type == "origin_guild":
+		issuer_guild = origin_guild_id()
+	elif issuer_type == "other_guild":
+		issuer_guild = other_guild_id()
+	elif issuer_type == "guild":
+		issuer_guild = issuer_id
+	var tier := campaign_tier(contract_id)
+	var gains: Array = []
+	if issuer_guild != "":
+		var gain := 2 + stars + tier
+		_add_favor(issuer_guild, gain)
+		gains.append("%s +%d" % [guild_short_name(issuer_guild), gain])
+	else:
+		var broker := origin_guild_id()
+		if broker != "" and stars >= 2:
+			_add_favor(broker, 1)
+			gains.append("%s +1" % guild_short_name(broker))
+	var other_gain := 0
+	if issuer_type == "faction":
+		other_gain = 1 if stars >= 3 else 0
+	else:
+		other_gain = 1 if stars >= 2 else 0
+	if other_gain > 0:
+		for guild_id in game_data.guild_order if game_data != null else []:
+			var gid := String(guild_id)
+			if gid == issuer_guild or gid == origin_guild_id():
+				continue
+			if not unlocked_guilds.has(gid):
+				continue
+			_add_favor(gid, other_gain)
+			gains.append("%s +%d" % [guild_short_name(gid), other_gain])
+	if not gains.is_empty():
+		var issuer_label := _issuer_label(issuer)
+		last_favor_text = "发布：%s · 人情 %s" % [issuer_label, "，".join(PackedStringArray(gains))]
+
+
+func _issuer_label(issuer: Dictionary) -> String:
+	var issuer_type := String(issuer.get("type", "neutral"))
+	var issuer_id := String(issuer.get("id", ""))
+	if issuer_type == "origin_guild" or issuer_type == "other_guild" or issuer_type == "guild":
+		return guild_name(issuer_id)
+	if issuer_type == "faction" and issuer_id != "":
+		return faction_name(issuer_id)
+	return "无派系"
+
+
+func _add_favor(guild_id: String, amount: int) -> void:
+	if guild_id == "" or amount <= 0:
+		return
+	guild_favor[guild_id] = mini(_favor_max_points(), int(guild_favor.get(guild_id, 0)) + amount)
+
+
+func _award_hero_xp(contract_id: int, old_stars: int, earned_stars: int) -> void:
+	var xp := 0
+	if old_stars <= 0:
+		xp = int(game_data.get_balance("hero_xp_first_base", 20)) if game_data != null else 20
+		xp += (int(game_data.get_balance("hero_xp_per_star", 10)) if game_data != null else 10) * earned_stars
+		xp += (int(game_data.get_balance("hero_xp_per_tier", 10)) if game_data != null else 10) * campaign_tier(contract_id)
+	elif earned_stars > old_stars:
+		xp = (int(game_data.get_balance("hero_xp_per_new_star", 5)) if game_data != null else 5) * (earned_stars - old_stars)
+	if xp <= 0:
+		return
+	hero_xp += xp
+	var max_level := int(game_data.get_balance("hero_max_level", 5)) if game_data != null else 5
+	while hero_level < max_level and hero_xp >= hero_xp_to_next(hero_level):
+		hero_xp -= hero_xp_to_next(hero_level)
+		hero_level += 1
+
+
+func hero_xp_to_next(level: int = -1) -> int:
+	var current := hero_level if level < 0 else level
+	var base := float(game_data.get_balance("hero_xp_base", 40)) if game_data != null else 40.0
+	var growth := float(game_data.get_balance("hero_xp_growth", 1.35)) if game_data != null else 1.35
+	return maxi(1, int(round(base * pow(growth, maxi(0, current - 1)))))
+
+
+func _favor_max_points() -> int:
+	if game_data == null:
+		return FALLBACK_FAVOR_MAX
+	var raw: Variant = game_data.get_balance("favor_level_thresholds", [])
+	if raw is Array and not (raw as Array).is_empty():
+		return int((raw as Array)[(raw as Array).size() - 1])
+	return FALLBACK_FAVOR_MAX
+
+
+func favor_level(guild_id: String) -> int:
+	var points := int(guild_favor.get(guild_id, 0))
+	if game_data == null:
+		return 0
+	var raw: Variant = game_data.get_balance("favor_level_thresholds", [])
+	if not (raw is Array):
+		return 0
+	var level := 0
+	for threshold in raw:
+		if points >= int(threshold):
+			level += 1
+	return level
+
+
+func favor_next_threshold(guild_id: String) -> int:
+	if game_data == null:
+		return _favor_max_points()
+	var raw: Variant = game_data.get_balance("favor_level_thresholds", [])
+	if not (raw is Array):
+		return _favor_max_points()
+	var points := int(guild_favor.get(guild_id, 0))
+	for threshold in raw:
+		if points < int(threshold):
+			return int(threshold)
+	return _favor_max_points()
 
 
 func _faction_delta(faction_id: String, earned_stars: int, result: Dictionary) -> Dictionary:
@@ -560,12 +799,14 @@ func record_endless(score: int, waves: int) -> void:
 
 
 func guild_bonus_text(guild_id: String) -> String:
-	var favor := int(guild_favor.get(guild_id, 0))
-	if favor <= 0:
-		return "暂无"
-	var stat_per_point := float(game_data.get_balance("favor_hp_damage_per_point", 0.01)) * 100.0 if game_data != null else 1.0
-	var cost_per_point := float(game_data.get_balance("favor_cost_per_point", 0.005)) * 100.0 if game_data != null else 0.5
-	return "属性 +%.1f%% · 费用 -%.1f%%" % [favor * stat_per_point, favor * cost_per_point]
+	var points := int(guild_favor.get(guild_id, 0))
+	var level := favor_level(guild_id)
+	var next := favor_next_threshold(guild_id)
+	if level <= 0:
+		return "Lv.0（%d/%d）" % [points, next]
+	var stat_per_level := float(game_data.get_balance("favor_level_hp_damage", 0.02)) * 100.0 if game_data != null else 2.0
+	var cost_per_level := float(game_data.get_balance("favor_level_cost", 0.01)) * 100.0 if game_data != null else 1.0
+	return "Lv.%d 属性 +%.0f%% · 费用 -%.0f%%（%d/%d）" % [level, level * stat_per_level, level * cost_per_level, points, next]
 
 
 func reset_progress() -> void:
@@ -584,5 +825,8 @@ func reset_progress() -> void:
 	selected_patron = ""
 	selected_contract_term = ""
 	last_faction_text = ""
+	last_favor_text = ""
+	hero_level = int(defaults.get("hero_level", 1))
+	hero_xp = int(defaults.get("hero_xp", 0))
 	save()
 	progress_changed.emit()

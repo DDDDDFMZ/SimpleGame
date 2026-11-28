@@ -1,16 +1,77 @@
 {
-  "version": 1,
-  "levels": [
-    {"contract": 1, "path": "res://data/levels/level_01.json"},
-    {"contract": 2, "path": "res://data/levels/level_02.json"},
-    {"contract": 3, "path": "res://data/levels/level_03.json"}
+  "version": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "path": "res://data/levels/level_01.json",
+      "requires": [],
+      "issuer_type": "origin_guild",
+      "issuer_id": "",
+      "tier": 1,
+      "title_cn": "旧职工会：第一份委托",
+      "x": 40,
+      "y": 84
+    },
+    {
+      "id": 2,
+      "path": "res://data/levels/level_02.json",
+      "requires": [1],
+      "issuer_type": "origin_guild",
+      "issuer_id": "",
+      "tier": 1,
+      "title_cn": "旧职工会：旧驿道",
+      "x": 40,
+      "y": 178
+    },
+    {
+      "id": 3,
+      "path": "res://data/levels/level_03.json",
+      "requires": [2],
+      "issuer_type": "other_guild",
+      "issuer_id": "",
+      "tier": 2,
+      "title_cn": "协会委托：雾沼边缘",
+      "x": 236,
+      "y": 96
+    },
+    {
+      "id": 4,
+      "path": "res://data/levels/level_04.json",
+      "requires": [2],
+      "issuer_type": "faction",
+      "issuer_id": "",
+      "allowed_patrons": ["crown", "freeports"],
+      "tier": 2,
+      "title_cn": "贵族委托：灰港的账",
+      "x": 236,
+      "y": 206
+    },
+    {
+      "id": 5,
+      "path": "res://data/levels/level_05.json",
+      "requires": [3, 4],
+      "issuer_type": "origin_guild",
+      "issuer_id": "",
+      "tier": 3,
+      "title_cn": "灰鸦的终局",
+      "x": 442,
+      "y": 146
+    }
+  ],
+  "edges": [
+    [1, 2],
+    [2, 3],
+    [2, 4],
+    [3, 5],
+    [4, 5]
   ],
   "unlock_guilds": [
-    {"after_contract": 1, "guild": "verdant"},
-    {"after_contract": 2, "guild": "arcane"}
+    {"after_node": 2, "guild": "verdant"},
+    {"after_node": 2, "guild": "arcane"}
   ],
+  "factions_unlock_after": 2,
   "endless": {
-    "after_contract": 3,
+    "after_nodes": [5],
     "path": "res://data/levels/endless.json"
   }
 }

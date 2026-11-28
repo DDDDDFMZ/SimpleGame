@@ -2,11 +2,10 @@ extends Control
 
 const VIEW_W := 640.0
 const VIEW_H := 360.0
-const CARD_Y := 82.0
-const CARD_W := 184.0
-const CARD_H := 148.0
-const CARD_GAP := 12.0
-const ENDLESS_RECT := Rect2(30.0, 242.0, 580.0, 66.0)
+const NODE_W := 150.0
+const NODE_H := 68.0
+const TREE_TOP := 74.0
+const ENDLESS_RECT := Rect2(430.0, 296.0, 180.0, 30.0)
 const SAVE_RECT := Rect2(56.0, 68.0, 528.0, 242.0)
 const SETTINGS_BUTTON := Rect2(548.0, 12.0, 72.0, 24.0)
 
@@ -18,6 +17,7 @@ const SETTINGS_BUTTON := Rect2(548.0, 12.0, 72.0, 24.0)
 var font: Font
 var levels: Array = []
 var contract_ids: Array = []
+var levels_by_id: Dictionary = {}
 var message: String = ""
 var save_panel_open: bool = false
 var pending_new_game: bool = false
@@ -25,6 +25,7 @@ var pending_contract_id: int = 0
 var backups: Array = []
 var selected_backup: int = 0
 var save_confirm: String = ""
+var selected_node: int = 0
 
 
 func _ready() -> void:
@@ -34,7 +35,11 @@ func _ready() -> void:
 	font = system_font
 	for contract in GameState.get_contracts():
 		contract_ids.append(int(contract))
-		levels.append(_load_json(GameState.get_level_path(int(contract))))
+		var level := _load_json(GameState.get_level_path(int(contract)))
+		levels.append(level)
+		levels_by_id[int(contract)] = level
+	if not contract_ids.is_empty():
+		selected_node = int(contract_ids[0])
 	if GameState.load_status == "recovered":
 		message = "主存档损坏，已从最近备份恢复"
 	elif GameState.load_status == "corrupt":
@@ -71,62 +76,143 @@ func _draw() -> void:
 	draw_rect(Rect2(0.0, 0.0, VIEW_W, 62.0), Color("#0C0A12"))
 	draw_string(font, Vector2(30.0, 30.0), "灰港委托", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 22, Color("#E8D5A9"))
 	draw_string(font, Vector2(150.0, 30.0), "灰鸦小队 · 冒险者协会委托板", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color("#8A8498"))
-	draw_string(font, Vector2(30.0, 50.0), "选择一份委托，带上你的冒险者守住灰港。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color("#B8B0C8"))
-	draw_string(font, Vector2(430.0, 30.0), "旧职：%s" % GameState.origin_name(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#8FD3C7"))
-	var faction_line := "势力：通关委托3后解锁"
-	if GameState.factions_unlocked:
-		faction_line = "势力：王冠 R%d · 自由港 R%d" % [GameState.faction_rank("crown"), GameState.faction_rank("freeports")]
-	draw_string(font, Vector2(430.0, 50.0), faction_line, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 7, Color("#8FD3C7"))
+	draw_string(font, Vector2(30.0, 50.0), "沿着委托树推进；前期只接旧职工会的活。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color("#B8B0C8"))
+	draw_string(font, Vector2(350.0, 22.0), "旧职：%s · 凯尔 Lv.%d" % [GameState.origin_name(), GameState.hero_level], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#8FD3C7"))
+	draw_string(font, Vector2(350.0, 35.0), "XP %d/%d" % [GameState.hero_xp, GameState.hero_xp_to_next()], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 7, Color("#8FD3C7"))
+	draw_string(font, Vector2(350.0, 49.0), _faction_line(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 7, Color("#8FD3C7"))
 	draw_rect(SETTINGS_BUTTON, Color("#252232"))
 	draw_rect(SETTINGS_BUTTON, Color("#4A4658"), false, 1.0)
 	_center_text_in("设置 [O]", SETTINGS_BUTTON, 8, Color("#E8D5A9"))
 
-	for i in range(levels.size()):
-		_draw_contract(i)
-
-	_draw_endless()
+	_draw_tree_edges()
+	for contract_id in contract_ids:
+		_draw_node(int(contract_id))
+	_draw_selected_hint()
 	_draw_favor()
-	var footer := "1-3 选择委托 · E 无尽 · S 存档/备份 · O 设置 · Esc 退出"
+	_draw_endless()
+	var footer := "1-5 选择 · 方向键选中 · Enter 出征 · E 无尽 · S 存档/备份 · O 设置 · Esc 退出"
 	if OS.is_debug_build():
 		footer += " · F3 地图编辑器（调试）"
-	draw_string(font, Vector2(30.0, 344.0), footer, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, Color("#6B6B6B"))
+	draw_string(font, Vector2(30.0, 344.0), footer, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#6B6B6B"))
 	if message != "":
-		draw_string(font, Vector2(330.0, 344.0), message, HORIZONTAL_ALIGNMENT_LEFT, 300.0, 9, Color("#E06666"))
+		draw_string(font, Vector2(330.0, 332.0), message, HORIZONTAL_ALIGNMENT_LEFT, 290.0, 8, Color("#E06666"))
 	if save_panel_open:
 		_draw_save_panel()
 
 
-func _draw_contract(index: int) -> void:
-	var level: Dictionary = levels[index]
-	var contract_id := int(level.get("contract", index + 1))
-	var unlocked: bool = GameState.is_contract_unlocked(contract_id)
-	var stars: int = GameState.star_for(contract_id)
-	var rect := _card_rect(index)
+func _faction_line() -> String:
+	if not GameState.factions_unlocked:
+		return "势力：完成节点 2 后解锁"
+	if GameState.game_data == null:
+		return "势力：未开启"
+	var parts: Array = []
+	for faction_id in GameState.game_data.faction_order:
+		parts.append("%s R%d" % [GameState.faction_name(String(faction_id)), GameState.faction_rank(String(faction_id))])
+	return "势力：" + " · ".join(PackedStringArray(parts))
+
+
+func _draw_tree_edges() -> void:
+	if GameState.game_data == null:
+		return
+	for edge in GameState.game_data.campaign_edges:
+		var from_id := int(edge[0])
+		var to_id := int(edge[1])
+		var from_rect := _node_rect(from_id)
+		var to_rect := _node_rect(to_id)
+		if from_rect.size == Vector2.ZERO or to_rect.size == Vector2.ZERO:
+			continue
+		var start := from_rect.position + Vector2(from_rect.size.x, from_rect.size.y * 0.5)
+		var finish := to_rect.position + Vector2(0.0, to_rect.size.y * 0.5)
+		var color := Color("#4A4658")
+		if GameState.star_for(from_id) > 0 and GameState.star_for(to_id) > 0:
+			color = Color("#D9A441")
+		draw_line(start, finish, color, 1.5)
+
+
+func _draw_node(contract_id: int) -> void:
+	var node := GameState.campaign_node(contract_id)
+	if node.is_empty():
+		return
+	var level: Dictionary = levels_by_id.get(contract_id, {})
+	var unlocked := GameState.is_contract_unlocked(contract_id)
+	var stars := GameState.star_for(contract_id)
+	var rect := _node_rect(contract_id)
 	var hover := rect.has_point(get_local_mouse_position())
-
+	var selected := contract_id == selected_node
+	var border := Color("#4A4658")
+	if selected:
+		border = Color("#F0C75E")
+	elif unlocked and hover:
+		border = Color("#D9A441")
+	elif stars > 0:
+		border = Color("#6FA8DC")
 	draw_rect(rect, Color("#1A1724") if unlocked else Color("#121019"))
-	draw_rect(rect, Color("#D9A441") if unlocked and hover else (Color("#4A4658") if unlocked else Color("#2A2635")), false, 1.5 if unlocked and hover else 1.0)
-
-	var title := String(level.get("name_cn", level.get("name", "Contract %d" % contract_id)))
-	draw_string(font, rect.position + Vector2(10.0, 22.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, Color("#E8D5A9") if unlocked else Color("#6B6B6B"))
-
+	draw_rect(rect, border, false, 2.0 if selected else 1.0)
+	var title := String(node.get("title_cn", ""))
+	if title == "":
+		title = String(level.get("name_cn", level.get("name", "委托 %d" % contract_id)))
+	draw_string(font, rect.position + Vector2(8.0, 17.0), title, HORIZONTAL_ALIGNMENT_LEFT, 134.0, 9, Color("#E8D5A9") if unlocked else Color("#6B6B6B"))
+	draw_string(font, rect.position + Vector2(8.0, 31.0), "发布：" + _issuer_text(node), HORIZONTAL_ALIGNMENT_LEFT, 134.0, 7, Color("#8FD3C7") if unlocked else Color("#4A4658"))
 	var star_text := ""
 	for i in range(3):
 		star_text += "★" if i < stars else "☆"
-	draw_string(font, rect.position + Vector2(10.0, 40.0), star_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, Color("#D9A441"))
+	draw_string(font, rect.position + Vector2(8.0, 47.0), star_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, Color("#D9A441"))
+	var tier := int(node.get("tier", 1))
+	var status := "T%d · 已完成" % tier if stars > 0 else ("T%d · 可接取" % tier if unlocked else "T%d · 需前置 %s" % [tier, _requires_text(node)])
+	draw_string(font, rect.position + Vector2(82.0, 47.0), status, HORIZONTAL_ALIGNMENT_LEFT, 60.0, 6, Color("#B8B0C8") if unlocked else Color("#6B6B6B"))
+	var brief := _truncate(String(level.get("brief_cn", level.get("brief", ""))), 20)
+	draw_string(font, rect.position + Vector2(8.0, 61.0), brief, HORIZONTAL_ALIGNMENT_LEFT, 134.0, 6, Color("#8A8498") if unlocked else Color("#3A3548"))
 
-	if unlocked:
-		var brief := String(level.get("brief_cn", level.get("brief", "")))
-		_draw_wrapped(rect.position + Vector2(10.0, 60.0), brief, 8, 20, Color("#B8B0C8"))
-		var guilds: Array = level.get("available_guilds", [])
-		var guild_names: Array = []
-		for guild_id in guilds:
-			guild_names.append(_guild_name(String(guild_id)))
-		var guild_text := "协会：" + "、".join(PackedStringArray(guild_names))
-		draw_string(font, rect.position + Vector2(10.0, 132.0), guild_text, HORIZONTAL_ALIGNMENT_LEFT, 164.0, 8, Color("#6FA8DC"))
-	else:
-		draw_string(font, rect.position + Vector2(10.0, 70.0), "尚未解锁", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14, Color("#4A4658"))
-		draw_string(font, rect.position + Vector2(10.0, 92.0), "完成上一份委托后解锁", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#4A4658"))
+
+func _issuer_text(node: Dictionary) -> String:
+	var issuer_type := String(node.get("issuer_type", "neutral"))
+	var allowed: Array = node.get("allowed_patrons", [])
+	if issuer_type == "faction":
+		if not allowed.is_empty():
+			var names: Array = []
+			for faction_id in allowed:
+				names.append(GameState.faction_name(String(faction_id)))
+			return "/".join(PackedStringArray(names))
+		return GameState.faction_name(String(node.get("issuer_id", "")))
+	if issuer_type == "origin_guild":
+		return GameState.guild_name(GameState.origin_guild_id())
+	if issuer_type == "other_guild":
+		return GameState.guild_name(GameState.other_guild_id())
+	if issuer_type == "guild":
+		return GameState.guild_name(String(node.get("issuer_id", "")))
+	return "无派系"
+
+
+func _requires_text(node: Dictionary) -> String:
+	var parts: Array = []
+	for required_id in node.get("requires", []):
+		parts.append(str(int(required_id)))
+	return "、".join(PackedStringArray(parts)) if not parts.is_empty() else "无"
+
+
+func _draw_selected_hint() -> void:
+	var node := GameState.campaign_node(selected_node)
+	if node.is_empty():
+		return
+	var text := "选中：%s · 发布：%s · 前置：%s" % [
+		String(node.get("title_cn", "")),
+		_issuer_text(node),
+		_requires_text(node),
+	]
+	draw_string(font, Vector2(30.0, 288.0), text, HORIZONTAL_ALIGNMENT_LEFT, 390.0, 7, Color("#B8B0C8"))
+
+
+func _draw_favor() -> void:
+	var y := 306.0
+	var x := 30.0
+	var guild_ids: Array = GameState.game_data.guild_order if GameState.game_data != null else ["iron", "verdant", "arcane"]
+	for guild_id in guild_ids:
+		var level := GameState.favor_level(String(guild_id))
+		var points := int(GameState.guild_favor.get(String(guild_id), 0))
+		var next := GameState.favor_next_threshold(String(guild_id))
+		var text := "%s Lv.%d %d/%d" % [GameState.guild_short_name(String(guild_id)), level, points, next]
+		draw_string(font, Vector2(x, y), text, HORIZONTAL_ALIGNMENT_LEFT, 130.0, 7, Color("#6FA8DC"))
+		x += 132.0
 
 
 func _draw_endless() -> void:
@@ -134,29 +220,30 @@ func _draw_endless() -> void:
 	var unlocked := GameState.endless_unlocked
 	draw_rect(rect, Color("#1A1724") if unlocked else Color("#121019"))
 	draw_rect(rect, Color("#6FA8DC") if unlocked else Color("#2A2635"), false, 1.0)
-	draw_string(font, rect.position + Vector2(12.0, 22.0), "无尽悬赏", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, Color("#E8D5A9") if unlocked else Color("#6B6B6B"))
+	draw_string(font, rect.position + Vector2(10.0, 13.0), "无尽悬赏 [E]", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, Color("#E8D5A9") if unlocked else Color("#6B6B6B"))
 	var best := GameState.best_endless
-	draw_string(font, rect.position + Vector2(12.0, 42.0), "最佳：%d 分 / %d 波" % [int(best.get("score", 0)), int(best.get("waves", 0))], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, Color("#B8B0C8"))
+	var detail := "最佳 %d 分 / %d 波" % [int(best.get("score", 0)), int(best.get("waves", 0))]
 	if not unlocked:
-		draw_string(font, rect.position + Vector2(420.0, 42.0), "通关委托 3 解锁", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, Color("#8A8498"))
+		detail = "通关终局后解锁"
+	draw_string(font, rect.position + Vector2(10.0, 25.0), detail, HORIZONTAL_ALIGNMENT_LEFT, 160.0, 6, Color("#B8B0C8") if unlocked else Color("#8A8498"))
 
 
-func _draw_favor() -> void:
-	var y := 318.0
-	draw_string(font, Vector2(30.0, y), "协会人情：", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#8A8498"))
-	var x := 92.0
-	var guild_ids: Array = GameState.game_data.guild_order if GameState.game_data != null else ["iron", "verdant", "arcane"]
-	for guild_id in guild_ids:
-		var text := "%s %s" % [_guild_name(String(guild_id)), GameState.guild_bonus_text(String(guild_id))]
-		draw_string(font, Vector2(x, y), text, HORIZONTAL_ALIGNMENT_LEFT, 168.0, 8, Color("#6FA8DC"))
-		x += 170.0
+func _node_rect(contract_id: int) -> Rect2:
+	var node := GameState.campaign_node(contract_id)
+	if node.is_empty():
+		var index := contract_ids.find(contract_id)
+		return Rect2(40.0 + maxi(0, index) * 180.0, TREE_TOP + 60.0, NODE_W, NODE_H)
+	return Rect2(float(node.get("x", 40.0)), float(node.get("y", TREE_TOP)), NODE_W, NODE_H)
 
 
 func _guild_name(guild_id: String) -> String:
-	if GameState.game_data != null and GameState.game_data.guild_defs.has(guild_id):
-		var guild: Dictionary = GameState.game_data.guild_defs[guild_id]
-		return String(guild.get("name_cn", guild.get("name", guild_id)))
-	return guild_id
+	return GameState.guild_name(guild_id)
+
+
+func _truncate(text: String, limit: int) -> String:
+	if text.length() <= limit:
+		return text
+	return text.substr(0, limit - 1) + "…"
 
 
 func _draw_wrapped(pos: Vector2, text: String, size: int, max_chars: int, color: Color) -> void:
@@ -170,10 +257,6 @@ func _draw_wrapped(pos: Vector2, text: String, size: int, max_chars: int, color:
 			y += size + 4.0
 	if line != "":
 		draw_string(font, Vector2(pos.x, y), line, HORIZONTAL_ALIGNMENT_LEFT, -1.0, size, color)
-
-
-func _card_rect(index: int) -> Rect2:
-	return Rect2(30.0 + index * (CARD_W + CARD_GAP), CARD_Y, CARD_W, CARD_H)
 
 
 func _draw_save_panel() -> void:
@@ -343,9 +426,10 @@ func _gui_input(event: InputEvent) -> void:
 		_handle_save_click(pos)
 		accept_event()
 		return
-	for i in range(levels.size()):
-		if _card_rect(i).has_point(pos):
-			_start_contract(int(contract_ids[i]))
+	for contract_id in contract_ids:
+		if _node_rect(int(contract_id)).has_point(pos):
+			selected_node = int(contract_id)
+			_start_contract(int(contract_id))
 			accept_event()
 			return
 	if ENDLESS_RECT.has_point(pos):
@@ -372,10 +456,17 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			queue_redraw()
 		return
 	match event.keycode:
-		KEY_1, KEY_2, KEY_3:
+		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
 			var index: int = event.keycode - KEY_1
 			if index >= 0 and index < contract_ids.size():
+				selected_node = int(contract_ids[index])
 				_start_contract(int(contract_ids[index]))
+		KEY_LEFT, KEY_UP:
+			_move_selection(-1)
+		KEY_RIGHT, KEY_DOWN:
+			_move_selection(1)
+		KEY_ENTER, KEY_KP_ENTER:
+			_start_contract(selected_node)
 		KEY_E:
 			_start_endless()
 		KEY_S:
@@ -388,6 +479,17 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			get_tree().quit()
 
 
+func _move_selection(delta: int) -> void:
+	if contract_ids.is_empty():
+		return
+	var index := contract_ids.find(selected_node)
+	if index < 0:
+		index = 0
+	index = posmod(index + delta, contract_ids.size())
+	selected_node = int(contract_ids[index])
+	queue_redraw()
+
+
 func _open_map_editor(force := false) -> void:
 	if not force and not OS.is_debug_build():
 		message = "按 F3 只在调试版开放；发行版用 --map-editor 启动"
@@ -397,13 +499,30 @@ func _open_map_editor(force := false) -> void:
 
 
 func _start_contract(contract_id: int) -> void:
-	if not GameState.factions_unlocked:
-		GameState.set_patron("")
-		_begin_contract(contract_id)
+	selected_node = contract_id
+	if not GameState.is_contract_unlocked(contract_id):
+		message = "前置委托尚未完成"
+		queue_redraw()
 		return
-	pending_contract_id = contract_id
-	patron_panel.open(contract_id, GameState.selected_patron)
-	queue_redraw()
+	var node := GameState.campaign_node(contract_id)
+	var issuer_type := String(node.get("issuer_type", "neutral"))
+	var issuer_id := String(node.get("issuer_id", ""))
+	var allowed: Array = node.get("allowed_patrons", [])
+	if issuer_type == "faction" and not allowed.is_empty():
+		pending_contract_id = contract_id
+		patron_panel.open(contract_id, GameState.selected_patron, allowed)
+		queue_redraw()
+		return
+	if issuer_type == "faction" and issuer_id != "":
+		GameState.set_patron(issuer_id)
+		if issuer_id == "freeports":
+			pending_contract_id = contract_id
+			contract_panel.open(GameState.selected_contract_term)
+			queue_redraw()
+			return
+	GameState.set_patron("")
+	GameState.set_contract_term("")
+	_begin_contract(contract_id)
 
 
 func _begin_contract(contract_id: int) -> void:
@@ -450,7 +569,7 @@ func _start_endless() -> void:
 	GameState.set_patron("")
 	GameState.set_contract_term("")
 	if not GameState.select_endless():
-		message = "通关委托 3 后解锁无尽"
+		message = "通关终局委托后解锁无尽"
 		queue_redraw()
 		return
 	get_tree().change_scene_to_file("res://scenes/battle.tscn")

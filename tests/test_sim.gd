@@ -161,7 +161,7 @@ func _test_camera() -> void:
 
 
 func _test_level_data() -> void:
-	for path in ["res://data/levels/level_01.json", "res://data/levels/level_02.json", "res://data/levels/level_03.json"]:
+	for path in ["res://data/levels/level_01.json", "res://data/levels/level_02.json", "res://data/levels/level_03.json", "res://data/levels/level_04.json", "res://data/levels/level_05.json"]:
 		var level := _load_json(path)
 		_check(level.has("contract") and level.has("available_guilds"), path.get_file() + " has contract schema")
 		_check(String(level.get("map", "")).ends_with(".json"), path.get_file() + " references a graph map")

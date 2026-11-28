@@ -17,6 +17,7 @@ var font: Font
 var faction_ids: Array = []
 var selected_index: int = 0
 var contract_id: int = 0
+var allow_neutral: bool = true
 
 
 func _ready() -> void:
@@ -28,13 +29,16 @@ func _ready() -> void:
 	queue_redraw()
 
 
-func open(p_contract_id: int = 0, current_id: String = "") -> void:
+func open(p_contract_id: int = 0, current_id: String = "", allowed_ids: Array = []) -> void:
 	contract_id = p_contract_id
 	faction_ids = []
 	var data := GameState.game_data
 	if data != null:
-		faction_ids = data.faction_order.duplicate()
-	selected_index = faction_ids.size()
+		for faction_id in data.faction_order:
+			if allowed_ids.is_empty() or allowed_ids.has(faction_id):
+				faction_ids.append(String(faction_id))
+	allow_neutral = allowed_ids.is_empty()
+	selected_index = faction_ids.size() if allow_neutral else 0
 	if current_id != "":
 		for i in range(faction_ids.size()):
 			if String(faction_ids[i]) == current_id:
@@ -60,11 +64,11 @@ func _input(event: InputEvent) -> void:
 			close()
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_UP:
-			selected_index = posmod(selected_index - 1, maxi(1, faction_ids.size() + 1))
+			selected_index = posmod(selected_index - 1, maxi(1, _option_count()))
 			queue_redraw()
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_DOWN:
-			selected_index = posmod(selected_index + 1, maxi(1, faction_ids.size() + 1))
+			selected_index = posmod(selected_index + 1, maxi(1, _option_count()))
 			queue_redraw()
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
@@ -78,7 +82,7 @@ func _gui_input(event: InputEvent) -> void:
 	if event.button_index != MOUSE_BUTTON_LEFT:
 		return
 	var pos: Vector2 = event.position
-	for i in range(faction_ids.size() + 1):
+	for i in range(_option_count()):
 		if _row_rect(i).has_point(pos):
 			selected_index = i
 			queue_redraw()
@@ -100,6 +104,10 @@ func _confirm() -> void:
 	visible = false
 	patron_selected.emit(patron_id)
 	queue_redraw()
+
+
+func _option_count() -> int:
+	return faction_ids.size() + (1 if allow_neutral else 0)
 
 
 func _row_rect(index: int) -> Rect2:
@@ -128,13 +136,14 @@ func _draw() -> void:
 		draw_string(font, Vector2(rect.position.x + 180.0, rect.position.y + 18.0), String(def.get("description_cn", "")), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#B8B0C8"))
 		draw_string(font, Vector2(rect.position.x + 180.0, rect.position.y + 35.0), GameState.faction_next_text(faction_id), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 7, Color("#D9A441"))
 
-	var neutral_index := faction_ids.size()
-	var neutral_rect := _row_rect(neutral_index)
-	var neutral_selected := neutral_index == selected_index
-	draw_rect(neutral_rect, Color("#252232") if not neutral_selected else Color("#2E2A3D"))
-	draw_rect(neutral_rect, Color("#E8D5A9") if neutral_selected else Color("#4A4658"), false, 1.0 if not neutral_selected else 2.0)
-	draw_string(font, Vector2(neutral_rect.position.x + 10.0, neutral_rect.position.y + 18.0), "无派系", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13, Color("#E8D5A9"))
-	draw_string(font, Vector2(neutral_rect.position.x + 10.0, neutral_rect.position.y + 35.0), "不改变信任，无额外加成", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#B8B0C8"))
+	if allow_neutral:
+		var neutral_index := faction_ids.size()
+		var neutral_rect := _row_rect(neutral_index)
+		var neutral_selected := neutral_index == selected_index
+		draw_rect(neutral_rect, Color("#252232") if not neutral_selected else Color("#2E2A3D"))
+		draw_rect(neutral_rect, Color("#E8D5A9") if neutral_selected else Color("#4A4658"), false, 1.0 if not neutral_selected else 2.0)
+		draw_string(font, Vector2(neutral_rect.position.x + 10.0, neutral_rect.position.y + 18.0), "无派系", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13, Color("#E8D5A9"))
+		draw_string(font, Vector2(neutral_rect.position.x + 10.0, neutral_rect.position.y + 35.0), "不改变信任，无额外加成", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#B8B0C8"))
 
 	draw_rect(CONFIRM_RECT, Color("#3A3150"))
 	draw_rect(CONFIRM_RECT, Color("#E8D5A9"), false, 1.0)

@@ -1,0 +1,99 @@
+{
+  "id": "contract_05",
+  "contract": 5,
+  "name": "Greycrow's End: The Marsh Ledger",
+  "name_cn": "灰鸦终局：雾沼账簿",
+  "brief": "The ledgers lead into the marsh. Red Banner, noble retainers and something older are waiting. Your old guild calls in every favor.",
+  "brief_cn": "账簿指向雾沼深处。赤旗团、贵族私兵，还有更古老的东西在等着。你的旧职工会要你把这些年的人情一次用尽。",
+  "map": "res://data/maps/mistmarsh_road.json",
+  "mode": "defense",
+  "base_hp": 20,
+  "base_damage": 1,
+  "starting_gold": 240,
+  "stipend": 6.0,
+  "star_thresholds": [
+    12,
+    18
+  ],
+  "available_guilds": [
+    "iron",
+    "verdant",
+    "arcane"
+  ],
+  "intro_message": "The final contract. Three roads, old debts, and the marsh watching.",
+  "intro_message_cn": "最后一份委托。三条路、旧债，还有雾沼在看着。",
+  "waves": [
+    {
+      "time": 20,
+      "message": "Wave 1: marsh outriders",
+      "message_cn": "第 1 波：雾沼游骑",
+      "spawns": [
+        {"unit": "swordsman", "count": 3, "route": "enemy_north"},
+        {"unit": "archer", "count": 2, "route": "enemy_mid"},
+        {"unit": "swordsman", "count": 1, "target": true, "route": "enemy_north"}
+      ],
+      "route": "enemy_north"
+    },
+    {
+      "time": 70,
+      "message": "Wave 2: three roads",
+      "message_cn": "第 2 波：三路并进",
+      "spawns": [
+        {"unit": "spearman", "count": 3, "route": "enemy_north"},
+        {"unit": "rogue", "count": 2, "route": "enemy_mid"},
+        {"unit": "archer", "count": 2, "route": "enemy_south"},
+        {"unit": "spearman", "count": 1, "target": true, "route": "enemy_south"}
+      ],
+      "route": "enemy_north"
+    },
+    {
+      "time": 120,
+      "message": "Wave 3: hired steel",
+      "message_cn": "第 3 波：雇佣钢铁",
+      "spawns": [
+        {"unit": "knight", "count": 1, "route": "enemy_north"},
+        {"unit": "mage", "count": 1, "route": "enemy_mid"},
+        {"unit": "swordsman", "count": 4, "route": "enemy_south"},
+        {"unit": "knight", "count": 1, "target": true, "route": "enemy_mid"}
+      ],
+      "route": "enemy_north"
+    },
+    {
+      "time": 175,
+      "message": "Wave 4: the marsh answers",
+      "message_cn": "第 4 波：雾沼回应",
+      "spawns": [
+        {"unit": "rogue", "count": 3, "route": "enemy_north"},
+        {"unit": "mage", "count": 2, "route": "enemy_mid"},
+        {"unit": "archer", "count": 3, "route": "enemy_south"},
+        {"unit": "mage", "count": 1, "elite": true, "target": true, "route": "enemy_mid"}
+      ],
+      "route": "enemy_mid"
+    },
+    {
+      "time": 230,
+      "message": "Wave 5: noble retainers",
+      "message_cn": "第 5 波：贵族私兵",
+      "spawns": [
+        {"unit": "knight", "count": 2, "route": "enemy_north"},
+        {"unit": "swordsman", "count": 3, "route": "enemy_mid"},
+        {"unit": "spearman", "count": 2, "route": "enemy_south"},
+        {"unit": "knight", "count": 1, "elite": true, "target": true, "route": "enemy_north"}
+      ],
+      "route": "enemy_north"
+    },
+    {
+      "time": 285,
+      "message": "Wave 6: the marsh ledger",
+      "message_cn": "第 6 波：雾沼账簿",
+      "spawns": [
+        {"unit": "knight", "count": 1, "route": "enemy_north"},
+        {"unit": "mage", "count": 2, "route": "enemy_mid"},
+        {"unit": "archer", "count": 3, "route": "enemy_south"},
+        {"unit": "swordsman", "count": 4, "route": "enemy_mid"},
+        {"unit": "mage", "count": 1, "elite": true, "target": true, "route": "enemy_north"}
+      ],
+      "route": "enemy_mid"
+    }
+  ]
+}

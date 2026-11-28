@@ -50,14 +50,17 @@ func _test_level_select_gate() -> void:
 	gs.origin_chosen = true
 	gs.factions_unlocked = true
 	gs.faction_trust["crown"] = 3
+	gs.stars = {"1": 3, "2": 3}
 	var select_scene: Node = load("res://main/level_select.tscn").instantiate()
 	root.add_child(select_scene)
 	await process_frame
-	select_scene._start_contract(1)
-	_check(select_scene.patron_panel.visible, "unlocked factions prompt for a patron")
+	select_scene._start_contract(4)
+	_check(select_scene.patron_panel.visible, "noble node prompts for a patron")
+	_check(select_scene.patron_panel.faction_ids.size() == 2, "noble node lists only crown and free ports")
+	_check(not select_scene.patron_panel.allow_neutral, "noble node does not allow neutral")
 	select_scene.patron_panel.close()
 	_check(select_scene.pending_contract_id == 0, "canceling patron clears pending contract")
-	select_scene._start_contract(1)
+	select_scene._start_contract(4)
 	select_scene._on_patron_selected("crown")
 	await process_frame
 	await process_frame

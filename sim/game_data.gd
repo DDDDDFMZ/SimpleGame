@@ -32,8 +32,11 @@ const REQUIRED_FACTION_CONTRACT_FIELDS := ["id", "text", "gold", "pop", "cost_mu
 const REQUIRED_BALANCE := [
 	"base_pop", "pop_per_rank", "promo_kills", "promo_cost",
 	"wave_gold_base", "wave_gold_per_wave", "target_gold",
-	"bounty_ratio", "elite_bounty_ratio", "favor_hp_damage_per_point",
-	"favor_cost_per_point", "favor_cap", "endless_budget_base",
+	"bounty_ratio", "elite_bounty_ratio", "favor_level_thresholds",
+	"favor_level_hp_damage", "favor_level_cost", "hero_xp_base",
+	"hero_xp_growth", "hero_max_level", "hero_xp_first_base",
+	"hero_xp_per_star", "hero_xp_per_tier", "hero_xp_per_new_star",
+	"endless_budget_base",
 	"endless_budget_per_wave", "endless_budget_quadratic",
 	"road_slot_width", "road_slot_padding", "squad_spacing",
 	"squad_slot_tolerance", "squad_regroup_distance",
@@ -43,7 +46,10 @@ const REQUIRED_BALANCE := [
 const NUMERIC_BALANCE := [
 	"base_pop", "pop_per_rank", "wave_gold_base", "wave_gold_per_wave",
 	"target_gold", "bounty_ratio", "elite_bounty_ratio",
-	"favor_hp_damage_per_point", "favor_cost_per_point", "favor_cap",
+	"favor_level_hp_damage", "favor_level_cost",
+	"hero_xp_base", "hero_xp_growth", "hero_max_level",
+	"hero_xp_first_base", "hero_xp_per_star", "hero_xp_per_tier",
+	"hero_xp_per_new_star",
 	"endless_budget_base", "endless_budget_per_wave", "endless_budget_quadratic",
 	"road_slot_width", "road_slot_padding", "squad_spacing",
 	"squad_slot_tolerance", "squad_regroup_distance",
@@ -55,12 +61,15 @@ const NUMERIC_BALANCE := [
 	"road_capacity_px_per_unit", "road_capacity_max", "station_spacing",
 	"target_range_mult", "threat_memory", "lateral_speed",
 ]
-const ARRAY_BALANCE := ["promo_kills", "promo_cost"]
+const ARRAY_BALANCE := ["promo_kills", "promo_cost", "favor_level_thresholds"]
 const KNOWN_BALANCE := [
 	"base_pop", "pop_per_rank", "promo_kills", "promo_cost",
 	"wave_gold_base", "wave_gold_per_wave", "target_gold",
-	"bounty_ratio", "elite_bounty_ratio", "favor_hp_damage_per_point",
-	"favor_cost_per_point", "favor_cap", "endless_budget_base",
+	"bounty_ratio", "elite_bounty_ratio", "favor_level_thresholds",
+	"favor_level_hp_damage", "favor_level_cost", "hero_xp_base",
+	"hero_xp_growth", "hero_max_level", "hero_xp_first_base",
+	"hero_xp_per_star", "hero_xp_per_tier", "hero_xp_per_new_star",
+	"endless_budget_base",
 	"endless_budget_per_wave", "endless_budget_quadratic",
 	"road_slot_width", "road_slot_padding", "squad_spacing",
 	"squad_slot_tolerance", "squad_regroup_distance",
@@ -92,6 +101,11 @@ var faction_order: Array = []
 var balance: Dictionary = {}
 var counters: Dictionary = {}
 var campaign: Dictionary = {}
+var campaign_nodes: Dictionary = {}
+var campaign_order: Array = []
+var campaign_edges: Array = []
+var factions_unlock_after: int = 0
+var endless_after_nodes: Array = []
 var level_paths: Dictionary = {}
 var level_defs: Dictionary = {}
 var map_defs: Dictionary = {}
@@ -122,6 +136,11 @@ func load_all() -> bool:
 	faction_order.clear()
 	balance.clear()
 	counters.clear()
+	campaign_nodes.clear()
+	campaign_order.clear()
+	campaign_edges.clear()
+	factions_unlock_after = 0
+	endless_after_nodes.clear()
 	level_paths.clear()
 	level_defs.clear()
 	map_defs.clear()
@@ -476,26 +495,145 @@ func _load_campaign() -> void:
 	if parsed.is_empty():
 		return
 	campaign = parsed
-	for level in campaign.get("levels", []):
-		var contract := int(level.get("contract", 0))
-		var path := String(level.get("path", ""))
-		if contract <= 0 or path == "":
-			errors.append("%s: invalid level entry" % campaign_path)
-			continue
-		level_paths[contract] = path
-		if not FileAccess.file_exists(path):
-			errors.append("%s: level path missing %s" % [campaign_path, path])
+	var raw_nodes: Variant = campaign.get("nodes", [])
+	if raw_nodes is Array and not (raw_nodes as Array).is_empty():
+		_load_campaign_v2(raw_nodes as Array)
+	else:
+		_load_campaign_v1()
 	for unlock in campaign.get("unlock_guilds", []):
 		unlock_guilds.append({
-			"after_contract": int(unlock.get("after_contract", 0)),
+			"after_node": _as_int(unlock.get("after_node", unlock.get("after_contract", 0)), 0),
 			"guild": String(unlock.get("guild", "")),
 		})
+	if campaign.has("factions_unlock_after"):
+		factions_unlock_after = _as_int(campaign.get("factions_unlock_after", 0), 0)
 	var endless: Dictionary = campaign.get("endless", {})
 	endless_path = String(endless.get("path", ""))
 	if endless_path == "":
 		errors.append("%s: endless.path missing" % campaign_path)
 	elif not FileAccess.file_exists(endless_path):
 		errors.append("%s: endless path missing %s" % [campaign_path, endless_path])
+	var raw_after: Variant = endless.get("after_nodes", [])
+	if raw_after is Array:
+		for node_id in raw_after:
+			endless_after_nodes.append(_as_int(node_id, 0))
+	if endless_after_nodes.is_empty():
+		for node_id in campaign_order:
+			var has_outgoing := false
+			for edge in campaign_edges:
+				if int(edge[0]) == int(node_id):
+					has_outgoing = true
+					break
+			if not has_outgoing:
+				endless_after_nodes.append(int(node_id))
+
+
+func _load_campaign_v2(raw_nodes: Array) -> void:
+	for raw_node in raw_nodes:
+		if typeof(raw_node) != TYPE_DICTIONARY:
+			errors.append("%s: campaign node must be an object" % campaign_path)
+			continue
+		var node: Dictionary = raw_node
+		var node_id := _as_int(node.get("id", 0), 0)
+		if node_id <= 0:
+			errors.append("%s: campaign node has invalid id" % campaign_path)
+			continue
+		if campaign_nodes.has(node_id):
+			errors.append("%s: duplicate campaign node %d" % [campaign_path, node_id])
+			continue
+		var requires: Array = []
+		var raw_requires: Variant = node.get("requires", [])
+		if raw_requires is Array:
+			for required in raw_requires:
+				var required_id := _as_int(required, 0)
+				if required_id > 0:
+					requires.append(required_id)
+		var allowed: Array = []
+		var raw_allowed: Variant = node.get("allowed_patrons", [])
+		if raw_allowed is Array:
+			for faction_id in raw_allowed:
+				allowed.append(String(faction_id))
+		var x := _as_float(node.get("x", 40.0))
+		var y := _as_float(node.get("y", 80.0))
+		var entry := {
+			"id": node_id,
+			"path": String(node.get("path", "")),
+			"requires": requires,
+			"issuer_type": String(node.get("issuer_type", "neutral")),
+			"issuer_id": String(node.get("issuer_id", "")),
+			"allowed_patrons": allowed,
+			"tier": _as_int(node.get("tier", 1), 1),
+			"title_cn": String(node.get("title_cn", "")),
+			"x": x,
+			"y": y,
+			"sort_order": _as_int(node.get("sort_order", node_id), node_id),
+		}
+		campaign_nodes[node_id] = entry
+		level_paths[node_id] = entry["path"]
+		if String(entry["path"]) == "":
+			errors.append("%s: node %d missing path" % [campaign_path, node_id])
+		elif not FileAccess.file_exists(String(entry["path"])):
+			errors.append("%s: node %d path missing %s" % [campaign_path, node_id, String(entry["path"])])
+	var sortable: Array = []
+	for node_id in campaign_nodes:
+		var node: Dictionary = campaign_nodes[node_id]
+		sortable.append({"id": int(node_id), "sort_order": int(node.get("sort_order", node_id))})
+	sortable.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a["sort_order"]) == int(b["sort_order"]):
+			return int(a["id"]) < int(b["id"])
+		return int(a["sort_order"]) < int(b["sort_order"])
+	)
+	campaign_order.clear()
+	for entry in sortable:
+		campaign_order.append(int(entry["id"]))
+	var raw_edges: Variant = campaign.get("edges", [])
+	if raw_edges is Array:
+		for raw_edge in raw_edges:
+			if not (raw_edge is Array) or (raw_edge as Array).size() < 2:
+				errors.append("%s: campaign edge must be [from, to]" % campaign_path)
+				continue
+			var from_id := _as_int((raw_edge as Array)[0], 0)
+			var to_id := _as_int((raw_edge as Array)[1], 0)
+			campaign_edges.append([from_id, to_id])
+
+
+func _load_campaign_v1() -> void:
+	var levels: Array = campaign.get("levels", [])
+	levels.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a.get("contract", 0)) < int(b.get("contract", 0))
+	)
+	var previous := 0
+	for index in range(levels.size()):
+		var level: Dictionary = levels[index]
+		var contract := _as_int(level.get("contract", 0), 0)
+		var path := String(level.get("path", ""))
+		if contract <= 0 or path == "":
+			errors.append("%s: invalid level entry" % campaign_path)
+			continue
+		var requires: Array = [] if previous <= 0 else [previous]
+		campaign_nodes[contract] = {
+			"id": contract,
+			"path": path,
+			"requires": requires,
+			"issuer_type": "neutral",
+			"issuer_id": "",
+			"allowed_patrons": [],
+			"tier": 1,
+			"title_cn": "",
+			"x": 40.0 + float(index) * 190.0,
+			"y": 84.0,
+			"sort_order": contract,
+		}
+		campaign_order.append(contract)
+		level_paths[contract] = path
+		if previous > 0:
+			campaign_edges.append([previous, contract])
+		previous = contract
+		if not FileAccess.file_exists(path):
+			errors.append("%s: level path missing %s" % [campaign_path, path])
+	factions_unlock_after = levels.size()
+	if previous > 0:
+		endless_after_nodes = [previous]
 
 
 func _load_maps() -> void:
@@ -631,6 +769,61 @@ func _validate() -> void:
 				errors.append("%s.%s contract %s: negative gold/pop" % [factions_path, faction_id, contract_id])
 			if float(contract.get("cost_mult", 1.0)) <= 0.0:
 				errors.append("%s.%s contract %s: cost_mult must be positive" % [factions_path, faction_id, contract_id])
+	if campaign_nodes.is_empty():
+		errors.append("%s: no campaign nodes loaded" % campaign_path)
+	var seen_edges := {}
+	for edge in campaign_edges:
+		var from_id := int(edge[0])
+		var to_id := int(edge[1])
+		if not campaign_nodes.has(from_id) or not campaign_nodes.has(to_id):
+			errors.append("%s: edge references unknown node %d->%d" % [campaign_path, from_id, to_id])
+			continue
+		var edge_key := "%d:%d" % [from_id, to_id]
+		if seen_edges.has(edge_key):
+			errors.append("%s: duplicate edge %s" % [campaign_path, edge_key])
+		seen_edges[edge_key] = true
+	var roots: Array = []
+	for node_id in campaign_order:
+		var node: Dictionary = campaign_nodes[node_id]
+		var requires: Array = node.get("requires", [])
+		if requires.is_empty():
+			roots.append(int(node_id))
+		for required_id in requires:
+			if not campaign_nodes.has(int(required_id)):
+				errors.append("%s: node %d requires unknown node %d" % [campaign_path, int(node_id), int(required_id)])
+			if int(required_id) == int(node_id):
+				errors.append("%s: node %d requires itself" % [campaign_path, int(node_id)])
+		var issuer_type := String(node.get("issuer_type", "neutral"))
+		if not ["origin_guild", "other_guild", "guild", "faction", "neutral"].has(issuer_type):
+			errors.append("%s.node %d: bad issuer_type %s" % [campaign_path, int(node_id), issuer_type])
+		if issuer_type == "guild" and not guild_defs.has(String(node.get("issuer_id", ""))):
+			errors.append("%s.node %d: unknown issuer guild %s" % [campaign_path, int(node_id), String(node.get("issuer_id", ""))])
+		var allowed: Array = node.get("allowed_patrons", [])
+		for faction_id in allowed:
+			if not faction_defs.has(String(faction_id)):
+				errors.append("%s.node %d: unknown allowed patron %s" % [campaign_path, int(node_id), String(faction_id)])
+		if issuer_type == "faction" and allowed.is_empty() and not faction_defs.has(String(node.get("issuer_id", ""))):
+			errors.append("%s.node %d: unknown issuer faction %s" % [campaign_path, int(node_id), String(node.get("issuer_id", ""))])
+		if int(node.get("tier", 0)) < 1:
+			errors.append("%s.node %d: tier must be >= 1" % [campaign_path, int(node_id)])
+		if float(node.get("x", -1.0)) < 0.0 or float(node.get("y", -1.0)) < 0.0:
+			errors.append("%s.node %d: negative layout position" % [campaign_path, int(node_id)])
+	if roots.is_empty() and not campaign_nodes.is_empty():
+		errors.append("%s: campaign has no root node" % campaign_path)
+	var reachable := _campaign_reachable(roots)
+	for node_id in campaign_nodes:
+		if not reachable.has(int(node_id)):
+			errors.append("%s: node %d is unreachable" % [campaign_path, int(node_id)])
+	if _campaign_has_cycle():
+		errors.append("%s: campaign has a cycle" % campaign_path)
+	for node_id in endless_after_nodes:
+		if not campaign_nodes.has(int(node_id)):
+			errors.append("%s: endless.after_nodes references unknown node %d" % [campaign_path, int(node_id)])
+	if factions_unlock_after < 0 or factions_unlock_after > campaign_nodes.size():
+		errors.append("%s: factions_unlock_after out of range" % campaign_path)
+	for unlock in unlock_guilds:
+		if not campaign_nodes.has(int(unlock.get("after_node", 0))):
+			errors.append("%s: unlock references unknown node %d" % [campaign_path, int(unlock.get("after_node", 0))])
 	for key in REQUIRED_BALANCE:
 		if not balance.has(key):
 			errors.append("%s: missing key %s" % [balance_path, key])
@@ -681,6 +874,53 @@ func _validate() -> void:
 				var unit_id := String(spawn.get("unit", ""))
 				if unit_id != "" and not unit_defs.has(unit_id):
 					errors.append("%s: unknown wave unit %s" % [level_path, unit_id])
+
+
+func _campaign_reachable(roots: Array) -> Dictionary:
+	var adjacency := {}
+	for edge in campaign_edges:
+		var from_id := int(edge[0])
+		if not adjacency.has(from_id):
+			adjacency[from_id] = []
+		(adjacency[from_id] as Array).append(int(edge[1]))
+	var seen := {}
+	var stack: Array = roots.duplicate()
+	while not stack.is_empty():
+		var node_id := int(stack.pop_back())
+		if seen.has(node_id):
+			continue
+		seen[node_id] = true
+		for next_id in adjacency.get(node_id, []):
+			if not seen.has(int(next_id)):
+				stack.append(int(next_id))
+	return seen
+
+
+func _campaign_has_cycle() -> bool:
+	var state := {}
+	for node_id in campaign_order:
+		state[int(node_id)] = 0
+	for node_id in campaign_order:
+		if int(state[int(node_id)]) == 0 and _campaign_cycle_visit(int(node_id), state):
+			return true
+	return false
+
+
+func _campaign_cycle_visit(node_id: int, state: Dictionary) -> bool:
+	state[node_id] = 1
+	for edge in campaign_edges:
+		if int(edge[0]) != node_id:
+			continue
+		var next_id := int(edge[1])
+		if not state.has(next_id):
+			continue
+		var next_state := int(state[next_id])
+		if next_state == 1:
+			return true
+		if next_state == 0 and _campaign_cycle_visit(next_id, state):
+			return true
+	state[node_id] = 2
+	return false
 
 
 func _route_value_exists(routes: Array, value: Variant) -> bool:

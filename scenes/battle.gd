@@ -115,8 +115,12 @@ func _on_ticked(snapshot: Dictionary) -> void:
 		if GameState.endless_mode:
 			GameState.record_endless(int(snapshot.get("score", 0)), int(snapshot.get("wave_index", 0)))
 		else:
-			GameState.record_result(int(snapshot.get("contract", 0)), int(snapshot.get("stars", 0)), snapshot.get("guild_usage", {}), String(snapshot.get("patron_id", "")), snapshot)
-		hud.set_faction_text(GameState.last_faction_text)
+			var issuer: Dictionary = GameState.current_issuer()
+			GameState.record_result(int(snapshot.get("contract", 0)), int(snapshot.get("stars", 0)), snapshot.get("guild_usage", {}), String(snapshot.get("patron_id", "")), snapshot, String(issuer.get("type", "")), String(issuer.get("id", "")))
+		var result_note := GameState.last_faction_text
+		if GameState.last_favor_text != "":
+			result_note = (result_note + " · " if result_note != "" else "") + GameState.last_favor_text
+		hud.set_faction_text(result_note)
 		hud.update_snapshot(snapshot, active_route)
 
 
@@ -397,8 +401,19 @@ func _on_result_action(action: String) -> void:
 			if GameState.endless_mode:
 				get_tree().change_scene_to_file("res://main/level_select.tscn")
 				return
-			var next_contract := GameState.selected_contract + 1
-			if GameState.selected_contract < GameState.get_max_contract() and GameState.select_contract(next_contract):
+			var next_contract := -1
+			for contract_id in GameState.get_contracts():
+				if int(contract_id) <= GameState.selected_contract:
+					continue
+				if GameState.is_contract_unlocked(int(contract_id)) and GameState.star_for(int(contract_id)) <= 0:
+					next_contract = int(contract_id)
+					break
+			if next_contract < 0:
+				for contract_id in GameState.get_contracts():
+					if GameState.is_contract_unlocked(int(contract_id)) and GameState.star_for(int(contract_id)) <= 0:
+						next_contract = int(contract_id)
+						break
+			if next_contract >= 0 and GameState.select_contract(next_contract):
 				_reset_and_start()
 			else:
 				get_tree().change_scene_to_file("res://main/level_select.tscn")

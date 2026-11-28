@@ -306,15 +306,27 @@ func _unit_unlocked(def_id: String) -> bool:
 	return int(guild_tier.get(guild_id, -1)) >= int(def.get("relation_tier", 0))
 
 
+func _favor_level(guild_id: String) -> int:
+	var points := int(guild_favor.get(guild_id, 0))
+	var raw: Variant = data.get_balance("favor_level_thresholds", [])
+	if not (raw is Array):
+		return 0
+	var level := 0
+	for threshold in raw:
+		if points >= int(threshold):
+			level += 1
+	return level
+
+
 func _effective_def(def_id: String) -> Dictionary:
 	var d: Dictionary = unit_defs[def_id].duplicate(true)
 	var guild_id := String(d.get("guild", ""))
-	var favor := int(guild_favor.get(guild_id, 0))
-	if favor > 0:
-		var stat_per_point := float(data.get_balance("favor_hp_damage_per_point", 0.01))
-		var cost_per_point := float(data.get_balance("favor_cost_per_point", 0.005))
-		var stat_mult := 1.0 + stat_per_point * favor
-		var cost_mult := maxf(0.5, 1.0 - cost_per_point * favor)
+	var favor_level := _favor_level(guild_id)
+	if favor_level > 0:
+		var stat_per_level := float(data.get_balance("favor_level_hp_damage", 0.02))
+		var cost_per_level := float(data.get_balance("favor_level_cost", 0.01))
+		var stat_mult := 1.0 + stat_per_level * favor_level
+		var cost_mult := maxf(0.5, 1.0 - cost_per_level * favor_level)
 		d["hp"] = float(d.get("hp", 100.0)) * stat_mult
 		d["damage"] = float(d.get("damage", 10.0)) * stat_mult
 		d["cost"] = int(round(float(d.get("cost", 0)) * cost_mult))
@@ -2279,6 +2291,7 @@ func _guild_snapshot() -> Array:
 			"rank_gate": next_rank_gate,
 			"can_afford": economy_enabled and next_tier < tiers.size() and gold >= next_cost,
 			"favor": int(guild_favor.get(guild_id, 0)),
+			"favor_level": _favor_level(guild_id),
 			"usage": int(guild_usage.get(guild_id, 0)),
 			"identity_cn": String(guild.get("identity_cn", "")),
 			"t3_bonus_text_cn": String(guild.get("t3_bonus_text_cn", "")),
@@ -2437,8 +2450,8 @@ func get_snapshot() -> Dictionary:
 		"routes": _route_snapshot(),
 		"squads": _squads_snapshot(),
 		"station_order": station_order.duplicate(),
-		"favor_hp_per_point": float(data.get_balance("favor_hp_damage_per_point", 0.01)),
-		"favor_cost_per_point": float(data.get_balance("favor_cost_per_point", 0.005)),
+		"favor_hp_per_level": float(data.get_balance("favor_level_hp_damage", 0.02)),
+		"favor_cost_per_level": float(data.get_balance("favor_level_cost", 0.01)),
 		"enemy_spawns": enemy_spawns.duplicate(true),
 		"level_name": String(level.get("name_cn", level.get("name", "沙盒"))),
 		"contract": int(level.get("contract", 0)),

@@ -33,7 +33,17 @@ func _initialize() -> void:
 	_check(int(data.get_balance("base_pop", 0)) == 8, "balance JSON load")
 	_check(data.get_balance("promo_kills", []) == [1, 3, 5], "balance arrays load")
 	_check(data.get_map_count() >= 2, "campaign maps loaded")
-	_check(data.level_defs.size() == 4, "all contract and endless levels loaded")
+	_check(data.level_defs.size() == 6, "five contracts and endless levels loaded")
+	_check(data.campaign_nodes.size() == 5, "five campaign nodes loaded")
+	_check(data.campaign_order == [1, 2, 3, 4, 5], "campaign order loaded")
+	_check(data.campaign_edges.size() == 5, "campaign tree edges loaded")
+	_check(data.factions_unlock_after == 2, "factions unlock after node two")
+	_check(data.endless_after_nodes == [5], "endless unlocks after the final node")
+	_check(String(data.campaign_nodes[1]["issuer_type"]) == "origin_guild", "early node uses the origin guild")
+	_check(String(data.campaign_nodes[3]["issuer_type"]) == "other_guild", "branch node uses another guild")
+	_check((data.campaign_nodes[4]["allowed_patrons"] as Array).has("crown"), "noble node allows crown")
+	var favor_thresholds: Array = data.get_balance("favor_level_thresholds", [])
+	_check(favor_thresholds.size() == 5 and int(favor_thresholds[0]) == 2 and int(favor_thresholds[4]) == 20, "favor levels loaded")
 
 	_test_negative_fixtures()
 

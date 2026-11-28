@@ -1,9 +1,11 @@
 extends SceneTree
 
 const LEVELS := [
-	{"path": "res://data/levels/level_01.json", "guilds": ["iron"]},
-	{"path": "res://data/levels/level_02.json", "guilds": ["iron", "verdant"]},
-	{"path": "res://data/levels/level_03.json", "guilds": ["iron", "verdant", "arcane"]},
+	{"id": 1, "path": "res://data/levels/level_01.json", "guilds": ["iron"]},
+	{"id": 2, "path": "res://data/levels/level_02.json", "guilds": ["iron", "verdant"]},
+	{"id": 3, "path": "res://data/levels/level_03.json", "guilds": ["iron", "verdant", "arcane"]},
+	{"id": 4, "path": "res://data/levels/level_04.json", "guilds": ["iron", "verdant", "arcane"], "patron": "crown", "patron_bonus": {"gold": 10, "pop": 0}},
+	{"id": 5, "path": "res://data/levels/level_05.json", "guilds": ["iron", "verdant", "arcane"]},
 ]
 const SPAM := ["archer", "mage", "swordsman", "spearman", "rogue", "cleric", "knight", "catapult"]
 const ORIGIN_GUILDS := {
@@ -11,11 +13,18 @@ const ORIGIN_GUILDS := {
 	"verdant_ranger": "verdant",
 	"arcane_scholar": "arcane",
 }
+const CONTRACT_BONUS := {
+	"gold": {"text": "现货现结：起始金 +20", "gold": 20, "pop": 0, "cost_mult": 1.0},
+	"supply": {"text": "长期供货：招募费用 -8%", "gold": 0, "pop": 0, "cost_mult": 0.92},
+	"dock": {"text": "码头通行权：兵力上限 +1", "gold": 0, "pop": 1, "cost_mult": 1.0},
+}
 
 
 func _initialize() -> void:
 	var origin_id := _origin_from_args()
-	print("origin=%s" % origin_id)
+	var patron_override := _arg_value("--patron")
+	var term_override := _arg_value("--term")
+	print("origin=%s patron=%s term=%s" % [origin_id, patron_override if patron_override != "" else "default", term_override])
 	var all_won := true
 	for entry in LEVELS:
 		var level := _load_json(String(entry["path"]))
@@ -23,9 +32,24 @@ func _initialize() -> void:
 		var origin_guild := String(ORIGIN_GUILDS.get(origin_id, ""))
 		if origin_guild != "" and not run_guilds.has(origin_guild):
 			run_guilds.append(origin_guild)
-		var result := _run_level(level, run_guilds, origin_id)
-		print("%s: finished=%s winner=%d t=%.1f base=%s wave=%d/%d gold=%.1f cap=%d/%d" % [
-			String(entry["path"]).get_file(), result["finished"], result["winner"], result["elapsed"],
+		var node_id := int(entry.get("id", 0))
+		var patron := String(entry.get("patron", ""))
+		var patron_bonus: Dictionary = entry.get("patron_bonus", {})
+		var term := ""
+		if node_id == 4 and patron_override != "":
+			patron = "" if patron_override == "none" else patron_override
+			if patron == "crown":
+				patron_bonus = {"gold": 10, "pop": 0}
+			elif patron == "freeports":
+				patron_bonus = {"gold": 15, "pop": 0}
+			else:
+				patron_bonus = {}
+		if node_id == 4 and patron == "freeports" and term_override != "":
+			term = term_override
+		var contract_bonus: Dictionary = CONTRACT_BONUS.get(term, {})
+		var result := _run_level(level, run_guilds, origin_id, patron, patron_bonus, term, contract_bonus)
+		print("node %d %s: finished=%s winner=%d t=%.1f base=%s wave=%d/%d gold=%.1f cap=%d/%d" % [
+			node_id, String(entry["path"]).get_file(), result["finished"], result["winner"], result["elapsed"],
 			str(result["base"]), result["wave"], result["wave_count"], result["gold"],
 			result["pop"], result["pop_max"],
 		])
@@ -65,8 +89,30 @@ func _origin_from_args() -> String:
 	return "iron_veteran"
 
 
-func _run_level(level: Dictionary, guilds: Array, origin_id: String) -> Dictionary:
-	var sim := BattleSim.new(12345, 20, 1, level, true, {"unlocked_guilds": guilds, "origin_id": origin_id})
+func _arg_value(name: String) -> String:
+	var args := OS.get_cmdline_user_args()
+	for i in range(args.size()):
+		var arg := String(args[i])
+		if arg.begins_with(name + "="):
+			return arg.substr(name.length() + 1)
+		if arg == name and i + 1 < args.size():
+			return String(args[i + 1])
+	return ""
+
+
+func _run_level(level: Dictionary, guilds: Array, origin_id: String, patron: String = "", patron_bonus: Dictionary = {}, term: String = "", contract_bonus: Dictionary = {}) -> Dictionary:
+	var profile := {
+		"unlocked_guilds": guilds,
+		"origin_id": origin_id,
+		"patron_id": patron,
+		"patron_name": patron,
+		"patron_rank": 1 if patron != "" else 0,
+		"patron_bonus": patron_bonus,
+		"contract_term": term,
+		"contract_text": String(contract_bonus.get("text", "")),
+		"contract_bonus": contract_bonus,
+	}
+	var sim := BattleSim.new(12345, 20, 1, level, true, profile)
 	var lines_set := false
 
 	for i in range(18000):
