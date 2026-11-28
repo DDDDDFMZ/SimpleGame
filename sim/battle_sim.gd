@@ -290,6 +290,12 @@ func _effective_def(def_id: String) -> Dictionary:
 		d["hp"] = float(d.get("hp", 100.0)) * stat_mult
 		d["damage"] = float(d.get("damage", 10.0)) * stat_mult
 		d["cost"] = int(round(float(d.get("cost", 0)) * cost_mult))
+	if int(guild_tier.get(guild_id, -1)) >= 3 and guild_defs.has(guild_id):
+		var bonus: Dictionary = guild_defs[guild_id].get("t3_bonus", {})
+		d["hp"] = float(d.get("hp", 100.0)) * float(bonus.get("hp_mult", 1.0))
+		d["damage"] = float(d.get("damage", 10.0)) * float(bonus.get("damage_mult", 1.0))
+		d["range"] = float(d.get("range", 0.0)) * float(bonus.get("range_mult", 1.0))
+		d["heal_amount"] = float(d.get("heal_amount", 0.0)) * float(bonus.get("heal_mult", 1.0))
 	return d
 
 
@@ -2154,6 +2160,7 @@ func _guild_snapshot() -> Array:
 			"favor": int(guild_favor.get(guild_id, 0)),
 			"usage": int(guild_usage.get(guild_id, 0)),
 			"identity_cn": String(guild.get("identity_cn", "")),
+			"t3_bonus_text_cn": String(guild.get("t3_bonus_text_cn", "")),
 		})
 	return result
 

@@ -6,7 +6,7 @@
 
 - `units.json`：对象 key = 单位 id。改 `cost/hp/damage/speed/range/attack_interval` 等；`display_name_cn` 是游戏内中文名；`body_width/body_height` 是碰撞箱/美术预留空间；`station_rank` 是默认站位顺序。
 - `units.json` 的 `hidden`（默认 false）不进 8 卡/站位；`enemy_pool`（默认 true）决定无尽敌方候选；`recruitable:false` 不可招募。`company_veteran` 是隐藏老兵。
-- `guilds.json`：对象 key = 协会 id；`tiers[]` 含 `cost/cap/rank_gate`。不要写 `tiers[].units`，职业层级由 `units.json` 的 `guild + relation_tier` 推导。M8.0 费用：铁誓 28/55/100/150、绿荫 34/55/110/150、星环 50/60/120/160。
+- `guilds.json`：对象 key = 协会 id；`tiers[]` 含 `cost/cap/rank_gate`。不要写 `tiers[].units`，职业层级由 `units.json` 的 `guild + relation_tier` 推导。M8.1a 费用/cap：铁誓 28/55/100/150 cap 1/3/1/1；绿荫 34/55/110/150 cap 1/1/3/1；星环 50/60/120/160 cap 2/2/1/1。`t3_bonus`/`t3_bonus_text_cn` 是 T3 全军收益。
 - `origins.json`：对象 key = 出身 id；`starting_guild`、`free_tier0`、`company_veteran`、`sort_order`、`recommended`。三出身开局协会不重复。
 - `balance.json`：扁平键（`base_pop`、`promo_cost`、`road_slot_width`、`squad_spacing`、`target_range_mult`、`lateral_speed` 等）。数组写 `[1, 3, 5]`。
 - `target_range_mult` 控制索敌窗口（射程×倍率）；`threat_memory` 控制受击支援记忆；`lateral_speed` 控制横移；路径总人数无上限，`road_slot_width/padding` 只决定同行并行数。

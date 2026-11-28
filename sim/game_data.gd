@@ -270,6 +270,19 @@ func _load_guilds() -> void:
 					"rank_gate": _as_int(tier.get("rank_gate"), 0),
 					"units": [],
 				})
+		var t3_bonus: Dictionary = {}
+		var raw_bonus: Variant = d.get("t3_bonus", {})
+		if raw_bonus is Dictionary:
+			for bonus_key in raw_bonus:
+				var key_name := String(bonus_key)
+				if not (key_name in ["hp_mult", "damage_mult", "range_mult", "heal_mult"]):
+					errors.append("%s.%s: unknown t3_bonus key %s" % [guilds_path, guild_id, key_name])
+					continue
+				var raw_value: Variant = raw_bonus[bonus_key]
+				if not (raw_value is int or raw_value is float) or float(raw_value) <= 0.0:
+					errors.append("%s.%s: t3_bonus.%s must be positive numeric" % [guilds_path, guild_id, key_name])
+					continue
+				t3_bonus[key_name] = float(raw_value)
 		guild_defs[guild_id] = {
 			"id": guild_id,
 			"name": String(d.get("name", guild_id)),
@@ -279,6 +292,8 @@ func _load_guilds() -> void:
 			"identity_cn": String(d.get("identity_cn", "")),
 			"unlock_after": _as_int(d.get("unlock_after"), 0),
 			"sort_order": _as_int(d.get("sort_order"), 0),
+			"t3_bonus": t3_bonus,
+			"t3_bonus_text_cn": String(d.get("t3_bonus_text_cn", "")),
 			"tiers": tiers,
 		}
 	for def_id in unit_order:

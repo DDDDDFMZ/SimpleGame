@@ -7,6 +7,10 @@
     "identity_cn": "前排与重甲",
     "unlock_after": 0,
     "sort_order": 0,
+    "t3_bonus": {
+      "hp_mult": 1.10
+    },
+    "t3_bonus_text_cn": "全军生命 +10%",
     "tiers": [
       {
         "cost": 28,
@@ -15,12 +19,12 @@
       },
       {
         "cost": 55,
-        "cap": 2,
+        "cap": 3,
         "rank_gate": 0
       },
       {
         "cost": 100,
-        "cap": 2,
+        "cap": 1,
         "rank_gate": 1
       },
       {
@@ -38,6 +42,10 @@
     "identity_cn": "远程与游击",
     "unlock_after": 1,
     "sort_order": 1,
+    "t3_bonus": {
+      "damage_mult": 1.10
+    },
+    "t3_bonus_text_cn": "全军伤害 +10%",
     "tiers": [
       {
         "cost": 34,
@@ -46,12 +54,12 @@
       },
       {
         "cost": 55,
-        "cap": 2,
+        "cap": 1,
         "rank_gate": 0
       },
       {
         "cost": 110,
-        "cap": 2,
+        "cap": 3,
         "rank_gate": 1
       },
       {
@@ -69,10 +77,15 @@
     "identity_cn": "法术与治疗",
     "unlock_after": 2,
     "sort_order": 2,
+    "t3_bonus": {
+      "damage_mult": 1.08,
+      "heal_mult": 1.15
+    },
+    "t3_bonus_text_cn": "全军伤害 +8%、治疗 +15%",
     "tiers": [
       {
         "cost": 50,
-        "cap": 1,
+        "cap": 2,
         "rank_gate": 0
       },
       {
@@ -82,7 +95,7 @@
       },
       {
         "cost": 120,
-        "cap": 2,
+        "cap": 1,
         "rank_gate": 1
       },
       {

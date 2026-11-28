@@ -11,6 +11,7 @@ func _initialize() -> void:
 	_test_target_rewards()
 	_test_reputation_and_guilds()
 	_test_favor_bonus()
+	_test_t3_bonus()
 	_test_endless()
 	_test_level_data()
 
@@ -162,6 +163,22 @@ func _test_favor_bonus() -> void:
 	var base: Dictionary = sim.unit_defs["swordsman"]
 	_check(float(normal["hp"]) > float(base["hp"]), "favor increases HP")
 	_check(int(normal["cost"]) < int(base["cost"]), "favor reduces cost")
+
+
+func _test_t3_bonus() -> void:
+	var sim := BattleSim.new(1, 20, 1, {}, false)
+	var iron_base: Dictionary = sim.unit_defs["swordsman"]
+	var verdant_base: Dictionary = sim.unit_defs["archer"]
+	var arcane_base: Dictionary = sim.unit_defs["cleric"]
+	sim.guild_tier["iron"] = 3
+	sim.guild_tier["verdant"] = 3
+	sim.guild_tier["arcane"] = 3
+	var iron_t3 := sim._effective_def("swordsman")
+	var verdant_t3 := sim._effective_def("archer")
+	var arcane_t3 := sim._effective_def("cleric")
+	_check(float(iron_t3["hp"]) > float(iron_base["hp"]), "Iron T3 increases HP")
+	_check(float(verdant_t3["damage"]) > float(verdant_base["damage"]), "Verdant T3 increases damage")
+	_check(float(arcane_t3["heal_amount"]) > float(arcane_base["heal_amount"]), "Arcane T3 increases healing")
 
 
 func _test_endless() -> void:

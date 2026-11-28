@@ -358,12 +358,19 @@ func _draw_company() -> void:
 		draw_string(font, rect.position + Vector2(7.0, 14.0), "%s   %s   %s" % [guild_name, tier_text, identity], HORIZONTAL_ALIGNMENT_LEFT, 360.0, 8, Color("#E8D5A9"))
 		var next_text := ""
 		var gate := int(guild.get("rank_gate", 0))
-		if bool(guild.get("unlocked", false)) and int(guild.get("max_tier", 0)) > tier:
+		var max_tier := int(guild.get("max_tier", 0))
+		var t3_text := String(guild.get("t3_bonus_text_cn", ""))
+		if bool(guild.get("unlocked", false)) and max_tier > tier:
 			var unlock_names: Array = guild.get("next_unit_names", [])
-			var unlock_text := UIText.join_names(unlock_names) if not unlock_names.is_empty() else "无新职业"
-			next_text = "下级 %d金 · 兵力+%d · 解锁：%s" % [int(guild.get("next_cost", 0)), int(guild.get("next_cap", 0)), unlock_text]
+			var unlock_text := UIText.join_names(unlock_names) if not unlock_names.is_empty() else ""
+			if unlock_text == "" and tier + 1 >= max_tier and t3_text != "":
+				next_text = "下级 %d金 · 兵力+%d · T3：%s" % [int(guild.get("next_cost", 0)), int(guild.get("next_cap", 0)), t3_text]
+			elif unlock_text == "":
+				next_text = "下级 %d金 · 兵力+%d · 无新职业" % [int(guild.get("next_cost", 0)), int(guild.get("next_cap", 0))]
+			else:
+				next_text = "下级 %d金 · 兵力+%d · 解锁：%s" % [int(guild.get("next_cost", 0)), int(guild.get("next_cap", 0)), unlock_text]
 		else:
-			next_text = "已满级" if bool(guild.get("unlocked", false)) else "通关前置委托后开放"
+			next_text = ("已满级 · T3：%s" % t3_text) if bool(guild.get("unlocked", false)) and t3_text != "" else ("已满级" if bool(guild.get("unlocked", false)) else "通关前置委托后开放")
 		var gate_text := "需声望 R%d · " % gate if gate > rank and bool(guild.get("unlocked", false)) else ""
 		draw_string(font, rect.position + Vector2(7.0, 28.0), "%s%s  人情 %d" % [gate_text, next_text, int(guild.get("favor", 0))], HORIZONTAL_ALIGNMENT_LEFT, 360.0, 7, Color("#E06666") if gate_text != "" else Color("#8A8498"))
 	draw_string(font, COMPANY_RECT.position + Vector2(12.0, 220.0), "花金币建交/升级协会：解锁职业并提高兵力上限。人情：+%s%% 生命/伤害，-%s%% 费用。" % [str(_favor_stat()), str(_favor_cost())], HORIZONTAL_ALIGNMENT_LEFT, 376.0, 7, Color("#6B6B6B"))
