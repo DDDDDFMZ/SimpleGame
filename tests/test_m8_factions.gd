@@ -65,6 +65,7 @@ func _test_level_select_gate() -> void:
 	await process_frame
 	await process_frame
 	_check(gs.selected_patron == "crown", "patron selection is stored before battle")
+	_check(int(gs.profile().get("patron_bonus", {}).get("support_slots", 0)) == 1, "profile carries rank-1 support slots")
 	_check(current_scene != null and current_scene.name == "Battle", "patron selection starts the battle")
 	if current_scene != null and current_scene.get("sim") != null:
 		_check(current_scene.sim.patron_id == "crown", "battle receives the selected patron")

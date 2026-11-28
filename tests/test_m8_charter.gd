@@ -15,9 +15,10 @@ func _initialize() -> void:
 		quit(1)
 		return
 	level["starting_gold"] = 300
-	_test_rank_one(data, level)
-	_test_rank_two(data, level)
-	_test_freeports(data, level)
+	_test_crown_rank_one(data, level)
+	_test_crown_rank_two(data, level)
+	_test_freeports_rank_one(data, level)
+	_test_freeports_rank_two(data, level)
 
 	if failures == 0:
 		print("M8 CHARTER TESTS PASS")
@@ -42,60 +43,82 @@ func _profile(rank: int, patron_id: String = "crown") -> Dictionary:
 		"patron_id": patron_id,
 		"patron_name": "王冠派" if patron_id == "crown" else "自由港同盟",
 		"patron_rank": rank,
-		"patron_bonus": {},
+		"patron_bonus": {"support_slots": 2 if rank >= 2 else 1},
 	}
 
 
-func _charter_count(sim: BattleSim) -> int:
+func _support_count(sim: BattleSim, faction_id: String) -> int:
 	var count := 0
 	for u in sim.units:
-		if u.team == BattleSim.PLAYER and String(u.def.get("charter_faction", "")) == "crown":
+		if u.team == BattleSim.PLAYER and String(u.def.get("charter_faction", "")) == faction_id:
 			count += 1
 	return count
 
 
-func _test_rank_one(data: GameData, level: Dictionary) -> void:
+func _test_crown_rank_one(data: GameData, level: Dictionary) -> void:
 	var sim := BattleSim.new(11, 20, 1, level, true, _profile(1), data)
-	_check(sim.charter_slots() == 1, "rank 1 grants one charter slot")
-	var charter: Dictionary = sim.get_snapshot().get("charter", {})
-	_check(int(charter.get("slots", 0)) == 1, "charter snapshot exposes slots")
-	_check(int((charter.get("units", []) as Array).size()) == 2, "charter snapshot lists two crown units")
+	_check(sim.charter_slots() == 1, "crown rank 1 grants one support slot")
+	var support: Dictionary = sim.get_snapshot().get("charter", {})
+	_check(int(support.get("slots", 0)) == 1, "support snapshot exposes slots")
+	_check(int((support.get("units", []) as Array).size()) == 2, "snapshot lists two crown support units")
 	var gold_before := sim.gold
 	sim.queue_charter_spawn("royal_knight", 0)
 	sim.tick()
-	_check(sim.charter_used == 1, "rank 1 charter spawn consumes the slot")
-	_check(_charter_count(sim) == 1, "rank 1 spawns one charter unit")
-	_check(int(sim.gold) == int(gold_before) - 90, "charter unit pays its cost")
+	_check(sim.charter_used == 1, "rank 1 support spawn consumes the slot")
+	_check(_support_count(sim, "crown") == 1, "rank 1 spawns one crown support unit")
+	_check(int(sim.gold) == int(gold_before) - 90, "support unit pays its cost")
 	sim.queue_charter_spawn("court_mage", 0)
 	sim.tick()
-	_check(_charter_count(sim) == 1, "full charter slots block a second unit")
+	_check(_support_count(sim, "crown") == 1, "full support slots block a second unit")
 	_check(sim.charter_used == 1, "blocked spawn does not consume another slot")
 
 
-func _test_rank_two(data: GameData, level: Dictionary) -> void:
+func _test_crown_rank_two(data: GameData, level: Dictionary) -> void:
 	var sim := BattleSim.new(12, 20, 1, level, true, _profile(2), data)
-	_check(sim.charter_slots() == 2, "rank 2 grants two charter slots")
+	_check(sim.charter_slots() == 2, "crown rank 2 grants two support slots")
 	sim.queue_charter_spawn("royal_knight", 0)
 	sim.tick()
 	sim.queue_charter_spawn("court_mage", 0)
 	sim.tick()
-	_check(sim.charter_used == 2, "rank 2 can bring both crown units")
-	_check(_charter_count(sim) == 2, "both crown units spawned")
+	_check(sim.charter_used == 2, "crown rank 2 can bring both support units")
+	_check(_support_count(sim, "crown") == 2, "both crown support units spawned")
 	sim.queue_charter_spawn("royal_knight", 0)
 	sim.tick()
-	_check(_charter_count(sim) == 2, "each charter unit is limited to one")
+	_check(_support_count(sim, "crown") == 2, "each support unit is limited to one")
 
 
-func _test_freeports(data: GameData, level: Dictionary) -> void:
-	var sim := BattleSim.new(13, 20, 1, level, true, _profile(3, "freeports"), data)
-	_check(sim.charter_slots() == 0, "free ports has no crown charter slots")
-	var charter: Dictionary = sim.get_snapshot().get("charter", {})
-	var units: Array = charter.get("units", [])
-	var any_unlocked := false
+func _test_freeports_rank_one(data: GameData, level: Dictionary) -> void:
+	var sim := BattleSim.new(13, 20, 1, level, true, _profile(1, "freeports"), data)
+	_check(sim.charter_slots() == 1, "free ports rank 1 grants one support slot")
+	var support: Dictionary = sim.get_snapshot().get("charter", {})
+	var units: Array = support.get("units", [])
+	_check(units.size() == 2, "free ports lists its two support units")
+	var factions_ok := true
 	for unit in units:
-		if bool(unit.get("unlocked", false)):
-			any_unlocked = true
-	_check(not any_unlocked, "free ports cannot unlock crown charter units")
+		if String(unit.get("id", "")) in ["royal_knight", "court_mage"]:
+			factions_ok = false
+		if not bool(unit.get("unlocked", false)):
+			factions_ok = false
+	_check(factions_ok, "free ports does not list crown support units")
+	var gold_before := sim.gold
+	sim.queue_charter_spawn("free_captain", 0)
+	sim.tick()
+	_check(_support_count(sim, "freeports") == 1, "free ports can summon its captain")
+	_check(int(sim.gold) == int(gold_before) - 85, "free captain pays its cost")
+	sim.queue_charter_spawn("dock_bravo", 0)
+	sim.tick()
+	_check(_support_count(sim, "freeports") == 1, "one free ports slot blocks the second unit")
 	sim.queue_charter_spawn("royal_knight", 0)
 	sim.tick()
-	_check(_charter_count(sim) == 0, "free ports cannot spawn crown units")
+	_check(_support_count(sim, "crown") == 0, "free ports cannot summon crown support")
+
+
+func _test_freeports_rank_two(data: GameData, level: Dictionary) -> void:
+	var sim := BattleSim.new(14, 20, 1, level, true, _profile(2, "freeports"), data)
+	_check(sim.charter_slots() == 2, "free ports rank 2 grants two support slots")
+	sim.queue_charter_spawn("free_captain", 0)
+	sim.tick()
+	sim.queue_charter_spawn("dock_bravo", 0)
+	sim.tick()
+	_check(sim.charter_used == 2, "free ports rank 2 can bring both support units")
+	_check(_support_count(sim, "freeports") == 2, "both free ports support units spawned")

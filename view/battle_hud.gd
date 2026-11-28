@@ -413,17 +413,17 @@ func _charter_row_rect(index: int) -> Rect2:
 func _draw_charter() -> void:
 	draw_rect(CHARTER_RECT, Color(0.07, 0.06, 0.10, 0.98))
 	draw_rect(CHARTER_RECT, Color("#8FD3C7"), false, 1.5)
-	draw_string(font, CHARTER_RECT.position + Vector2(12.0, 18.0), "特许援军   [T] 关闭", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color("#E8D5A9"))
+	draw_string(font, CHARTER_RECT.position + Vector2(12.0, 18.0), "支援单位   [T] 关闭", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color("#E8D5A9"))
 	var charter: Dictionary = snapshot.get("charter", {})
 	var patron_name := String(charter.get("patron_name", ""))
 	var slots := int(charter.get("slots", 0))
 	var used := int(charter.get("used", 0))
 	var rank := int(charter.get("rank", 0))
 	if patron_name == "" or slots <= 0:
-		draw_string(font, CHARTER_RECT.position + Vector2(12.0, 40.0), "需选择王冠派并达到信任 R1", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#B8B0C8"))
-		draw_string(font, CHARTER_RECT.position + Vector2(12.0, 60.0), "王冠 R1/R2 解锁 1 个特许位，R2 起 2 个。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 7, Color("#8A8498"))
+		draw_string(font, CHARTER_RECT.position + Vector2(12.0, 40.0), "需选择王冠派/自由港同盟并达到 R1", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#B8B0C8"))
+		draw_string(font, CHARTER_RECT.position + Vector2(12.0, 60.0), "委托方 R1 解锁 1 个支援位，R2 起 2 个。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 7, Color("#8A8498"))
 		return
-	draw_string(font, CHARTER_RECT.position + Vector2(12.0, 38.0), "%s R%d · 特许位 %d/%d" % [patron_name, rank, used, slots], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#8FD3C7"))
+	draw_string(font, CHARTER_RECT.position + Vector2(12.0, 38.0), "%s R%d · 支援位 %d/%d" % [patron_name, rank, used, slots], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#8FD3C7"))
 	var units: Array = charter.get("units", [])
 	for i in range(mini(units.size(), 2)):
 		var unit: Dictionary = units[i]
@@ -435,9 +435,9 @@ func _draw_charter() -> void:
 		draw_rect(rect, Color("#8FD3C7") if can_use else Color("#4A4658"), false, 1.0)
 		draw_string(font, rect.position + Vector2(8.0, 14.0), String(unit.get("name", "")), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, Color("#E8D5A9") if can_use else Color("#6B6B6B"))
 		draw_string(font, rect.position + Vector2(8.0, 27.0), "%d金 / %d兵 · 每场限1" % [int(unit.get("cost", 0)), int(unit.get("pop", 1))], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 7, Color("#B8B0C8"))
-		var status := "已出场" if unit_used > 0 else ("可召唤" if can_use else ("特许位已满" if unlocked else "信任不足"))
+		var status := "已出场" if unit_used > 0 else ("可召唤" if can_use else ("支援位已满" if unlocked else "信任不足"))
 		draw_string(font, rect.position + Vector2(rect.size.x - 78.0, 20.0), status, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 7, Color("#8FD3C7") if can_use else Color("#8A8498"))
-	draw_string(font, CHARTER_RECT.position + Vector2(12.0, CHARTER_RECT.size.y - 12.0), "点击召唤；援军死亡不返还特许位。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 7, Color("#6B6B6B"))
+	draw_string(font, CHARTER_RECT.position + Vector2(12.0, CHARTER_RECT.size.y - 12.0), "点击召唤；支援单位死亡不返还支援位。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 7, Color("#6B6B6B"))
 
 
 func _rank_effect(rank: int, max_rank: int) -> String:
@@ -712,7 +712,7 @@ func _draw_guide_page_two() -> void:
 	draw_string(font, Vector2(20.0, 222.0), "悬赏目标与精英", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color("#D9A441"))
 	draw_string(font, Vector2(20.0, 238.0), "金色菱形 = 悬赏目标。击杀 +15 金 +1 功勋；目标漏进基地会扣基地。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#B8B0C8"))
 	draw_string(font, Vector2(20.0, 252.0), "金色外框 = 精英。精英生命更高，漏进基地时造成额外伤害。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#B8B0C8"))
-	draw_string(font, Vector2(20.0, 266.0), "特许援军 [T]：王冠派 R1+ 可召唤王庭骑士/宫廷法师，占特许位，不进 1-8 卡。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#8FD3C7"))
+	draw_string(font, Vector2(20.0, 266.0), "支援单位 [T]：当前委托方 R1+ 可召唤对应派系支援，占支援位，不进 1-8 卡。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#8FD3C7"))
 	draw_string(font, Vector2(20.0, 280.0), "缩放与小地图", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color("#6FA8DC"))
 	draw_string(font, Vector2(20.0, 294.0), "滚轮/减号/等号缩放；小地图相机框随缩放同步；右键小地图移动，Shift+右键设集结点。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#6FA8DC"))
 

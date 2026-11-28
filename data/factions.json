@@ -10,19 +10,22 @@
         "trust": 3,
         "gold": 10,
         "pop": 0,
-        "text": "特许状：起始金 +10"
+        "support_slots": 1,
+        "text": "特许状：起始金 +10 · 支援位 1"
       },
       {
         "trust": 7,
         "gold": 15,
         "pop": 1,
-        "text": "王冠庇护：起始金 +15、兵力上限 +1"
+        "support_slots": 2,
+        "text": "王冠庇护：起始金 +15、兵力上限 +1 · 支援位 2"
       },
       {
         "trust": 12,
         "gold": 20,
         "pop": 1,
-        "text": "王庭特许：起始金 +20、兵力上限 +1"
+        "support_slots": 2,
+        "text": "王庭特许：起始金 +20、兵力上限 +1 · 支援位 2"
       }
     ]
   },
@@ -60,19 +63,22 @@
         "trust": 3,
         "gold": 15,
         "pop": 0,
-        "text": "商约：起始金 +15"
+        "support_slots": 1,
+        "text": "商约：起始金 +15 · 支援位 1"
       },
       {
         "trust": 7,
         "gold": 25,
         "pop": 0,
-        "text": "繁荣：起始金 +25"
+        "support_slots": 2,
+        "text": "繁荣：起始金 +25 · 支援位 2"
       },
       {
         "trust": 12,
         "gold": 35,
         "pop": 0,
-        "text": "自由港分红：起始金 +35"
+        "support_slots": 2,
+        "text": "自由港分红：起始金 +35 · 支援位 2"
       }
     ]
   }

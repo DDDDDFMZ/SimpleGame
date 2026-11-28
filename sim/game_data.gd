@@ -27,7 +27,7 @@ const REQUIRED_ORIGIN_FIELDS := [
 const REQUIRED_FACTION_FIELDS := [
 	"name_cn", "short_cn", "identity_cn", "description_cn", "sort_order", "ranks",
 ]
-const REQUIRED_FACTION_RANK_FIELDS := ["trust", "gold", "pop", "text"]
+const REQUIRED_FACTION_RANK_FIELDS := ["trust", "gold", "pop", "support_slots", "text"]
 const REQUIRED_FACTION_CONTRACT_FIELDS := ["id", "text", "gold", "pop", "cost_mult"]
 const REQUIRED_BALANCE := [
 	"base_pop", "pop_per_rank", "promo_kills", "promo_cost",
@@ -421,6 +421,7 @@ func _load_factions() -> void:
 					"trust": _as_int(rank.get("trust"), 0),
 					"gold": _as_int(rank.get("gold"), 0),
 					"pop": _as_int(rank.get("pop"), 0),
+					"support_slots": _as_int(rank.get("support_slots"), 0),
 					"text": String(rank.get("text", "")),
 				})
 		var contracts: Array = []
@@ -754,6 +755,8 @@ func _validate() -> void:
 			previous_trust = trust
 			if int(rank.get("gold", 0)) < 0 or int(rank.get("pop", 0)) < 0:
 				errors.append("%s.%s rank %d: negative gold/pop" % [factions_path, faction_id, i])
+			if int(rank.get("support_slots", 0)) < 0 or int(rank.get("support_slots", 0)) > 4:
+				errors.append("%s.%s rank %d: support_slots must be 0-4" % [factions_path, faction_id, i])
 			if String(rank.get("text", "")) == "":
 				errors.append("%s.%s rank %d: empty text" % [factions_path, faction_id, i])
 		var contracts: Array = faction.get("contracts", [])

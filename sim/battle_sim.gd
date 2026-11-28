@@ -72,6 +72,7 @@ var patron_name: String = ""
 var patron_rank: int = 0
 var patron_gold_bonus: int = 0
 var patron_pop_bonus: int = 0
+var patron_support_slots: int = -1
 var contract_term: String = ""
 var contract_text: String = ""
 var contract_gold_bonus: int = 0
@@ -158,6 +159,7 @@ func _init(p_seed: int = 1, p_base_hp: int = 20, p_base_damage: int = 1, p_level
 	if patron_bonus is Dictionary:
 		patron_gold_bonus = int(patron_bonus.get("gold", 0))
 		patron_pop_bonus = int(patron_bonus.get("pop", 0))
+		patron_support_slots = int(patron_bonus.get("support_slots", -1))
 	patron_name = String(p_profile.get("patron_name", patron_id))
 	contract_term = String(p_profile.get("contract_term", ""))
 	contract_text = String(p_profile.get("contract_text", ""))
@@ -504,33 +506,30 @@ func _apply_commands() -> void:
 
 
 func _apply_charter_spawn(def_id: String, route: Variant) -> void:
-	if patron_id != "crown":
-		_error("当前没有王冠特许")
+	if patron_id == "" or charter_slots() <= 0:
+		_error("当前没有支援位")
 		return
 	if not unit_defs.has(def_id):
-		_error("未知援军")
+		_error("未知支援单位")
 		return
 	var def: Dictionary = unit_defs[def_id]
 	if String(def.get("charter_faction", "")) != patron_id:
-		_error("该援军不属于当前委托方")
+		_error("该支援单位不属于当前委托方")
 		return
 	if patron_rank < int(def.get("charter_rank", 1)):
-		_error("王冠信任不足")
-		return
-	if charter_slots() <= 0:
-		_error("尚无特许位")
+		_error("委托方信任不足")
 		return
 	if charter_used >= charter_slots():
-		_error("特许位已满")
+		_error("支援位已满")
 		return
 	if int(charter_counts.get(def_id, 0)) >= 1:
-		_error("该援军已出场")
+		_error("该支援单位已出场")
 		return
 	if not _spawn_unit(PLAYER, route, def_id, false, false, 0, false, true):
 		return
 	charter_used += 1
 	charter_counts[def_id] = int(charter_counts.get(def_id, 0)) + 1
-	wave_message = "特许援军：%s" % String(def.get("display_name_cn", def_id))
+	wave_message = "支援单位：%s" % String(def.get("display_name_cn", def_id))
 	message_timer = 2.0
 
 
@@ -2164,13 +2163,13 @@ func _result_stats() -> Dictionary:
 
 
 func charter_slots() -> int:
-	if patron_id != "crown":
+	if patron_id == "" or patron_rank <= 0:
 		return 0
+	if patron_support_slots >= 0:
+		return patron_support_slots
 	if patron_rank >= 2:
 		return 2
-	if patron_rank >= 1:
-		return 1
-	return 0
+	return 1
 
 
 func _charter_snapshot() -> Dictionary:
@@ -2181,7 +2180,9 @@ func _charter_snapshot() -> Dictionary:
 		var def: Dictionary = unit_defs[def_id]
 		if String(def.get("charter_faction", "")) == "":
 			continue
-		var unlocked := patron_id == String(def.get("charter_faction", "")) and patron_rank >= int(def.get("charter_rank", 1)) and charter_slots() > 0
+		if patron_id == "" or String(def.get("charter_faction", "")) != patron_id:
+			continue
+		var unlocked := patron_rank >= int(def.get("charter_rank", 1)) and charter_slots() > 0
 		units_out.append({
 			"id": String(def_id),
 			"name": String(def.get("display_name_cn", def.get("display_name", def_id))),
