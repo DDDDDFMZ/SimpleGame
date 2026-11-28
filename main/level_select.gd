@@ -12,6 +12,7 @@ const SETTINGS_BUTTON := Rect2(548.0, 12.0, 72.0, 24.0)
 
 @onready var settings_panel: SettingsPanel = $SettingsPanel
 @onready var origin_panel = $OriginPanel
+@onready var patron_panel = $PatronPanel
 
 var font: Font
 var levels: Array = []
@@ -19,6 +20,7 @@ var contract_ids: Array = []
 var message: String = ""
 var save_panel_open: bool = false
 var pending_new_game: bool = false
+var pending_contract_id: int = 0
 var backups: Array = []
 var selected_backup: int = 0
 var save_confirm: String = ""
@@ -39,6 +41,8 @@ func _ready() -> void:
 	settings_panel.closed.connect(queue_redraw)
 	origin_panel.origin_selected.connect(_on_origin_selected)
 	origin_panel.closed.connect(_on_origin_panel_closed)
+	patron_panel.patron_selected.connect(_on_patron_selected)
+	patron_panel.closed.connect(_on_patron_panel_closed)
 	queue_redraw()
 	if not GameState.origin_chosen:
 		call_deferred("_open_origin_panel", false)
@@ -66,6 +70,10 @@ func _draw() -> void:
 	draw_string(font, Vector2(150.0, 30.0), "灰鸦小队 · 冒险者协会委托板", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color("#8A8498"))
 	draw_string(font, Vector2(30.0, 50.0), "选择一份委托，带上你的冒险者守住灰港。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color("#B8B0C8"))
 	draw_string(font, Vector2(430.0, 30.0), "旧职：%s" % GameState.origin_name(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#8FD3C7"))
+	var faction_line := "势力：通关委托3后解锁"
+	if GameState.factions_unlocked:
+		faction_line = "势力：王冠 R%d · 自由港 R%d" % [GameState.faction_rank("crown"), GameState.faction_rank("freeports")]
+	draw_string(font, Vector2(430.0, 50.0), faction_line, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 7, Color("#8FD3C7"))
 	draw_rect(SETTINGS_BUTTON, Color("#252232"))
 	draw_rect(SETTINGS_BUTTON, Color("#4A4658"), false, 1.0)
 	_center_text_in("设置 [O]", SETTINGS_BUTTON, 8, Color("#E8D5A9"))
@@ -319,7 +327,7 @@ func _on_origin_panel_closed() -> void:
 func _gui_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton) or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
 		return
-	if origin_panel.visible:
+	if origin_panel.visible or patron_panel.visible:
 		return
 	if settings_panel.visible:
 		return
@@ -350,7 +358,7 @@ func _center_text_in(text: String, rect: Rect2, size: int, color: Color) -> void
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
-	if origin_panel.visible:
+	if origin_panel.visible or patron_panel.visible:
 		return
 	if settings_panel.visible:
 		return
@@ -386,6 +394,16 @@ func _open_map_editor(force := false) -> void:
 
 
 func _start_contract(contract_id: int) -> void:
+	if not GameState.factions_unlocked:
+		GameState.set_patron("")
+		_begin_contract(contract_id)
+		return
+	pending_contract_id = contract_id
+	patron_panel.open(contract_id, GameState.selected_patron)
+	queue_redraw()
+
+
+func _begin_contract(contract_id: int) -> void:
 	if not GameState.select_contract(contract_id):
 		message = "该委托尚未解锁"
 		queue_redraw()
@@ -393,7 +411,20 @@ func _start_contract(contract_id: int) -> void:
 	get_tree().change_scene_to_file("res://scenes/battle.tscn")
 
 
+func _on_patron_selected(patron_id: String) -> void:
+	GameState.set_patron(patron_id)
+	var contract_id := pending_contract_id
+	pending_contract_id = 0
+	_begin_contract(contract_id)
+
+
+func _on_patron_panel_closed() -> void:
+	pending_contract_id = 0
+	queue_redraw()
+
+
 func _start_endless() -> void:
+	GameState.set_patron("")
 	if not GameState.select_endless():
 		message = "通关委托 3 后解锁无尽"
 		queue_redraw()

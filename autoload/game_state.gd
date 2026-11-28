@@ -3,6 +3,7 @@ extends Node
 signal progress_changed
 
 const FAVOR_CAP := 10
+const FACTION_TRUST_CAP := 12
 
 var game_data: GameData
 var unlocked_contracts: Array = [1]
@@ -13,6 +14,11 @@ var best_endless: Dictionary = {"score": 0, "waves": 0}
 var endless_unlocked: bool = false
 var origin_id: String = "iron_veteran"
 var origin_chosen: bool = false
+var factions_unlocked: bool = false
+var faction_trust: Dictionary = {"crown": 0, "freeports": 0}
+var faction_awards: Dictionary = {}
+var selected_patron: String = ""
+var last_faction_text: String = ""
 var selected_contract: int = 1
 var endless_mode: bool = false
 var tutorial_seen: bool = false
@@ -47,8 +53,12 @@ func _defaults() -> Dictionary:
 	var default_origin := "iron_veteran"
 	if game_data != null and not game_data.origin_defs.has(default_origin) and not game_data.origin_order.is_empty():
 		default_origin = String(game_data.origin_order[0])
+	var faction_trust := {}
+	if game_data != null:
+		for faction_id in game_data.faction_order:
+			faction_trust[faction_id] = 0
 	return {
-		"version": 5,
+		"version": 6,
 		"unlocked_contracts": [1],
 		"stars": {},
 		"unlocked_guilds": starting_guilds,
@@ -57,6 +67,10 @@ func _defaults() -> Dictionary:
 		"endless_unlocked": false,
 		"origin_id": default_origin,
 		"origin_chosen": false,
+		"factions_unlocked": false,
+		"faction_trust": faction_trust if not faction_trust.is_empty() else {"crown": 0, "freeports": 0},
+		"faction_awards": {},
+		"selected_patron": "",
 		"tutorial_seen": false,
 	}
 
@@ -102,6 +116,15 @@ func _load() -> void:
 			# Existing saves keep the current Iron Oath opening; don't prompt.
 			loaded["origin_chosen"] = true
 			loaded["version"] = 5
+			loaded_version = 5
+		if loaded_version < 6:
+			var merged_v6 := _defaults()
+			for key in merged_v6:
+				if not loaded.has(key):
+					loaded[key] = merged_v6[key]
+			# Legacy saves had no faction layer; clearing C3 (endless) unlocks it.
+			loaded["factions_unlocked"] = bool(loaded.get("endless_unlocked", false))
+			loaded["version"] = 6
 	var settings_service := _settings_service()
 	if settings_service != null:
 		var legacy_settings: Variant = loaded.get("settings", {})
@@ -127,6 +150,17 @@ func _apply_loaded(loaded: Dictionary) -> void:
 	if game_data != null and not game_data.origin_defs.has(origin_id):
 		origin_id = String(game_data.origin_order[0]) if not game_data.origin_order.is_empty() else "iron_veteran"
 	origin_chosen = bool(loaded.get("origin_chosen", true))
+	factions_unlocked = bool(loaded.get("factions_unlocked", endless_unlocked))
+	faction_trust = loaded.get("faction_trust", {})
+	faction_awards = loaded.get("faction_awards", {})
+	selected_patron = String(loaded.get("selected_patron", ""))
+	if selected_patron != "" and (game_data == null or not game_data.faction_defs.has(selected_patron)):
+		selected_patron = ""
+	last_faction_text = ""
+	var faction_ids: Array = game_data.faction_order if game_data != null else ["crown", "freeports"]
+	for faction_id in faction_ids:
+		if not faction_trust.has(faction_id):
+			faction_trust[faction_id] = 0
 	var order: Array = game_data.guild_order if game_data != null else ["iron"]
 	for guild_id in order:
 		if not guild_favor.has(guild_id):
@@ -138,7 +172,7 @@ func _apply_loaded(loaded: Dictionary) -> void:
 
 func save(make_backup: bool = true) -> bool:
 	var data := {
-		"version": 5,
+		"version": 6,
 		"unlocked_contracts": unlocked_contracts,
 		"stars": stars,
 		"unlocked_guilds": unlocked_guilds,
@@ -147,6 +181,10 @@ func save(make_backup: bool = true) -> bool:
 		"endless_unlocked": endless_unlocked,
 		"origin_id": origin_id,
 		"origin_chosen": origin_chosen,
+		"factions_unlocked": factions_unlocked,
+		"faction_trust": faction_trust,
+		"faction_awards": faction_awards,
+		"selected_patron": selected_patron,
 		"tutorial_seen": tutorial_seen,
 	}
 	var save_service := _save_service()
@@ -222,6 +260,9 @@ func profile() -> Dictionary:
 		"guild_favor": guild_favor.duplicate(),
 		"station_order": station_order(),
 		"origin_id": origin_id,
+		"patron_id": selected_patron,
+		"patron_name": faction_name(selected_patron) if selected_patron != "" else "",
+		"patron_bonus": patron_bonus(),
 	}
 
 
@@ -241,6 +282,69 @@ func set_origin(p_origin_id: String) -> bool:
 	save()
 	progress_changed.emit()
 	return true
+
+
+func set_patron(p_faction_id: String) -> bool:
+	_ensure_data()
+	if p_faction_id != "" and (game_data == null or not game_data.faction_defs.has(p_faction_id)):
+		return false
+	selected_patron = p_faction_id
+	last_faction_text = ""
+	progress_changed.emit()
+	return true
+
+
+func faction_trust_points(p_faction_id: String) -> int:
+	return int(faction_trust.get(p_faction_id, 0))
+
+
+func faction_rank(p_faction_id: String) -> int:
+	_ensure_data()
+	if game_data == null or not game_data.faction_defs.has(p_faction_id):
+		return 0
+	var ranks: Array = game_data.faction_defs[p_faction_id].get("ranks", [])
+	var trust := faction_trust_points(p_faction_id)
+	var rank := 0
+	for i in range(ranks.size()):
+		if trust >= int(ranks[i].get("trust", 0)):
+			rank = i + 1
+	return rank
+
+
+func faction_name(p_faction_id: String) -> String:
+	_ensure_data()
+	if game_data != null and game_data.faction_defs.has(p_faction_id):
+		return String(game_data.faction_defs[p_faction_id].get("name_cn", p_faction_id))
+	return p_faction_id
+
+
+func faction_next_text(p_faction_id: String) -> String:
+	_ensure_data()
+	if game_data == null or not game_data.faction_defs.has(p_faction_id):
+		return ""
+	var ranks: Array = game_data.faction_defs[p_faction_id].get("ranks", [])
+	var rank := faction_rank(p_faction_id)
+	if rank >= ranks.size():
+		return "信任已满"
+	var next: Dictionary = ranks[rank]
+	return "下一级：%s（信任 %d/%d）" % [String(next.get("text", "")), faction_trust_points(p_faction_id), int(next.get("trust", 0))]
+
+
+func faction_bonus(p_faction_id: String) -> Dictionary:
+	_ensure_data()
+	if game_data == null or not game_data.faction_defs.has(p_faction_id):
+		return {}
+	var rank := faction_rank(p_faction_id)
+	if rank <= 0:
+		return {}
+	var ranks: Array = game_data.faction_defs[p_faction_id].get("ranks", [])
+	return (ranks[rank - 1] as Dictionary).duplicate()
+
+
+func patron_bonus() -> Dictionary:
+	if selected_patron == "":
+		return {}
+	return faction_bonus(selected_patron)
 
 
 func default_station_order() -> Array:
@@ -325,7 +429,7 @@ func select_endless() -> bool:
 	return true
 
 
-func record_result(contract_id: int, earned_stars: int, usage: Dictionary) -> void:
+func record_result(contract_id: int, earned_stars: int, usage: Dictionary, patron_id: String = "", result: Dictionary = {}) -> void:
 	_ensure_data()
 	if earned_stars <= 0:
 		return
@@ -347,6 +451,7 @@ func record_result(contract_id: int, earned_stars: int, usage: Dictionary) -> vo
 					unlocked_guilds.append(guild_id)
 	if contract_id >= max_contract and earned_stars > 0:
 		endless_unlocked = true
+		factions_unlocked = true
 
 	# Award favor only when the best star result improves, so retries cannot farm it.
 	if earned_stars > old_stars:
@@ -363,8 +468,50 @@ func record_result(contract_id: int, earned_stars: int, usage: Dictionary) -> vo
 			var cap_value := int(game_data.get_balance("favor_cap", FAVOR_CAP)) if game_data != null else FAVOR_CAP
 			guild_favor[guild_id] = mini(cap_value, int(guild_favor.get(guild_id, 0)) + gain)
 
+	last_faction_text = ""
+	if factions_unlocked and patron_id != "" and game_data != null and game_data.faction_defs.has(patron_id):
+		var award_key := "%d:%s" % [contract_id, patron_id]
+		if not faction_awards.has(award_key):
+			var faction_delta := _faction_delta(patron_id, earned_stars, result)
+			var delta := int(faction_delta.get("delta", 0))
+			var faction_label := faction_name(patron_id)
+			if delta > 0:
+				faction_trust[patron_id] = mini(FACTION_TRUST_CAP, faction_trust_points(patron_id) + delta)
+				faction_awards[award_key] = true
+				last_faction_text = "%s +%d（%s）→ R%d" % [faction_label, delta, "、".join(PackedStringArray(faction_delta.get("reasons", []))), faction_rank(patron_id)]
+			else:
+				last_faction_text = "%s +0（未满足追加条件）" % faction_label
+		else:
+			last_faction_text = "%s 本委托已结算" % faction_name(patron_id)
+
 	save()
 	progress_changed.emit()
+
+
+func _faction_delta(faction_id: String, earned_stars: int, result: Dictionary) -> Dictionary:
+	var delta := 0
+	var reasons: Array = []
+	if int(result.get("winner", 0)) != 0:
+		return {"delta": 0, "reasons": ["未完成"]}
+	if earned_stars >= 1:
+		delta += 1
+		reasons.append("完成委托")
+	var stats: Dictionary = result.get("result_stats", {})
+	if faction_id == "crown":
+		if int(result.get("target_kills", stats.get("target_kills", 0))) >= 3:
+			delta += 1
+			reasons.append("击杀悬赏")
+		if int(stats.get("units_lost", 0)) <= 2:
+			delta += 1
+			reasons.append("低战损")
+	elif faction_id == "freeports":
+		if int(stats.get("gold_unspent", result.get("gold", 0))) >= 40:
+			delta += 1
+			reasons.append("结余充足")
+		if int(stats.get("units_recruited", 0)) > 0 and float(stats.get("avg_unit_cost", 999.0)) <= 40.0:
+			delta += 1
+			reasons.append("低成本阵容")
+	return {"delta": mini(3, delta), "reasons": reasons}
 
 
 func record_endless(score: int, waves: int) -> void:
@@ -393,5 +540,10 @@ func reset_progress() -> void:
 	endless_unlocked = false
 	origin_id = String(defaults["origin_id"])
 	origin_chosen = bool(defaults["origin_chosen"])
+	factions_unlocked = bool(defaults.get("factions_unlocked", false))
+	faction_trust = defaults.get("faction_trust", {}).duplicate(true)
+	faction_awards = {}
+	selected_patron = ""
+	last_faction_text = ""
 	save()
 	progress_changed.emit()

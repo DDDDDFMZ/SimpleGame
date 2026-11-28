@@ -4,6 +4,7 @@ extends RefCounted
 const UNITS_PATH := "res://data/units.json"
 const GUILDS_PATH := "res://data/guilds.json"
 const ORIGINS_PATH := "res://data/origins.json"
+const FACTIONS_PATH := "res://data/factions.json"
 const BALANCE_PATH := "res://data/balance.json"
 const COUNTERS_PATH := "res://data/counters.json"
 const CAMPAIGN_PATH := "res://data/campaign.json"
@@ -23,6 +24,10 @@ const REQUIRED_ORIGIN_FIELDS := [
 	"name_cn", "short_cn", "description_cn", "starting_guild",
 	"free_tier0", "company_veteran", "sort_order",
 ]
+const REQUIRED_FACTION_FIELDS := [
+	"name_cn", "short_cn", "identity_cn", "description_cn", "sort_order", "ranks",
+]
+const REQUIRED_FACTION_RANK_FIELDS := ["trust", "gold", "pop", "text"]
 const REQUIRED_BALANCE := [
 	"base_pop", "pop_per_rank", "promo_kills", "promo_cost",
 	"wave_gold_base", "wave_gold_per_wave", "target_gold",
@@ -70,6 +75,7 @@ const KNOWN_BALANCE := [
 var units_path: String = UNITS_PATH
 var guilds_path: String = GUILDS_PATH
 var origins_path: String = ORIGINS_PATH
+var factions_path: String = FACTIONS_PATH
 var balance_path: String = BALANCE_PATH
 var counters_path: String = COUNTERS_PATH
 var campaign_path: String = CAMPAIGN_PATH
@@ -80,6 +86,8 @@ var guild_defs: Dictionary = {}
 var guild_order: Array = []
 var origin_defs: Dictionary = {}
 var origin_order: Array = []
+var faction_defs: Dictionary = {}
+var faction_order: Array = []
 var balance: Dictionary = {}
 var counters: Dictionary = {}
 var campaign: Dictionary = {}
@@ -91,10 +99,11 @@ var endless_path: String = ""
 var errors: Array = []
 
 
-func configure_paths(p_units: String = UNITS_PATH, p_guilds: String = GUILDS_PATH, p_balance: String = BALANCE_PATH, p_counters: String = COUNTERS_PATH, p_campaign: String = CAMPAIGN_PATH, p_origins: String = ORIGINS_PATH) -> void:
+func configure_paths(p_units: String = UNITS_PATH, p_guilds: String = GUILDS_PATH, p_balance: String = BALANCE_PATH, p_counters: String = COUNTERS_PATH, p_campaign: String = CAMPAIGN_PATH, p_origins: String = ORIGINS_PATH, p_factions: String = FACTIONS_PATH) -> void:
 	units_path = p_units
 	guilds_path = p_guilds
 	origins_path = p_origins
+	factions_path = p_factions
 	balance_path = p_balance
 	counters_path = p_counters
 	campaign_path = p_campaign
@@ -108,6 +117,8 @@ func load_all() -> bool:
 	guild_order.clear()
 	origin_defs.clear()
 	origin_order.clear()
+	faction_defs.clear()
+	faction_order.clear()
 	balance.clear()
 	counters.clear()
 	level_paths.clear()
@@ -118,6 +129,7 @@ func load_all() -> bool:
 	_load_units()
 	_load_guilds()
 	_load_origins()
+	_load_factions()
 	_load_balance()
 	_load_counters()
 	_load_campaign()
@@ -357,6 +369,60 @@ func _load_origins() -> void:
 		origin_order.append(String(entry["id"]))
 
 
+func _load_factions() -> void:
+	var source := _read_json(factions_path)
+	for key in source:
+		var faction_id := String(key).strip_edges()
+		if faction_id == "":
+			errors.append("%s: empty faction id" % factions_path)
+			continue
+		var row: Variant = source[key]
+		if typeof(row) != TYPE_DICTIONARY:
+			errors.append("%s.%s: faction must be an object" % [factions_path, faction_id])
+			continue
+		var d: Dictionary = row
+		for field in REQUIRED_FACTION_FIELDS:
+			if not d.has(field):
+				errors.append("%s.%s: missing field %s" % [factions_path, faction_id, field])
+		var ranks: Array = []
+		var raw_ranks: Variant = d.get("ranks", [])
+		if raw_ranks is Array:
+			for raw_rank in raw_ranks:
+				if typeof(raw_rank) != TYPE_DICTIONARY:
+					errors.append("%s.%s: rank must be an object" % [factions_path, faction_id])
+					continue
+				var rank: Dictionary = raw_rank
+				for field in REQUIRED_FACTION_RANK_FIELDS:
+					if not rank.has(field):
+						errors.append("%s.%s rank: missing field %s" % [factions_path, faction_id, field])
+				ranks.append({
+					"trust": _as_int(rank.get("trust"), 0),
+					"gold": _as_int(rank.get("gold"), 0),
+					"pop": _as_int(rank.get("pop"), 0),
+					"text": String(rank.get("text", "")),
+				})
+		faction_defs[faction_id] = {
+			"id": faction_id,
+			"name_cn": String(d.get("name_cn", faction_id)),
+			"short_cn": String(d.get("short_cn", d.get("name_cn", faction_id))),
+			"identity_cn": String(d.get("identity_cn", "")),
+			"description_cn": String(d.get("description_cn", "")),
+			"sort_order": _as_int(d.get("sort_order"), faction_order.size()),
+			"ranks": ranks,
+		}
+	var sortable: Array = []
+	for faction_id in faction_defs:
+		sortable.append({"id": faction_id, "sort_order": int(faction_defs[faction_id]["sort_order"])})
+	sortable.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a["sort_order"]) == int(b["sort_order"]):
+			return String(a["id"]) < String(b["id"])
+		return int(a["sort_order"]) < int(b["sort_order"])
+	)
+	faction_order.clear()
+	for entry in sortable:
+		faction_order.append(String(entry["id"]))
+
+
 func _load_balance() -> void:
 	var source := _read_json(balance_path)
 	for key in source:
@@ -504,6 +570,24 @@ func _validate() -> void:
 			errors.append("%s.%s: unknown company_veteran %s" % [origins_path, origin_id, veteran_id])
 		elif bool(unit_defs[veteran_id].get("recruitable", true)):
 			errors.append("%s.%s: company_veteran must be non-recruitable" % [origins_path, origin_id])
+	if faction_order.is_empty():
+		errors.append("%s: no factions loaded" % factions_path)
+	for faction_id in faction_order:
+		var faction: Dictionary = faction_defs[String(faction_id)]
+		var ranks: Array = faction.get("ranks", [])
+		if ranks.is_empty():
+			errors.append("%s.%s: no ranks" % [factions_path, faction_id])
+		var previous_trust := -1
+		for i in range(ranks.size()):
+			var rank: Dictionary = ranks[i]
+			var trust := int(rank.get("trust", 0))
+			if trust <= previous_trust or trust <= 0:
+				errors.append("%s.%s rank %d: trust must increase" % [factions_path, faction_id, i])
+			previous_trust = trust
+			if int(rank.get("gold", 0)) < 0 or int(rank.get("pop", 0)) < 0:
+				errors.append("%s.%s rank %d: negative gold/pop" % [factions_path, faction_id, i])
+			if String(rank.get("text", "")) == "":
+				errors.append("%s.%s rank %d: empty text" % [factions_path, faction_id, i])
 	for key in REQUIRED_BALANCE:
 		if not balance.has(key):
 			errors.append("%s: missing key %s" % [balance_path, key])

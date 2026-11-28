@@ -54,6 +54,7 @@ const PAUSE_BUTTONS := [
 ]
 
 var snapshot: Dictionary = {}
+var faction_text: String = ""
 var active_route: int = 0
 var panel_open: bool = false
 var paused: bool = false
@@ -100,6 +101,11 @@ func update_snapshot(p_snapshot: Dictionary, p_active_route: int) -> void:
 	if not checklist_initialized and int(snapshot.get("contract", 0)) == 1:
 		checklist_open = true
 		checklist_initialized = true
+	queue_redraw()
+
+
+func set_faction_text(text: String) -> void:
+	faction_text = text
 	queue_redraw()
 
 
@@ -681,6 +687,8 @@ func _draw_result() -> void:
 	var leak_text := "漏怪：" + ("、".join(PackedStringArray(leak_parts)) if not leak_parts.is_empty() else "无")
 	_center_text(leak_text, 174.0, 8, Color("#E06666"))
 	_center_text("招募 %d 金 / 协会 %d 金 / 晋级 %d 金   剩余 %d 金" % [int(stats.get("gold_spent_units", 0)), int(stats.get("gold_spent_guilds", 0)), int(stats.get("gold_spent_promote", 0)), int(stats.get("gold_unspent", 0))], 186.0, 7, Color("#8A8498"))
+	if faction_text != "":
+		_center_text(faction_text, 197.0, 7, Color("#8FD3C7"))
 	for action in RESULT_RECTS:
 		var r: Rect2 = RESULT_RECTS[action]
 		draw_rect(r, Color("#252232"))

@@ -67,6 +67,11 @@ var gold: float = 150.0
 var stipend: float = 2.5
 var pop_max: int = 8
 var spawn_cd: Dictionary = {}
+var patron_id: String = ""
+var patron_name: String = ""
+var patron_gold_bonus: int = 0
+var patron_pop_bonus: int = 0
+var player_units_lost: int = 0
 
 var fame: int = 0
 var target_kills: int = 0
@@ -139,6 +144,12 @@ func _init(p_seed: int = 1, p_base_hp: int = 20, p_base_damage: int = 1, p_level
 		origin_name = ""
 		origin_free_tier0 = false
 		company_veteran_id = ""
+	patron_id = String(p_profile.get("patron_id", ""))
+	var patron_bonus: Variant = p_profile.get("patron_bonus", {})
+	if patron_bonus is Dictionary:
+		patron_gold_bonus = int(patron_bonus.get("gold", 0))
+		patron_pop_bonus = int(patron_bonus.get("pop", 0))
+	patron_name = String(p_profile.get("patron_name", patron_id))
 	promo_kills = data.get_balance("promo_kills", [1, 3, 5])
 	promo_cost = data.get_balance("promo_cost", [40, 80, 120])
 	counter_matrix = data.counters
@@ -187,7 +198,7 @@ func _init(p_seed: int = 1, p_base_hp: int = 20, p_base_damage: int = 1, p_level
 	base_damage = int(level.get("base_damage", p_base_damage))
 	base_hp = [base_hp_max, base_hp_max]
 	stipend = float(level.get("stipend", 2.5))
-	gold = float(level.get("starting_gold", 150.0))
+	gold = float(level.get("starting_gold", 150.0)) + patron_gold_bonus
 
 	waves = level.get("waves", [])
 	wave_count = waves.size()
@@ -210,6 +221,7 @@ func _init(p_seed: int = 1, p_base_hp: int = 20, p_base_damage: int = 1, p_level
 		guild_tier[guild_id] = 0 if origin_guild != "" and origin_free_tier0 and guild_id == origin_guild else -1
 		guild_usage[guild_id] = 0
 	_recompute_cap()
+	pop_max += patron_pop_bonus
 	if origin_guild != "":
 		_spawn_company_veteran()
 
@@ -1859,6 +1871,8 @@ func _release_edge(u: SimUnit) -> void:
 func _on_unit_killed(target: SimUnit, source_team: int) -> void:
 	if target.team == ENEMY and source_team == PLAYER:
 		kills += 1
+	if target.team == PLAYER:
+		player_units_lost += 1
 	if not economy_enabled:
 		return
 	if target.team == ENEMY and source_team == PLAYER:
@@ -2053,6 +2067,10 @@ func _result_stats() -> Dictionary:
 	for u in units:
 		if u.alive and u.team == PLAYER:
 			final_comp[u.def_id] = int(final_comp.get(u.def_id, 0)) + 1
+	var recruited := 0
+	for guild_id in guild_usage:
+		recruited += int(guild_usage[guild_id])
+	var avg_unit_cost := float(gold_spent_units) / float(maxi(1, recruited))
 	return {
 		"leaks_by_unit": leaks_by_unit.duplicate(),
 		"leaks_by_route": leaks_by_route.duplicate(),
@@ -2061,6 +2079,9 @@ func _result_stats() -> Dictionary:
 		"target_total": target_total,
 		"target_kills": target_kills,
 		"target_leaks": target_leaks,
+		"units_lost": player_units_lost,
+		"units_recruited": recruited,
+		"avg_unit_cost": avg_unit_cost,
 		"gold_spent_units": gold_spent_units,
 		"gold_spent_guilds": gold_spent_guilds,
 		"gold_spent_promote": gold_spent_promote,
@@ -2284,6 +2305,10 @@ func get_snapshot() -> Dictionary:
 		"origin_id": origin_id,
 		"origin_name": origin_name,
 		"origin_guild": origin_guild,
+		"patron_id": patron_id,
+		"patron_name": patron_name,
+		"patron_gold_bonus": patron_gold_bonus,
+		"patron_pop_bonus": patron_pop_bonus,
 		"base_hp": base_hp.duplicate(),
 		"base_hp_max": base_hp_max,
 		"base_damage": base_damage,

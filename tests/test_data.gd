@@ -11,6 +11,8 @@ func _initialize() -> void:
 	_check(data.unit_defs.size() == 9, "nine units loaded (8 recruitable + veteran)")
 	_check(data.guild_defs.size() == 3, "three guilds loaded")
 	_check(data.origin_defs.size() == 3, "three origins loaded")
+	_check(data.faction_defs.size() == 2, "two factions loaded")
+	_check(int(data.faction_defs["crown"]["ranks"][0]["trust"]) == 3, "faction rank threshold loaded")
 	_check(data.origin_defs["iron_veteran"]["starting_guild"] == "iron", "origin starting guild loaded")
 	_check(bool(data.unit_defs["company_veteran"]["hidden"]), "company veteran is hidden")
 	_check(not bool(data.unit_defs["company_veteran"]["enemy_pool"]), "company veteran is not in endless enemy pool")

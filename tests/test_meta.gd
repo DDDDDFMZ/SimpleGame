@@ -53,6 +53,27 @@ func _initialize() -> void:
 
 	gs.record_result(3, 1, {"iron": 0, "verdant": 0, "arcane": 2})
 	_check(gs.endless_unlocked, "clearing contract 3 unlocks endless")
+	_check(gs.factions_unlocked, "clearing contract 3 unlocks factions")
+	gs.set_patron("crown")
+	var faction_result := {
+		"winner": 0,
+		"target_kills": 4,
+		"result_stats": {"units_lost": 1, "gold_unspent": 60, "units_recruited": 12, "avg_unit_cost": 35.0},
+	}
+	gs.record_result(1, 3, {"iron": 5}, "crown", faction_result)
+	_check(gs.faction_rank("crown") == 1, "crown gains rank 1 from a strong run")
+	_check(gs.last_faction_text.begins_with("王冠派 +3"), "result HUD text explains crown trust")
+	_check(int(gs.faction_bonus("crown").get("gold", 0)) == 10, "crown rank 1 gold bonus")
+	var crown_trust: int = int(gs.faction_trust_points("crown"))
+	gs.record_result(1, 3, {"iron": 5}, "crown", faction_result)
+	_check(gs.faction_trust_points("crown") == crown_trust, "same contract/patron cannot farm trust")
+	gs.set_patron("freeports")
+	gs.record_result(1, 3, {"verdant": 5}, "freeports", faction_result)
+	_check(gs.faction_rank("freeports") == 1, "free ports gains rank 1 from prosperity")
+	_check(int(gs.profile().get("patron_bonus", {}).get("gold", 0)) == 15, "profile carries free ports patron bonus")
+	gs._load()
+	_check(gs.faction_rank("crown") == 1, "faction trust survives save/load")
+	_check(gs.faction_rank("freeports") == 1, "faction awards survive save/load")
 
 	gs.record_endless(1234, 9)
 	_check(int(gs.best_endless.get("score", 0)) == 1234, "endless best score is saved")
@@ -82,6 +103,26 @@ func _initialize() -> void:
 	gs._load()
 	_check(gs.origin_id == "iron_veteran" and gs.origin_chosen, "v4 save migrates to Iron origin without prompt")
 	_check(gs.unlocked_contracts.has(2), "v4 migration preserves progress")
+
+	var v5 := {
+		"version": 5,
+		"unlocked_contracts": [1, 2, 3],
+		"stars": {"1": 3, "2": 3, "3": 2},
+		"unlocked_guilds": ["iron", "verdant", "arcane"],
+		"guild_favor": {"iron": 2, "verdant": 1, "arcane": 0},
+		"best_endless": {"score": 0, "waves": 0},
+		"endless_unlocked": true,
+		"origin_id": "verdant_ranger",
+		"origin_chosen": true,
+		"tutorial_seen": true,
+	}
+	var v5_file := FileAccess.open("user://save.json", FileAccess.WRITE)
+	v5_file.store_string(JSON.stringify(v5))
+	v5_file.close()
+	gs._load()
+	_check(gs.factions_unlocked, "v5 save with C3 clear unlocks factions")
+	_check(gs.origin_id == "verdant_ranger", "v5 migration preserves origin")
+	_check(gs.faction_rank("crown") == 0, "v5 migration starts faction trust at zero")
 
 	if had_save:
 		var file := FileAccess.open(save_path, FileAccess.WRITE)

@@ -1,8 +1,9 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://main/level_select.gd" id="1_select"]
 [ext_resource type="PackedScene" path="res://ui/settings_panel.tscn" id="2_settings"]
 [ext_resource type="PackedScene" path="res://ui/origin_panel.tscn" id="3_origin"]
+[ext_resource type="PackedScene" path="res://ui/patron_panel.tscn" id="4_patron"]
 
 [node name="LevelSelect" type="Control"]
 layout_mode = 3
@@ -18,4 +19,7 @@ script = ExtResource("1_select")
 layout_mode = 1
 
 [node name="OriginPanel" parent="." instance=ExtResource("3_origin")]
+layout_mode = 1
+
+[node name="PatronPanel" parent="." instance=ExtResource("4_patron")]
 layout_mode = 1

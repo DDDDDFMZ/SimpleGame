@@ -11,6 +11,7 @@ func _initialize() -> void:
 	await process_frame
 	# First launch should prompt for an origin before the contract board is usable.
 	gs.origin_chosen = false
+	gs.factions_unlocked = false
 	var select_scene: Node = load("res://main/level_select.tscn").instantiate()
 	root.add_child(select_scene)
 	await process_frame

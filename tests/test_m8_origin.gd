@@ -17,6 +17,7 @@ func _initialize() -> void:
 
 	_test_verdant_origin(data, level)
 	_test_iron_origin(data, level)
+	_test_patron_bonus(data, level)
 	_test_legacy_profile(data, level)
 	await _test_origin_panel(data)
 
@@ -71,6 +72,19 @@ func _test_iron_origin(data: GameData, level: Dictionary) -> void:
 		if u.def_id == "company_veteran":
 			veteran_count += 1
 	_check(veteran_count == 1, "iron origin also gets one veteran")
+
+
+func _test_patron_bonus(data: GameData, level: Dictionary) -> void:
+	var sim := BattleSim.new(4, 20, 1, level, true, {
+		"origin_id": "iron_veteran",
+		"unlocked_guilds": ["iron"],
+		"patron_id": "crown",
+		"patron_name": "王冠派",
+		"patron_bonus": {"gold": 10, "pop": 1},
+	}, data)
+	_check(sim.patron_id == "crown", "patron id reaches simulation")
+	_check(int(sim.gold) == int(level.get("starting_gold", 200)) + 10, "patron gold bonus applies")
+	_check(sim.pop_max == 10, "patron pop bonus applies (base 8 + origin T0 1 + patron 1)")
 
 
 func _test_legacy_profile(data: GameData, level: Dictionary) -> void:

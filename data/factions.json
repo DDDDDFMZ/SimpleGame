@@ -1,0 +1,56 @@
+{
+  "crown": {
+    "name_cn": "王冠派",
+    "short_cn": "王冠",
+    "identity_cn": "秩序与旧王庭",
+    "description_cn": "旧王国的旗子已经褪色，但账本还在。完成委托、击杀悬赏、少折人手会得到他们的信任。",
+    "sort_order": 0,
+    "ranks": [
+      {
+        "trust": 3,
+        "gold": 10,
+        "pop": 0,
+        "text": "特许状：起始金 +10"
+      },
+      {
+        "trust": 7,
+        "gold": 15,
+        "pop": 1,
+        "text": "王冠庇护：起始金 +15、兵力上限 +1"
+      },
+      {
+        "trust": 12,
+        "gold": 20,
+        "pop": 1,
+        "text": "王庭特许：起始金 +20、兵力上限 +1"
+      }
+    ]
+  },
+  "freeports": {
+    "name_cn": "自由港同盟",
+    "short_cn": "自由港",
+    "identity_cn": "商约与自治",
+    "description_cn": "码头不认王冠，只认潮水和契约。金币效率、低成本阵容、后续清剿魔物会得到他们的信任。",
+    "sort_order": 1,
+    "ranks": [
+      {
+        "trust": 3,
+        "gold": 15,
+        "pop": 0,
+        "text": "商约：起始金 +15"
+      },
+      {
+        "trust": 7,
+        "gold": 25,
+        "pop": 0,
+        "text": "繁荣：起始金 +25"
+      },
+      {
+        "trust": 12,
+        "gold": 35,
+        "pop": 0,
+        "text": "自由港分红：起始金 +35"
+      }
+    ]
+  }
+}

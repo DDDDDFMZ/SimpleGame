@@ -75,6 +75,7 @@ func _reset_and_start() -> void:
 	hud.set_guide(false)
 	hud.set_paused(false)
 	hud.set_pause_menu(false)
+	hud.set_faction_text("")
 	hud.set_selection(selected_ids)
 	hud.set_camera(camera.camera_pos(), camera.zoom_level, follow_camera)
 	hud.update_snapshot(sim.get_snapshot(), active_route)
@@ -113,7 +114,9 @@ func _on_ticked(snapshot: Dictionary) -> void:
 		if GameState.endless_mode:
 			GameState.record_endless(int(snapshot.get("score", 0)), int(snapshot.get("wave_index", 0)))
 		else:
-			GameState.record_result(int(snapshot.get("contract", 0)), int(snapshot.get("stars", 0)), snapshot.get("guild_usage", {}))
+			GameState.record_result(int(snapshot.get("contract", 0)), int(snapshot.get("stars", 0)), snapshot.get("guild_usage", {}), String(snapshot.get("patron_id", "")), snapshot)
+		hud.set_faction_text(GameState.last_faction_text)
+		hud.update_snapshot(snapshot, active_route)
 
 
 func _route_count() -> int:

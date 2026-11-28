@@ -1,6 +1,6 @@
-# 发行构建（M8.1a 源码）
+# 发行构建（M8.1b 源码）
 
-> 策略：里程碑才打包；M8.1a 只更新源码/测试/文档，不生成 zip/SHA/Release。当前源码 0.8.1；最近试玩包仍是 M7/0.7.0。Godot 4.7 stable。
+> 策略：里程碑才打包；M8.1b 只更新源码/测试/文档，不生成 zip/SHA/Release。当前源码 0.8.2；最近试玩包仍是 M7/0.7.0。Godot 4.7 stable。
 
 ## 前置
 
@@ -12,7 +12,7 @@
 "D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tools/validate_data.gd
 ```
 
-应输出 `DATA VALID: units=9 guilds=3 maps=2 levels=3 origins=3`。
+应输出 `DATA VALID: units=9 guilds=3 maps=2 levels=3 origins=3 factions=2`。
 
 ## 导出
 
@@ -21,13 +21,13 @@
 ```
 
 - `embed_pck=true`；`include_filter="*.json"`；`exclude_filter="build/*"`。
-- 确认 `data/units.json`、`data/guilds.json`、`data/origins.json`、`data/balance.json`、`data/counters.json`、`data/maps/*.json`、`data/campaign.json`、`data/levels/*.json` 进入包；不再包含 CSV。
+- 确认 `data/units.json`、`data/guilds.json`、`data/origins.json`、`data/factions.json`、`data/balance.json`、`data/counters.json`、`data/maps/*.json`、`data/campaign.json`、`data/levels/*.json` 进入包；不再包含 CSV。
 
 ## 打包
 
 包内：`SimpleGame.exe`、`README.txt`、`PLAYTEST.md`、`RELEASE_NOTES.md`、`VERSION.txt`、截图（关卡选择/战斗/选中/协会/暂停/设置/存档/指南/缩放/编辑器）、`LICENSE-Godot.txt`。
 
-里程碑打包时：整包解压到空目录做 headless/GUI/`--map-editor` 冒烟，记录文件大小与 SHA256；不把截图或测试脚本写进仓库 `build/` 以外。M8.1a 本轮**不打包**。
+里程碑打包时：整包解压到空目录做 headless/GUI/`--map-editor` 冒烟，记录文件大小与 SHA256；不把截图或测试脚本写进仓库 `build/` 以外。M8.1b 本轮**不打包**。
 
 ## 验证
 
@@ -42,7 +42,8 @@
 9. S 存档面板：手动备份、恢复、新存档；恢复/新档后设置仍保留。
 10. 调试版 F3 或 `SimpleGame.exe --map-editor`：拖节点/连边/调宽 -> F8 校验 -> F5 保存 -> F9 重载；spawn id 不漂移。
 11. 坏地图（缺基地/端点/出生口）validator 非 0；坏 JSON 有路径/类型错误。
-12. 音频无 GetBufferSize/Start failed 报错（项目驱动 Dummy）；退出重进存档/设置仍在；无尽可进；`--headless --quit-after 180` 退出码 0；计算 SHA256。
+12. C3 后点委托出现委托方面板；选王冠/自由港/无派系；结算 HUD 显示信任变化；回关卡选择可见 R 等级与起始金/兵力加成。
+13. 音频无 GetBufferSize/Start failed 报错（项目驱动 Dummy）；退出重进存档/设置仍在；无尽可进；`--headless --quit-after 180` 退出码 0；计算 SHA256。
 
 ## 发布
 
