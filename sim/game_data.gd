@@ -28,6 +28,7 @@ const REQUIRED_FACTION_FIELDS := [
 	"name_cn", "short_cn", "identity_cn", "description_cn", "sort_order", "ranks",
 ]
 const REQUIRED_FACTION_RANK_FIELDS := ["trust", "gold", "pop", "text"]
+const REQUIRED_FACTION_CONTRACT_FIELDS := ["id", "text", "gold", "pop", "cost_mult"]
 const REQUIRED_BALANCE := [
 	"base_pop", "pop_per_rank", "promo_kills", "promo_cost",
 	"wave_gold_base", "wave_gold_per_wave", "target_gold",
@@ -403,6 +404,24 @@ func _load_factions() -> void:
 					"pop": _as_int(rank.get("pop"), 0),
 					"text": String(rank.get("text", "")),
 				})
+		var contracts: Array = []
+		var raw_contracts: Variant = d.get("contracts", [])
+		if raw_contracts is Array:
+			for raw_contract in raw_contracts:
+				if typeof(raw_contract) != TYPE_DICTIONARY:
+					errors.append("%s.%s: contract must be an object" % [factions_path, faction_id])
+					continue
+				var contract: Dictionary = raw_contract
+				for field in REQUIRED_FACTION_CONTRACT_FIELDS:
+					if not contract.has(field):
+						errors.append("%s.%s contract: missing field %s" % [factions_path, faction_id, field])
+				contracts.append({
+					"id": String(contract.get("id", "")),
+					"text": String(contract.get("text", "")),
+					"gold": _as_int(contract.get("gold"), 0),
+					"pop": _as_int(contract.get("pop"), 0),
+					"cost_mult": _as_float(contract.get("cost_mult"), 1.0),
+				})
 		faction_defs[faction_id] = {
 			"id": faction_id,
 			"name_cn": String(d.get("name_cn", faction_id)),
@@ -411,6 +430,7 @@ func _load_factions() -> void:
 			"description_cn": String(d.get("description_cn", "")),
 			"sort_order": _as_int(d.get("sort_order"), faction_order.size()),
 			"ranks": ranks,
+			"contracts": contracts,
 		}
 	var sortable: Array = []
 	for faction_id in faction_defs:
@@ -598,6 +618,19 @@ func _validate() -> void:
 				errors.append("%s.%s rank %d: negative gold/pop" % [factions_path, faction_id, i])
 			if String(rank.get("text", "")) == "":
 				errors.append("%s.%s rank %d: empty text" % [factions_path, faction_id, i])
+		var contracts: Array = faction.get("contracts", [])
+		var seen_contracts := {}
+		for contract in contracts:
+			var contract_id := String(contract.get("id", ""))
+			if contract_id == "" or seen_contracts.has(contract_id):
+				errors.append("%s.%s: duplicate/empty contract id" % [factions_path, faction_id])
+			seen_contracts[contract_id] = true
+			if String(contract.get("text", "")) == "":
+				errors.append("%s.%s contract %s: empty text" % [factions_path, faction_id, contract_id])
+			if int(contract.get("gold", 0)) < 0 or int(contract.get("pop", 0)) < 0:
+				errors.append("%s.%s contract %s: negative gold/pop" % [factions_path, faction_id, contract_id])
+			if float(contract.get("cost_mult", 1.0)) <= 0.0:
+				errors.append("%s.%s contract %s: cost_mult must be positive" % [factions_path, faction_id, contract_id])
 	for key in REQUIRED_BALANCE:
 		if not balance.has(key):
 			errors.append("%s: missing key %s" % [balance_path, key])

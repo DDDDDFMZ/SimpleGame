@@ -18,6 +18,7 @@ var factions_unlocked: bool = false
 var faction_trust: Dictionary = {"crown": 0, "freeports": 0}
 var faction_awards: Dictionary = {}
 var selected_patron: String = ""
+var selected_contract_term: String = ""
 var last_faction_text: String = ""
 var selected_contract: int = 1
 var endless_mode: bool = false
@@ -71,6 +72,7 @@ func _defaults() -> Dictionary:
 		"faction_trust": faction_trust if not faction_trust.is_empty() else {"crown": 0, "freeports": 0},
 		"faction_awards": {},
 		"selected_patron": "",
+		"selected_contract_term": "",
 		"tutorial_seen": false,
 	}
 
@@ -156,6 +158,7 @@ func _apply_loaded(loaded: Dictionary) -> void:
 	selected_patron = String(loaded.get("selected_patron", ""))
 	if selected_patron != "" and (game_data == null or not game_data.faction_defs.has(selected_patron)):
 		selected_patron = ""
+	selected_contract_term = String(loaded.get("selected_contract_term", ""))
 	last_faction_text = ""
 	var faction_ids: Array = game_data.faction_order if game_data != null else ["crown", "freeports"]
 	for faction_id in faction_ids:
@@ -185,6 +188,7 @@ func save(make_backup: bool = true) -> bool:
 		"faction_trust": faction_trust,
 		"faction_awards": faction_awards,
 		"selected_patron": selected_patron,
+		"selected_contract_term": selected_contract_term,
 		"tutorial_seen": tutorial_seen,
 	}
 	var save_service := _save_service()
@@ -264,6 +268,9 @@ func profile() -> Dictionary:
 		"patron_name": faction_name(selected_patron) if selected_patron != "" else "",
 		"patron_rank": faction_rank(selected_patron) if selected_patron != "" else 0,
 		"patron_bonus": patron_bonus(),
+		"contract_term": selected_contract_term,
+		"contract_text": String(contract_bonus().get("text", "")),
+		"contract_bonus": contract_bonus(),
 	}
 
 
@@ -290,9 +297,39 @@ func set_patron(p_faction_id: String) -> bool:
 	if p_faction_id != "" and (game_data == null or not game_data.faction_defs.has(p_faction_id)):
 		return false
 	selected_patron = p_faction_id
+	selected_contract_term = ""
 	last_faction_text = ""
 	progress_changed.emit()
 	return true
+
+
+func faction_contracts(p_faction_id: String) -> Array:
+	_ensure_data()
+	if game_data == null or not game_data.faction_defs.has(p_faction_id):
+		return []
+	return (game_data.faction_defs[p_faction_id].get("contracts", []) as Array).duplicate(true)
+
+
+func set_contract_term(p_term_id: String) -> bool:
+	_ensure_data()
+	if selected_patron != "freeports":
+		return false
+	var contracts := faction_contracts(selected_patron)
+	for contract in contracts:
+		if String(contract.get("id", "")) == p_term_id:
+			selected_contract_term = p_term_id
+			progress_changed.emit()
+			return true
+	return false
+
+
+func contract_bonus() -> Dictionary:
+	if selected_patron != "freeports" or selected_contract_term == "":
+		return {}
+	for contract in faction_contracts(selected_patron):
+		if String(contract.get("id", "")) == selected_contract_term:
+			return (contract as Dictionary).duplicate(true)
+	return {}
 
 
 func faction_trust_points(p_faction_id: String) -> int:
@@ -545,6 +582,7 @@ func reset_progress() -> void:
 	faction_trust = defaults.get("faction_trust", {}).duplicate(true)
 	faction_awards = {}
 	selected_patron = ""
+	selected_contract_term = ""
 	last_faction_text = ""
 	save()
 	progress_changed.emit()

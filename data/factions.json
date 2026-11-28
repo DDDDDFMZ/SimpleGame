@@ -32,6 +32,29 @@
     "identity_cn": "商约与自治",
     "description_cn": "码头不认王冠，只认潮水和契约。金币效率、低成本阵容、后续清剿魔物会得到他们的信任。",
     "sort_order": 1,
+    "contracts": [
+      {
+        "id": "gold",
+        "text": "现货现结：起始金 +20",
+        "gold": 20,
+        "pop": 0,
+        "cost_mult": 1.0
+      },
+      {
+        "id": "supply",
+        "text": "长期供货：招募费用 -8%",
+        "gold": 0,
+        "pop": 0,
+        "cost_mult": 0.92
+      },
+      {
+        "id": "dock",
+        "text": "码头通行权：兵力上限 +1",
+        "gold": 0,
+        "pop": 1,
+        "cost_mult": 1.0
+      }
+    ],
     "ranks": [
       {
         "trust": 3,

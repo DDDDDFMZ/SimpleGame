@@ -13,6 +13,7 @@ const SETTINGS_BUTTON := Rect2(548.0, 12.0, 72.0, 24.0)
 @onready var settings_panel: SettingsPanel = $SettingsPanel
 @onready var origin_panel = $OriginPanel
 @onready var patron_panel = $PatronPanel
+@onready var contract_panel = $ContractPanel
 
 var font: Font
 var levels: Array = []
@@ -43,6 +44,8 @@ func _ready() -> void:
 	origin_panel.closed.connect(_on_origin_panel_closed)
 	patron_panel.patron_selected.connect(_on_patron_selected)
 	patron_panel.closed.connect(_on_patron_panel_closed)
+	contract_panel.contract_selected.connect(_on_contract_selected)
+	contract_panel.closed.connect(_on_contract_panel_closed)
 	queue_redraw()
 	if not GameState.origin_chosen:
 		call_deferred("_open_origin_panel", false)
@@ -327,7 +330,7 @@ func _on_origin_panel_closed() -> void:
 func _gui_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton) or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
 		return
-	if origin_panel.visible or patron_panel.visible:
+	if origin_panel.visible or patron_panel.visible or contract_panel.visible:
 		return
 	if settings_panel.visible:
 		return
@@ -358,7 +361,7 @@ func _center_text_in(text: String, rect: Rect2, size: int, color: Color) -> void
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
-	if origin_panel.visible or patron_panel.visible:
+	if origin_panel.visible or patron_panel.visible or contract_panel.visible:
 		return
 	if settings_panel.visible:
 		return
@@ -413,9 +416,29 @@ func _begin_contract(contract_id: int) -> void:
 
 func _on_patron_selected(patron_id: String) -> void:
 	GameState.set_patron(patron_id)
+	if patron_id == "freeports":
+		contract_panel.open(GameState.selected_contract_term)
+		queue_redraw()
+		return
+	GameState.set_contract_term("")
 	var contract_id := pending_contract_id
 	pending_contract_id = 0
 	_begin_contract(contract_id)
+
+
+func _on_contract_selected(term_id: String) -> void:
+	if not GameState.set_contract_term(term_id):
+		message = "商约无效"
+		queue_redraw()
+		return
+	var contract_id := pending_contract_id
+	pending_contract_id = 0
+	_begin_contract(contract_id)
+
+
+func _on_contract_panel_closed() -> void:
+	pending_contract_id = 0
+	queue_redraw()
 
 
 func _on_patron_panel_closed() -> void:
@@ -425,6 +448,7 @@ func _on_patron_panel_closed() -> void:
 
 func _start_endless() -> void:
 	GameState.set_patron("")
+	GameState.set_contract_term("")
 	if not GameState.select_endless():
 		message = "通关委托 3 后解锁无尽"
 		queue_redraw()

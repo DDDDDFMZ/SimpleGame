@@ -72,6 +72,11 @@ var patron_name: String = ""
 var patron_rank: int = 0
 var patron_gold_bonus: int = 0
 var patron_pop_bonus: int = 0
+var contract_term: String = ""
+var contract_text: String = ""
+var contract_gold_bonus: int = 0
+var contract_pop_bonus: int = 0
+var contract_cost_mult: float = 1.0
 var charter_used: int = 0
 var charter_counts: Dictionary = {}
 var player_units_lost: int = 0
@@ -154,6 +159,13 @@ func _init(p_seed: int = 1, p_base_hp: int = 20, p_base_damage: int = 1, p_level
 		patron_gold_bonus = int(patron_bonus.get("gold", 0))
 		patron_pop_bonus = int(patron_bonus.get("pop", 0))
 	patron_name = String(p_profile.get("patron_name", patron_id))
+	contract_term = String(p_profile.get("contract_term", ""))
+	contract_text = String(p_profile.get("contract_text", ""))
+	var contract_bonus: Variant = p_profile.get("contract_bonus", {})
+	if contract_bonus is Dictionary:
+		contract_gold_bonus = int(contract_bonus.get("gold", 0))
+		contract_pop_bonus = int(contract_bonus.get("pop", 0))
+		contract_cost_mult = maxf(0.1, float(contract_bonus.get("cost_mult", 1.0)))
 	promo_kills = data.get_balance("promo_kills", [1, 3, 5])
 	promo_cost = data.get_balance("promo_cost", [40, 80, 120])
 	counter_matrix = data.counters
@@ -202,7 +214,7 @@ func _init(p_seed: int = 1, p_base_hp: int = 20, p_base_damage: int = 1, p_level
 	base_damage = int(level.get("base_damage", p_base_damage))
 	base_hp = [base_hp_max, base_hp_max]
 	stipend = float(level.get("stipend", 2.5))
-	gold = float(level.get("starting_gold", 150.0)) + patron_gold_bonus
+	gold = float(level.get("starting_gold", 150.0)) + patron_gold_bonus + contract_gold_bonus
 
 	waves = level.get("waves", [])
 	wave_count = waves.size()
@@ -225,7 +237,7 @@ func _init(p_seed: int = 1, p_base_hp: int = 20, p_base_damage: int = 1, p_level
 		guild_tier[guild_id] = 0 if origin_guild != "" and origin_free_tier0 and guild_id == origin_guild else -1
 		guild_usage[guild_id] = 0
 	_recompute_cap()
-	pop_max += patron_pop_bonus
+	pop_max += patron_pop_bonus + contract_pop_bonus
 	if origin_guild != "":
 		_spawn_company_veteran()
 
@@ -312,6 +324,8 @@ func _effective_def(def_id: String) -> Dictionary:
 		d["damage"] = float(d.get("damage", 10.0)) * float(bonus.get("damage_mult", 1.0))
 		d["range"] = float(d.get("range", 0.0)) * float(bonus.get("range_mult", 1.0))
 		d["heal_amount"] = float(d.get("heal_amount", 0.0)) * float(bonus.get("heal_mult", 1.0))
+	if contract_cost_mult != 1.0:
+		d["cost"] = int(round(float(d.get("cost", 0)) * contract_cost_mult))
 	return d
 
 
@@ -2396,6 +2410,11 @@ func get_snapshot() -> Dictionary:
 		"patron_rank": patron_rank,
 		"patron_gold_bonus": patron_gold_bonus,
 		"patron_pop_bonus": patron_pop_bonus,
+		"contract_term": contract_term,
+		"contract_text": contract_text,
+		"contract_gold_bonus": contract_gold_bonus,
+		"contract_pop_bonus": contract_pop_bonus,
+		"contract_cost_mult": contract_cost_mult,
 		"charter": _charter_snapshot(),
 		"base_hp": base_hp.duplicate(),
 		"base_hp_max": base_hp_max,
