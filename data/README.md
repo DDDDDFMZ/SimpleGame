@@ -5,7 +5,7 @@
 ## 数值
 
 - `units.json`：对象 key = 单位 id。改 `cost/hp/damage/speed/range/attack_interval` 等；`display_name_cn` 是游戏内中文名；`body_width/body_height` 是碰撞箱/美术预留空间；`station_rank` 是默认站位顺序。
-- `units.json` 的 `hidden`（默认 false）不进 8 卡/站位；`enemy_pool`（默认 true）决定无尽敌方候选；`recruitable:false` 不可招募。`company_veteran` 是隐藏老兵。
+- `units.json` 的 `hidden`（默认 false）不进 8 卡/站位；`enemy_pool`（默认 true）决定无尽敌方候选；`recruitable:false` 不可招募。`company_veteran` 是隐藏老兵；`royal_knight`/`court_mage` 是王冠特许援军（`charter_faction`/`charter_rank`）。
 - `guilds.json`：对象 key = 协会 id；`tiers[]` 含 `cost/cap/rank_gate`。不要写 `tiers[].units`，职业层级由 `units.json` 的 `guild + relation_tier` 推导。M8.1a 费用/cap：铁誓 28/55/100/150 cap 1/3/1/1；绿荫 34/55/110/150 cap 1/1/3/1；星环 50/60/120/160 cap 2/2/1/1。`t3_bonus`/`t3_bonus_text_cn` 是 T3 全军收益。
 - `origins.json`：对象 key = 出身 id；`starting_guild`、`free_tier0`、`company_veteran`、`sort_order`、`recommended`。三出身开局协会不重复。
 - `factions.json`：对象 key = 势力 id；`ranks[]` 含 `trust/gold/pop/text`。当前王冠/自由港两派；信任上限 12，每委托+势力只结算一次。
@@ -25,7 +25,7 @@
 "D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tools/validate_data.gd
 ```
 
-`DATA VALID: units=9 guilds=3 maps=2 levels=3 origins=3 factions=2` 才算通过（9 = 8 可招募 + 隐藏老兵）。
+`DATA VALID: units=11 guilds=3 maps=2 levels=3 origins=3 factions=2` 才算通过（11 = 8 可招募 + 老兵 + 2 特许）。
 
 ## 设置
 

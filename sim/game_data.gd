@@ -217,6 +217,8 @@ func _load_units() -> void:
 			"recruitable": _as_bool(d.get("recruitable"), true),
 			"hidden": _as_bool(d.get("hidden"), false),
 			"enemy_pool": _as_bool(d.get("enemy_pool"), true),
+			"charter_faction": String(d.get("charter_faction", "")),
+			"charter_rank": _as_int(d.get("charter_rank"), 0),
 			"cost": _as_int(d.get("cost"), 0),
 			"pop": _as_int(d.get("pop"), 1),
 			"hp": _as_float(d.get("hp"), 100.0),
@@ -534,6 +536,14 @@ func _validate() -> void:
 				var relation_tier := int(def.get("relation_tier", 0))
 				if relation_tier < 0 or relation_tier >= tier_count:
 					errors.append("%s.%s: relation_tier outside guild tiers" % [units_path, def_id])
+		var charter_faction := String(def.get("charter_faction", ""))
+		if charter_faction != "":
+			if not faction_defs.has(charter_faction):
+				errors.append("%s.%s: unknown charter_faction %s" % [units_path, def_id, charter_faction])
+			if bool(def.get("recruitable", true)) or not bool(def.get("hidden", false)):
+				errors.append("%s.%s: charter unit must be non-recruitable and hidden" % [units_path, def_id])
+			if int(def.get("charter_rank", 0)) < 1:
+				errors.append("%s.%s: charter_rank must be >= 1" % [units_path, def_id])
 	for guild_id in guild_order:
 		var tiers: Array = guild_defs[guild_id]["tiers"]
 		if tiers.is_empty():

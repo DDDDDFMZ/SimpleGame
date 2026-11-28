@@ -69,8 +69,11 @@ var pop_max: int = 8
 var spawn_cd: Dictionary = {}
 var patron_id: String = ""
 var patron_name: String = ""
+var patron_rank: int = 0
 var patron_gold_bonus: int = 0
 var patron_pop_bonus: int = 0
+var charter_used: int = 0
+var charter_counts: Dictionary = {}
 var player_units_lost: int = 0
 
 var fame: int = 0
@@ -145,6 +148,7 @@ func _init(p_seed: int = 1, p_base_hp: int = 20, p_base_damage: int = 1, p_level
 		origin_free_tier0 = false
 		company_veteran_id = ""
 	patron_id = String(p_profile.get("patron_id", ""))
+	patron_rank = int(p_profile.get("patron_rank", 0))
 	var patron_bonus: Variant = p_profile.get("patron_bonus", {})
 	if patron_bonus is Dictionary:
 		patron_gold_bonus = int(patron_bonus.get("gold", 0))
@@ -339,6 +343,15 @@ func queue_spawn(team: int, route: Variant, def_id: String, elite: bool = false)
 	commands.append({"type": "spawn", "team": team, "route": String(spawn_data.get("id", "")), "def_id": def_id, "elite": elite})
 
 
+func queue_charter_spawn(def_id: String, route: Variant) -> void:
+	if finished:
+		return
+	if not unit_defs.has(def_id):
+		_error("未知援军")
+		return
+	commands.append({"type": "charter_spawn", "def_id": def_id, "route": route})
+
+
 func queue_guild_action(guild_id: String) -> void:
 	if finished or not guild_defs.has(guild_id):
 		return
@@ -447,6 +460,8 @@ func _apply_commands() -> void:
 		match String(cmd.get("type", "")):
 			"spawn":
 				_spawn_unit(int(cmd["team"]), String(cmd["route"]), String(cmd["def_id"]), bool(cmd.get("elite", false)))
+			"charter_spawn":
+				_apply_charter_spawn(String(cmd["def_id"]), cmd.get("route", 0))
 			"guild_action":
 				_apply_guild_action(String(cmd["guild"]))
 			"promote":
@@ -460,6 +475,37 @@ func _apply_commands() -> void:
 			"return_squad":
 				_apply_return_squad(cmd["ids"])
 	commands.clear()
+
+
+func _apply_charter_spawn(def_id: String, route: Variant) -> void:
+	if patron_id != "crown":
+		_error("当前没有王冠特许")
+		return
+	if not unit_defs.has(def_id):
+		_error("未知援军")
+		return
+	var def: Dictionary = unit_defs[def_id]
+	if String(def.get("charter_faction", "")) != patron_id:
+		_error("该援军不属于当前委托方")
+		return
+	if patron_rank < int(def.get("charter_rank", 1)):
+		_error("王冠信任不足")
+		return
+	if charter_slots() <= 0:
+		_error("尚无特许位")
+		return
+	if charter_used >= charter_slots():
+		_error("特许位已满")
+		return
+	if int(charter_counts.get(def_id, 0)) >= 1:
+		_error("该援军已出场")
+		return
+	if not _spawn_unit(PLAYER, route, def_id, false, false, 0, false, true):
+		return
+	charter_used += 1
+	charter_counts[def_id] = int(charter_counts.get(def_id, 0)) + 1
+	wave_message = "特许援军：%s" % String(def.get("display_name_cn", def_id))
+	message_timer = 2.0
 
 
 func _apply_guild_action(guild_id: String) -> void:
@@ -1056,20 +1102,20 @@ func _apply_return_squad(unit_ids: Array) -> void:
 		u.path_index = 0
 
 
-func _spawn_unit(team: int, route_value: Variant, def_id: String, elite: bool = false, is_target: bool = false, wave_number: int = 0, free: bool = false) -> void:
+func _spawn_unit(team: int, route_value: Variant, def_id: String, elite: bool = false, is_target: bool = false, wave_number: int = 0, free: bool = false, charter: bool = false) -> bool:
 	if not unit_defs.has(def_id):
 		_error("未知职业")
-		return
+		return false
 	var spawn_data := _resolve_spawn(team, route_value)
 	if spawn_data.is_empty():
 		_error("路线无效")
-		return
+		return false
 	var route_id := String(spawn_data.get("id", ""))
 	var def: Dictionary
 	if team == PLAYER:
-		if economy_enabled and not free and not _unit_unlocked(def_id):
+		if economy_enabled and not free and not charter and not _unit_unlocked(def_id):
 			_error("职业尚未解锁")
-			return
+			return false
 		def = _effective_def(def_id)
 	else:
 		def = unit_defs[def_id]
@@ -1078,21 +1124,21 @@ func _spawn_unit(team: int, route_value: Variant, def_id: String, elite: bool = 
 		var free_pop := int(def.get("pop", 1))
 		if get_pop_used() + free_pop > pop_max:
 			_error("已达招募上限")
-			return
+			return false
 	elif team == PLAYER and economy_enabled:
 		var cost := int(def.get("cost", 0))
 		var pop := int(def.get("pop", 1))
 		if gold < cost:
 			_error("金币不足")
-			return
+			return false
 		if get_pop_used() + pop > pop_max:
 			_error("已达招募上限")
-			return
+			return false
 		var route_cooldowns: Dictionary = spawn_cd.get(route_id, {})
 		var cd := float(route_cooldowns.get(def_id, 0.0))
 		if cd > 0.0:
 			_error("该职业仍在冷却")
-			return
+			return false
 		gold -= cost
 		gold_spent_units += cost
 		route_cooldowns[def_id] = float(def.get("cooldown", 3.0))
@@ -1122,6 +1168,7 @@ func _spawn_unit(team: int, route_value: Variant, def_id: String, elite: bool = 
 			unit.target_edge_s = _rally_target_s(unit, rally)
 	next_id += 1
 	units.append(unit)
+	return true
 
 
 func _spawn_company_veteran() -> void:
@@ -2090,6 +2137,45 @@ func _result_stats() -> Dictionary:
 	}
 
 
+func charter_slots() -> int:
+	if patron_id != "crown":
+		return 0
+	if patron_rank >= 2:
+		return 2
+	if patron_rank >= 1:
+		return 1
+	return 0
+
+
+func _charter_snapshot() -> Dictionary:
+	var units_out: Array = []
+	for def_id in unit_order:
+		if not unit_defs.has(def_id):
+			continue
+		var def: Dictionary = unit_defs[def_id]
+		if String(def.get("charter_faction", "")) == "":
+			continue
+		var unlocked := patron_id == String(def.get("charter_faction", "")) and patron_rank >= int(def.get("charter_rank", 1)) and charter_slots() > 0
+		units_out.append({
+			"id": String(def_id),
+			"name": String(def.get("display_name_cn", def.get("display_name", def_id))),
+			"role": String(def.get("role", "")),
+			"cost": int(def.get("cost", 0)),
+			"pop": int(def.get("pop", 1)),
+			"unlocked": unlocked,
+			"used": int(charter_counts.get(String(def_id), 0)),
+			"max": 1,
+		})
+	return {
+		"patron_id": patron_id,
+		"patron_name": patron_name,
+		"rank": patron_rank,
+		"slots": charter_slots(),
+		"used": charter_used,
+		"units": units_out,
+	}
+
+
 func _catalog() -> Array:
 	var result: Array = []
 	for def_id in unit_order:
@@ -2307,8 +2393,10 @@ func get_snapshot() -> Dictionary:
 		"origin_guild": origin_guild,
 		"patron_id": patron_id,
 		"patron_name": patron_name,
+		"patron_rank": patron_rank,
 		"patron_gold_bonus": patron_gold_bonus,
 		"patron_pop_bonus": patron_pop_bonus,
+		"charter": _charter_snapshot(),
 		"base_hp": base_hp.duplicate(),
 		"base_hp_max": base_hp_max,
 		"base_damage": base_damage,

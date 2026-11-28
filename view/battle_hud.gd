@@ -2,6 +2,7 @@ class_name BattleHUD
 extends Control
 
 signal spawn_requested(def_id: String)
+signal charter_requested(def_id: String)
 signal guild_action_requested(guild_id: String)
 signal promote_requested
 signal minimap_clicked(world_pos: Vector2)
@@ -32,6 +33,7 @@ const MINIMAP_ZOOM_MINUS := Rect2(586.0, 84.0, 16.0, 13.0)
 const MINIMAP_ZOOM_PLUS := Rect2(606.0, 84.0, 20.0, 13.0)
 const WAVE_RECT := Rect2(298.0, 6.0, 126.0, 52.0)
 const COMPANY_RECT := Rect2(120.0, 66.0, 400.0, 236.0)
+const CHARTER_RECT := Rect2(160.0, 66.0, 320.0, 190.0)
 const PROMOTE_RECT := Rect2(408.0, 84.0, 98.0, 20.0)
 const SELECTION_RECT := Rect2(444.0, 108.0, 188.0, 181.0)
 const SELECTION_TAB_W := 45.0
@@ -57,6 +59,7 @@ var snapshot: Dictionary = {}
 var faction_text: String = ""
 var active_route: int = 0
 var panel_open: bool = false
+var charter_open: bool = false
 var paused: bool = false
 var pause_menu: bool = false
 var pause_confirm: String = ""
@@ -153,7 +156,22 @@ func toggle_panel() -> void:
 	if paused or station_order_open:
 		return
 	panel_open = not panel_open
+	if panel_open:
+		charter_open = false
 	company_seen = true
+	queue_redraw()
+
+
+func toggle_charter() -> void:
+	if paused or station_order_open:
+		return
+	panel_open = false
+	charter_open = not charter_open
+	queue_redraw()
+
+
+func close_charter() -> void:
+	charter_open = false
 	queue_redraw()
 
 
@@ -240,10 +258,13 @@ func _draw() -> void:
 	if panel_open:
 		_draw_company()
 
-	if checklist_open and not panel_open and not guide_open and not bool(snapshot.get("finished", false)) and not paused:
+	if charter_open:
+		_draw_charter()
+
+	if checklist_open and not panel_open and not charter_open and not guide_open and not bool(snapshot.get("finished", false)) and not paused:
 		_draw_checklist()
 
-	if hover_card >= 0 and not panel_open and not guide_open and not paused and not bool(snapshot.get("finished", false)):
+	if hover_card >= 0 and not panel_open and not charter_open and not guide_open and not paused and not bool(snapshot.get("finished", false)):
 		_draw_tooltip()
 
 	if paused:
@@ -380,6 +401,40 @@ func _draw_company() -> void:
 		var gate_text := "需声望 R%d · " % gate if gate > rank and bool(guild.get("unlocked", false)) else ""
 		draw_string(font, rect.position + Vector2(7.0, 28.0), "%s%s  人情 %d" % [gate_text, next_text, int(guild.get("favor", 0))], HORIZONTAL_ALIGNMENT_LEFT, 360.0, 7, Color("#E06666") if gate_text != "" else Color("#8A8498"))
 	draw_string(font, COMPANY_RECT.position + Vector2(12.0, 220.0), "花金币建交/升级协会：解锁职业并提高兵力上限。人情：+%s%% 生命/伤害，-%s%% 费用。" % [str(_favor_stat()), str(_favor_cost())], HORIZONTAL_ALIGNMENT_LEFT, 376.0, 7, Color("#6B6B6B"))
+
+
+func _charter_row_rect(index: int) -> Rect2:
+	return Rect2(CHARTER_RECT.position.x + 12.0, CHARTER_RECT.position.y + 54.0 + index * 42.0, CHARTER_RECT.size.x - 24.0, 36.0)
+
+
+func _draw_charter() -> void:
+	draw_rect(CHARTER_RECT, Color(0.07, 0.06, 0.10, 0.98))
+	draw_rect(CHARTER_RECT, Color("#8FD3C7"), false, 1.5)
+	draw_string(font, CHARTER_RECT.position + Vector2(12.0, 18.0), "特许援军   [T] 关闭", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color("#E8D5A9"))
+	var charter: Dictionary = snapshot.get("charter", {})
+	var patron_name := String(charter.get("patron_name", ""))
+	var slots := int(charter.get("slots", 0))
+	var used := int(charter.get("used", 0))
+	var rank := int(charter.get("rank", 0))
+	if patron_name == "" or slots <= 0:
+		draw_string(font, CHARTER_RECT.position + Vector2(12.0, 40.0), "需选择王冠派并达到信任 R1", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#B8B0C8"))
+		draw_string(font, CHARTER_RECT.position + Vector2(12.0, 60.0), "王冠 R1/R2 解锁 1 个特许位，R2 起 2 个。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 7, Color("#8A8498"))
+		return
+	draw_string(font, CHARTER_RECT.position + Vector2(12.0, 38.0), "%s R%d · 特许位 %d/%d" % [patron_name, rank, used, slots], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#8FD3C7"))
+	var units: Array = charter.get("units", [])
+	for i in range(mini(units.size(), 2)):
+		var unit: Dictionary = units[i]
+		var rect := _charter_row_rect(i)
+		var unlocked := bool(unit.get("unlocked", false))
+		var unit_used := int(unit.get("used", 0))
+		var can_use := unlocked and unit_used < int(unit.get("max", 1)) and used < slots
+		draw_rect(rect, Color("#252232") if can_use else Color("#1A1724"))
+		draw_rect(rect, Color("#8FD3C7") if can_use else Color("#4A4658"), false, 1.0)
+		draw_string(font, rect.position + Vector2(8.0, 14.0), String(unit.get("name", "")), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, Color("#E8D5A9") if can_use else Color("#6B6B6B"))
+		draw_string(font, rect.position + Vector2(8.0, 27.0), "%d金 / %d兵 · 每场限1" % [int(unit.get("cost", 0)), int(unit.get("pop", 1))], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 7, Color("#B8B0C8"))
+		var status := "已出场" if unit_used > 0 else ("可召唤" if can_use else ("特许位已满" if unlocked else "信任不足"))
+		draw_string(font, rect.position + Vector2(rect.size.x - 78.0, 20.0), status, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 7, Color("#8FD3C7") if can_use else Color("#8A8498"))
+	draw_string(font, CHARTER_RECT.position + Vector2(12.0, CHARTER_RECT.size.y - 12.0), "点击召唤；援军死亡不返还特许位。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 7, Color("#6B6B6B"))
 
 
 func _rank_effect(rank: int, max_rank: int) -> String:
@@ -654,7 +709,8 @@ func _draw_guide_page_two() -> void:
 	draw_string(font, Vector2(20.0, 222.0), "悬赏目标与精英", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color("#D9A441"))
 	draw_string(font, Vector2(20.0, 238.0), "金色菱形 = 悬赏目标。击杀 +15 金 +1 功勋；目标漏进基地会扣基地。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#B8B0C8"))
 	draw_string(font, Vector2(20.0, 252.0), "金色外框 = 精英。精英生命更高，漏进基地时造成额外伤害。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#B8B0C8"))
-	draw_string(font, Vector2(20.0, 278.0), "缩放与小地图", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color("#6FA8DC"))
+	draw_string(font, Vector2(20.0, 266.0), "特许援军 [T]：王冠派 R1+ 可召唤王庭骑士/宫廷法师，占特许位，不进 1-8 卡。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#8FD3C7"))
+	draw_string(font, Vector2(20.0, 280.0), "缩放与小地图", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color("#6FA8DC"))
 	draw_string(font, Vector2(20.0, 294.0), "滚轮/减号/等号缩放；小地图相机框随缩放同步；右键小地图移动，Shift+右键设集结点。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#6FA8DC"))
 
 
@@ -787,7 +843,7 @@ func selection_groups(tab_index: int = -1) -> Array:
 
 
 func _selection_visible() -> bool:
-	return not selected_ids.is_empty() and not panel_open and not guide_open and not bool(snapshot.get("finished", false)) and not paused
+	return not selected_ids.is_empty() and not panel_open and not charter_open and not guide_open and not bool(snapshot.get("finished", false)) and not paused
 
 
 func _selection_panel_rect() -> Rect2:
@@ -924,6 +980,8 @@ func _is_ui_point(pos: Vector2) -> bool:
 		return true
 	if panel_open and COMPANY_RECT.has_point(pos):
 		return true
+	if charter_open and CHARTER_RECT.has_point(pos):
+		return true
 	if _selection_visible() and _selection_panel_rect().has_point(pos):
 		return true
 	if paused and PAUSE_RECT.has_point(pos):
@@ -945,7 +1003,7 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion:
 		hover_pos = event.position
-		hover_card = _card_at(hover_pos) if not paused and not station_order_open else -1
+		hover_card = _card_at(hover_pos) if not paused and not station_order_open and not charter_open else -1
 		if minimap_drag:
 			minimap_current = event.position
 			minimap_moved = minimap_moved or minimap_start.distance_to(minimap_current) > 3.0
@@ -986,6 +1044,10 @@ func _gui_input(event: InputEvent) -> void:
 				_handle_station_click(pos)
 				accept_event()
 				return
+			if charter_open:
+				_handle_charter_click(pos)
+				accept_event()
+				return
 			if MINIMAP_RECT.has_point(pos):
 				if MINIMAP_ZOOM_MINUS.has_point(pos):
 					zoom_requested.emit(-CameraRig.ZOOM_STEP)
@@ -1024,7 +1086,7 @@ func _gui_input(event: InputEvent) -> void:
 				drag_active = false
 				accept_event()
 	elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
-		if paused or station_order_open or bool(snapshot.get("finished", false)):
+		if paused or station_order_open or charter_open or bool(snapshot.get("finished", false)):
 			accept_event()
 			return
 		var world_w := maxf(1.0, float(snapshot.get("world_width", 1600.0)))
@@ -1036,6 +1098,24 @@ func _gui_input(event: InputEvent) -> void:
 		if not _is_ui_point(pos):
 			world_right_click.emit(pos, event.shift_pressed)
 			accept_event()
+
+
+func _handle_charter_click(pos: Vector2) -> void:
+	if not CHARTER_RECT.has_point(pos):
+		close_charter()
+		return
+	var charter: Dictionary = snapshot.get("charter", {})
+	var slots := int(charter.get("slots", 0))
+	var used := int(charter.get("used", 0))
+	var units: Array = charter.get("units", [])
+	for i in range(mini(units.size(), 2)):
+		if not _charter_row_rect(i).has_point(pos):
+			continue
+		var unit: Dictionary = units[i]
+		var can_use := bool(unit.get("unlocked", false)) and int(unit.get("used", 0)) < int(unit.get("max", 1)) and used < slots
+		if can_use:
+			charter_requested.emit(String(unit.get("id", "")))
+		return
 
 
 func _handle_result_click(pos: Vector2) -> void:

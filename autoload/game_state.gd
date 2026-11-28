@@ -262,6 +262,7 @@ func profile() -> Dictionary:
 		"origin_id": origin_id,
 		"patron_id": selected_patron,
 		"patron_name": faction_name(selected_patron) if selected_patron != "" else "",
+		"patron_rank": faction_rank(selected_patron) if selected_patron != "" else 0,
 		"patron_bonus": patron_bonus(),
 	}
 

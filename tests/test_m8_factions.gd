@@ -66,4 +66,9 @@ func _test_level_select_gate() -> void:
 	if current_scene != null and current_scene.get("sim") != null:
 		_check(current_scene.sim.patron_id == "crown", "battle receives the selected patron")
 		_check(current_scene.sim.patron_gold_bonus == 10, "battle receives rank-1 crown gold bonus")
+		var hud = current_scene.get("hud")
+		if hud != null:
+			hud.toggle_charter()
+			_check(hud.charter_open, "T panel opens in battle")
+			hud.close_charter()
 	select_scene.queue_free()

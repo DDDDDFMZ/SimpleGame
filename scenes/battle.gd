@@ -26,6 +26,7 @@ func _ready() -> void:
 	runner.ticked.connect(_on_ticked)
 	view.setup(runner)
 	hud.spawn_requested.connect(_on_hud_spawn)
+	hud.charter_requested.connect(_on_charter_spawn)
 	hud.guild_action_requested.connect(_on_guild_action)
 	hud.promote_requested.connect(_on_promote)
 	hud.minimap_clicked.connect(_on_minimap_clicked)
@@ -137,6 +138,11 @@ func _route_id(index: int) -> String:
 func _on_hud_spawn(def_id: String) -> void:
 	if sim != null and pause_mode == PauseMode.NONE and not sim.is_finished():
 		sim.queue_spawn(BattleSim.PLAYER, active_route, def_id)
+
+
+func _on_charter_spawn(def_id: String) -> void:
+	if sim != null and pause_mode == PauseMode.NONE and not sim.is_finished():
+		sim.queue_charter_spawn(def_id, active_route)
 
 
 func _on_guild_action(guild_id: String) -> void:
@@ -435,6 +441,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_set_route(active_route + 1)
 		KEY_B:
 			hud.toggle_panel()
+		KEY_T:
+			hud.toggle_charter()
 		KEY_H:
 			if not selected_ids.is_empty():
 				sim.queue_hold_squad(selected_ids)
@@ -467,7 +475,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			if sim != null and not sim.is_finished():
 				_set_pause_mode(PauseMode.MENU)
 		KEY_ESCAPE:
-			if not hud.panel_open:
+			if hud.charter_open:
+				hud.close_charter()
+			elif not hud.panel_open:
 				_set_pause_mode(PauseMode.MENU)
 			else:
 				hud.close_panel()
