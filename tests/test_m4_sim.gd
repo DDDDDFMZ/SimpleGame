@@ -39,12 +39,12 @@ func _test_advance_line_snap() -> void:
 	for i in range(300):
 		sim.tick()
 	var u: SimUnit = sim.units[0]
-	var rally: Dictionary = sim.rallies["north"]
-	_check(u.edge_id == String(rally["edge_id"]) and absf(u.edge_s - float(rally["s"])) < 20.0, "unit stops near the graph rally")
+	var rally_pos: Vector2 = sim.rallies["north"].get("pos", Vector2.ZERO)
+	_check(u.pos.distance_to(rally_pos) < 28.0, "unit stops near the grid rally")
 	var held := u.pos
 	for i in range(20):
 		sim.tick()
-	_check(u.pos.distance_to(held) < 2.0, "unit does not oscillate at the rally")
+	_check(u.pos.distance_to(held) < 3.0, "unit does not oscillate at the rally")
 
 
 func _test_manual_move_combat_priority() -> void:
@@ -55,10 +55,11 @@ func _test_manual_move_combat_priority() -> void:
 	for i in range(40):
 		sim.tick()
 	var u: SimUnit = sim.units[0]
+	var start_pos := u.pos
 	sim.queue_move_squad([u.id], Vector2(900.0, 450.0))
-	for i in range(20):
+	for i in range(40):
 		sim.tick()
-	_check(u.pos.distance_to(Vector2(140.0, 450.0)) > 30.0, "manual move leaves the base")
+	_check(u.pos.distance_to(start_pos) > 30.0, "manual move leaves the rally")
 	sim.queue_spawn(BattleSim.ENEMY, 0, "swordsman")
 	sim.tick()
 	_check(u.manual_order, "manual order survives combat state changes")
@@ -67,13 +68,13 @@ func _test_manual_move_combat_priority() -> void:
 func _test_base_gate_hold() -> void:
 	var level := {"mode": "defense", "base_hp": 20, "waves": []}
 	var sim := BattleSim.new(1, 20, 1, level, false)
-	sim.queue_set_rally(0, sim.map_data.node_pos(sim.base_nodes[BattleSim.ENEMY]))
+	sim.queue_set_rally(0, sim.map_data.base_pos(BattleSim.ENEMY))
 	sim.queue_spawn(BattleSim.PLAYER, 0, "swordsman")
 	sim.tick()
 	for i in range(900):
 		sim.tick()
 	var u: SimUnit = sim.units[0]
-	_check(u.pos.distance_to(sim.map_data.node_pos(sim.base_nodes[BattleSim.ENEMY])) < 22.0, "unit reaches enemy base node")
+	_check(u.pos.distance_to(sim.map_data.base_pos(BattleSim.ENEMY)) < 24.0, "unit reaches enemy base")
 	_check(u.at_base, "defense unit holds at enemy base")
 
 

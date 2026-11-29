@@ -1,6 +1,8 @@
 class_name BattleHUD
 extends Control
 
+const MapPaletteScript := preload("res://view/map_palette.gd")
+
 signal spawn_requested(def_id: String)
 signal charter_requested(def_id: String)
 signal guild_action_requested(guild_id: String)
@@ -89,6 +91,7 @@ var minimap_moved: bool = false
 
 
 func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var system_font := SystemFont.new()
 	system_font.font_names = PackedStringArray(["Microsoft YaHei", "Noto Sans CJK SC", "SimHei"])
@@ -226,13 +229,13 @@ func _draw() -> void:
 	var route := _active_route_data()
 	var route_name := String(route.get("name", "路线"))
 	var route_used := int(route.get("used", 0))
-	var route_cap := int(route.get("capacity", 0))
+	var formation_text := "自动编队" if String(snapshot.get("formation_mode", "auto")) == "auto" else "自定义编队"
 	var wave_text := ("无尽 第%d波 %.0f秒" % [wave_index, next_in]) if mode == "endless" else ("第%d/%d波 %.0f秒" % [wave_index, wave_count, next_in])
 
 	draw_string(font, Vector2(8.0, 13.0), "金币 %d (+%.1f/秒)  兵力 %d/%d  基地 %d/%d" % [gold, stipend, used, cap, int(hp[0]), int(snapshot.get("base_hp_max", 20))], HORIZONTAL_ALIGNMENT_LEFT, 286.0, 8, Color("#E8D5A9"))
 	var target_text := "悬赏击杀 %d" % target_kills if mode == "endless" else "悬赏 %d/%d" % [target_kills, target_total]
 	draw_string(font, Vector2(8.0, 27.0), "%s  声望 R%d  功勋 %d/%d  晋级 %d金  %s" % [wave_text, rank, fame, promo_kills, promo_cost, target_text], HORIZONTAL_ALIGNMENT_LEFT, 286.0, 8, Color("#B8B0C8"))
-	draw_string(font, Vector2(8.0, 41.0), "路线 %s %d人 并行%d  Q/E 换路  滚轮缩放 ×%.1f  F1 指南" % [route_name, route_used, route_cap, zoom_level], HORIZONTAL_ALIGNMENT_LEFT, 286.0, 7, Color("#8A8498"))
+	draw_string(font, Vector2(8.0, 41.0), "出生口 %s %d人  %s  Q/E 换路  ×%.1f  F1 指南" % [route_name, route_used, formation_text, zoom_level], HORIZONTAL_ALIGNMENT_LEFT, 286.0, 7, Color("#8A8498"))
 	var message := String(snapshot.get("message", ""))
 	if message != "":
 		draw_string(font, Vector2(8.0, 58.0), message, HORIZONTAL_ALIGNMENT_LEFT, 286.0, 8, Color("#E08A3C"))
@@ -283,20 +286,28 @@ func _draw_minimap() -> void:
 	var world_w := maxf(1.0, float(snapshot.get("world_width", 1600.0)))
 	var world_h := maxf(1.0, float(snapshot.get("world_height", 900.0)))
 	var map: Dictionary = snapshot.get("map", {})
-	var routes: Array = snapshot.get("routes", [])
-	var active_path: Array = routes[active_route].get("path", []) if active_route < routes.size() else []
-	for edge in map.get("edges", []):
-		var edge_id := String(edge.get("id", ""))
-		var points: Array = edge.get("points", [])
-		var color := Color("#D9A441") if active_path.has(edge_id) else Color("#4A4658")
-		for i in range(1, points.size()):
-			draw_line(_minimap_point(points[i - 1], world_w, world_h), _minimap_point(points[i], world_w, world_h), color, 2.0 if active_path.has(edge_id) else 1.0)
-	for node in map.get("nodes", []):
-		var p := _minimap_point(node.get("pos", []), world_w, world_h)
-		var team := int(node.get("team", -1))
-		var color := Color("#6FA8DC") if team == 0 else (Color("#E06666") if team == 1 else Color("#8A8498"))
-		draw_circle(p, 4.0 if team >= 0 else 2.0, color)
+	var tex: Texture2D = MapPaletteScript.texture(map)
+	if tex != null:
+		draw_texture_rect(tex, MINIMAP_INNER, false)
+	for base in map.get("bases", []):
+		var p := _minimap_point(base.get("pos", []), world_w, world_h)
+		var team := int(base.get("team", -1))
+		var color := Color("#6FA8DC") if team == 0 else Color("#E06666")
+		draw_circle(p, 4.0, color)
+	var active_route_id := ""
+	var route_list: Array = snapshot.get("routes", [])
+	if active_route >= 0 and active_route < route_list.size():
+		active_route_id = String(route_list[active_route].get("id", ""))
+	for spawn in map.get("spawns", []):
+		var p := _minimap_point(spawn.get("pos", []), world_w, world_h)
+		var team := int(spawn.get("team", 0))
+		var color := Color("#6FA8DC") if team == 0 else Color("#E06666")
+		draw_circle(p, 2.0, color)
+		if String(spawn.get("id", "")) == active_route_id:
+			draw_arc(p, 4.0, 0.0, TAU, 12, Color("#D9A441"), 1.0)
 	for u in snapshot.get("units", []):
+		if bool(u.get("concealed", false)) and int(u.get("team", 0)) != 0:
+			continue
 		var p := _minimap_point(u.get("pos", []), world_w, world_h)
 		var color := Color("#6FA8DC") if int(u.get("team", 0)) == 0 else Color("#E06666")
 		if bool(u.get("is_target", false)):
@@ -617,10 +628,12 @@ func _draw_selection_panel() -> void:
 		var unit: Dictionary = units[0]
 		draw_string(font, panel.position + Vector2(8.0, 29.0), "%s · %s" % [String(unit.get("name", "")), String(unit.get("guild_name", ""))], HORIZONTAL_ALIGNMENT_LEFT, 174.0, 8, Color("#D9A441"))
 		draw_string(font, panel.position + Vector2(8.0, 45.0), "%s · %s · %s" % [UIText.role_label(String(unit.get("role", ""))), UIText.attack_label(String(unit.get("attack_type", ""))), UIText.armor_label(String(unit.get("armor_type", "")))], HORIZONTAL_ALIGNMENT_LEFT, 174.0, 7, Color("#B8B0C8"))
-		var edge_id := String(unit.get("edge_id", ""))
 		var pos := _unit_pos(unit)
+		var terrain_text := String(unit.get("terrain_name", "开阔地"))
+		if bool(unit.get("concealed", false)):
+			terrain_text += " · 隐蔽"
 		draw_string(font, panel.position + Vector2(8.0, 61.0), "位置：x=%d y=%d" % [int(pos.x), int(pos.y)], HORIZONTAL_ALIGNMENT_LEFT, 174.0, 7, Color("#B8B0C8"))
-		draw_string(font, panel.position + Vector2(8.0, 75.0), "路段：%s" % ("排队" if bool(unit.get("waiting", false)) else edge_id), HORIZONTAL_ALIGNMENT_LEFT, 174.0, 7, Color("#B8B0C8"))
+		draw_string(font, panel.position + Vector2(8.0, 75.0), "地形：%s" % terrain_text, HORIZONTAL_ALIGNMENT_LEFT, 174.0, 7, Color("#B8B0C8"))
 		draw_string(font, panel.position + Vector2(8.0, 89.0), "状态：%s" % UIText.state_label(String(unit.get("state", ""))), HORIZONTAL_ALIGNMENT_LEFT, 174.0, 7, Color("#B8B0C8"))
 		var squad_text := _squad_text(squad_info)
 		if squad_text != "":
@@ -678,16 +691,17 @@ func _draw_guide_page_one() -> void:
 	draw_string(font, Vector2(20.0, 112.0), "声望晋级：R1 解锁协会T2；R2 解锁T3；R3 仅再+2兵力（满级）。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#D9A441"))
 	draw_string(font, Vector2(20.0, 126.0), "每级晋级都 +2 兵力上限；协会行会显示“需声望 R1/R2”。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#D9A441"))
 	draw_string(font, Vector2(20.0, 150.0), "指挥", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color("#D9A441"))
-	draw_string(font, Vector2(20.0, 166.0), "路线：Q/E 切换出生路线；1-8 当前路线招募，Alt+1-8 下一路线。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#B8B0C8"))
+	draw_string(font, Vector2(20.0, 166.0), "出生口：Q/E 切换出生口；1-8 当前出生口招募，Alt+1-8 下一出生口。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#B8B0C8"))
 	draw_string(font, Vector2(20.0, 180.0), "集结点：Shift+右键；新兵/无手动指令单位走向该路线的集结点。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#B8B0C8"))
 	draw_string(font, Vector2(20.0, 194.0), "选中：左键点选、拖框多选、Shift 加选；右键移动，H 驻守，R 返回集结点。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#B8B0C8"))
-	draw_string(font, Vector2(20.0, 208.0), "道路：路径容纳不限；同行并排上限由路面宽度决定，多出的单位自动排到后一排；站位顺序决定并排次序。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#B8B0C8"))
-	draw_string(font, Vector2(20.0, 230.0), "选中信息面板", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color("#D9A441"))
-	draw_string(font, Vector2(20.0, 246.0), "多选时按 协会/攻型/甲型/职业 分组；点击分组后移动/驻守/归线。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#B8B0C8"))
-	draw_string(font, Vector2(20.0, 268.0), "首份委托流程", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color("#6FA8DC"))
-	draw_string(font, Vector2(20.0, 284.0), "B 打开协会 → 与铁誓会建交 → 1 招募剑士 → Shift+右键设集结点", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#6FA8DC"))
-	draw_string(font, Vector2(20.0, 298.0), "→ 击杀金色悬赏目标 → 功勋达标后晋级声望 → 继续升级协会。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#6FA8DC"))
-	draw_string(font, Vector2(20.0, 320.0), "按键：1-8 招募 · Alt+1-8 下一路线 · Q/E 换路 · B 协会 · Space 暂停 · F1 指南 · F2 步骤", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 7, Color("#8A8498"))
+	draw_string(font, Vector2(20.0, 208.0), "地形：草丛停驻隐蔽并伏击，沼泽减速，高地增伤；密林/水域/岩壁阻挡，窄桥自动收成纵队。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#B8B0C8"))
+	draw_string(font, Vector2(20.0, 222.0), "编队：自动按近战/重甲在前、远程按射程在后；移动中成阵，窄路收缩，宽路展开。", HORIZONTAL_ALIGNMENT_LEFT, 610.0, 8, Color("#8FD3C7"))
+	draw_string(font, Vector2(20.0, 238.0), "自定义编队可在设置-站位顺序切换；自定义可把远程放在第一排。", HORIZONTAL_ALIGNMENT_LEFT, 610.0, 8, Color("#8FD3C7"))
+	draw_string(font, Vector2(20.0, 260.0), "选中信息面板", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color("#D9A441"))
+	draw_string(font, Vector2(20.0, 276.0), "多选时按 协会/攻型/甲型/职业 分组；点击分组后移动/驻守/归线。", HORIZONTAL_ALIGNMENT_LEFT, 610.0, 8, Color("#B8B0C8"))
+	draw_string(font, Vector2(20.0, 294.0), "首份委托流程", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color("#6FA8DC"))
+	draw_string(font, Vector2(20.0, 308.0), "B 打开协会 → 与铁誓会建交 → 1 招募剑士 → Shift+右键设集结点", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#6FA8DC"))
+	draw_string(font, Vector2(20.0, 320.0), "→ 击杀金色悬赏目标 → 功勋达标后晋级声望 → 继续升级协会。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#6FA8DC"))
 
 
 func _draw_guide_page_two() -> void:
@@ -713,8 +727,9 @@ func _draw_guide_page_two() -> void:
 	draw_string(font, Vector2(20.0, 238.0), "金色菱形 = 悬赏目标。击杀 +15 金 +1 功勋；目标漏进基地会扣基地。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#B8B0C8"))
 	draw_string(font, Vector2(20.0, 252.0), "金色外框 = 精英。精英生命更高，漏进基地时造成额外伤害。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#B8B0C8"))
 	draw_string(font, Vector2(20.0, 266.0), "支援单位 [T]：当前委托方 R1+ 可召唤对应派系支援，占支援位，不进 1-8 卡。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#8FD3C7"))
-	draw_string(font, Vector2(20.0, 280.0), "缩放与小地图", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color("#6FA8DC"))
-	draw_string(font, Vector2(20.0, 294.0), "滚轮/减号/等号缩放；小地图相机框随缩放同步；右键小地图移动，Shift+右键设集结点。", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#6FA8DC"))
+	draw_string(font, Vector2(20.0, 294.0), "地形：草丛隐蔽/先手，沼泽减速，高地+10%伤害；密林/水域阻挡。", HORIZONTAL_ALIGNMENT_LEFT, 610.0, 8, Color("#8FD3C7"))
+	draw_string(font, Vector2(20.0, 308.0), "编队：组移动共享一条大路径；窄桥收成纵队，宽地展开为矩形。", HORIZONTAL_ALIGNMENT_LEFT, 610.0, 8, Color("#8FD3C7"))
+	draw_string(font, Vector2(20.0, 322.0), "滚轮/减号/等号缩放；小地图相机框同步；右键小地图移动，Shift+右键设集结点。", HORIZONTAL_ALIGNMENT_LEFT, 610.0, 7, Color("#6FA8DC"))
 
 
 func _draw_result() -> void:
@@ -771,26 +786,23 @@ func _squad_for_units(units: Array) -> Dictionary:
 func _squad_text(squad: Dictionary) -> String:
 	if squad.is_empty():
 		return ""
-	var route_name := String(squad.get("route_id", ""))
-	for route in snapshot.get("routes", []):
-		if String(route.get("id", "")) == route_name:
-			route_name = String(route.get("name", route_name))
-			break
 	var state := String(squad.get("state", ""))
 	var suffix := ""
-	if state == "waiting":
-		suffix = " · 等待"
-	elif state == "regroup":
-		suffix = " · 汇合"
+	if state == "holding":
+		suffix = " · 驻守"
+	elif state == "forming":
+		suffix = " · 成阵"
 	elif state == "fighting":
 		suffix = " · 交战"
 	elif bool(squad.get("move_priority", false)):
 		suffix = " · 机动"
-	return "编队%s · %s · 速%d · 距%d%s" % [
-		route_name,
+	var mode_text := "自动" if String(squad.get("mode", "auto")) == "auto" else "自定义"
+	return "编队%s %d×%d · %s · 速%d%s" % [
+		mode_text,
+		int(squad.get("cols", 1)),
+		int(squad.get("rows", 1)),
 		String(squad.get("leader_name", "")),
 		int(float(squad.get("speed_cap", 0.0))),
-		int(float(squad.get("spacing", 0.0))),
 		suffix,
 	]
 
@@ -818,6 +830,8 @@ func selection_groups(tab_index: int = -1) -> Array:
 			0:
 				key = String(unit.get("guild", ""))
 				label = String(unit.get("guild_name", key))
+				if label == "":
+					label = "无协会"
 			1:
 				key = String(unit.get("attack_type", ""))
 				label = UIText.attack_label(key)

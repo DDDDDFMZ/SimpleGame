@@ -8,6 +8,8 @@ const FACTIONS_PATH := "res://data/factions.json"
 const BALANCE_PATH := "res://data/balance.json"
 const COUNTERS_PATH := "res://data/counters.json"
 const CAMPAIGN_PATH := "res://data/campaign.json"
+const TERRAIN_PATH := "res://data/terrain.json"
+const TerrainDefsScript := preload("res://sim/terrain_defs.gd")
 
 const VALID_ATTACK_TYPES := ["melee", "ranged", "siege"]
 const VALID_ARMOR_TYPES := ["light", "heavy"]
@@ -41,7 +43,12 @@ const REQUIRED_BALANCE := [
 	"road_slot_width", "road_slot_padding", "squad_spacing",
 	"squad_slot_tolerance", "squad_regroup_distance",
 	"assist_radius", "vision_radius", "target_range_mult", "threat_memory",
-	"lateral_speed",
+	"lateral_speed", "ambush_setup_time", "ambush_detect_radius",
+	"ambush_damage_mult", "ambush_reveal_time", "formation_slot_gap",
+	"formation_row_gap", "formation_edge_margin", "formation_lookahead",
+	"formation_refresh", "formation_slow_floor", "formation_max_frontage",
+	"formation_regroup_distance", "local_avoid_radius", "local_avoid_weight",
+	"stuck_sidestep_time", "stuck_rejoin_time", "base_arrival_padding",
 ]
 const NUMERIC_BALANCE := [
 	"base_pop", "pop_per_rank", "wave_gold_base", "wave_gold_per_wave",
@@ -60,6 +67,12 @@ const NUMERIC_BALANCE := [
 	"splash_radius", "threshold_2", "threshold_3",
 	"road_capacity_px_per_unit", "road_capacity_max", "station_spacing",
 	"target_range_mult", "threat_memory", "lateral_speed",
+	"ambush_setup_time", "ambush_detect_radius", "ambush_damage_mult",
+	"ambush_reveal_time", "formation_slot_gap", "formation_row_gap",
+	"formation_edge_margin", "formation_lookahead", "formation_refresh",
+	"formation_slow_floor", "formation_max_frontage",
+	"formation_regroup_distance", "local_avoid_radius", "local_avoid_weight",
+	"stuck_sidestep_time", "stuck_rejoin_time", "base_arrival_padding",
 ]
 const ARRAY_BALANCE := ["promo_kills", "promo_cost", "favor_level_thresholds"]
 const KNOWN_BALANCE := [
@@ -80,6 +93,12 @@ const KNOWN_BALANCE := [
 	"splash_radius", "threshold_2", "threshold_3",
 	"road_capacity_px_per_unit", "road_capacity_max", "station_spacing",
 	"target_range_mult", "threat_memory", "lateral_speed",
+	"ambush_setup_time", "ambush_detect_radius", "ambush_damage_mult",
+	"ambush_reveal_time", "formation_slot_gap", "formation_row_gap",
+	"formation_edge_margin", "formation_lookahead", "formation_refresh",
+	"formation_slow_floor", "formation_max_frontage",
+	"formation_regroup_distance", "local_avoid_radius", "local_avoid_weight",
+	"stuck_sidestep_time", "stuck_rejoin_time", "base_arrival_padding",
 ]
 
 var units_path: String = UNITS_PATH
@@ -109,6 +128,7 @@ var endless_after_nodes: Array = []
 var level_paths: Dictionary = {}
 var level_defs: Dictionary = {}
 var map_defs: Dictionary = {}
+var terrain_defs: RefCounted
 var unlock_guilds: Array = []
 var endless_path: String = ""
 var errors: Array = []
@@ -153,6 +173,7 @@ func load_all() -> bool:
 	_load_balance()
 	_load_counters()
 	_load_campaign()
+	_load_terrain()
 	_load_maps()
 	_validate()
 
@@ -637,6 +658,12 @@ func _load_campaign_v1() -> void:
 		endless_after_nodes = [previous]
 
 
+func _load_terrain() -> void:
+	terrain_defs = TerrainDefsScript.new()
+	for terrain_error in terrain_defs.errors:
+		errors.append("%s: %s" % [TERRAIN_PATH, String(terrain_error)])
+
+
 func _load_maps() -> void:
 	var level_files: Array = []
 	for level_path in level_paths.values():
@@ -656,7 +683,7 @@ func _load_maps() -> void:
 			continue
 		if map_defs.has(map_path):
 			continue
-		var map := MapData.load_file(map_path)
+		var map := MapData.load_file(map_path, terrain_defs)
 		map_defs[map_path] = map
 		for map_error in map.errors:
 			errors.append("%s: %s" % [map_path, String(map_error)])
@@ -668,7 +695,7 @@ func map_for_level(level: Dictionary) -> MapData:
 		return MapData.new()
 	if map_defs.has(map_path):
 		return map_defs[map_path]
-	var map := MapData.load_file(map_path)
+	var map := MapData.load_file(map_path, terrain_defs)
 	map_defs[map_path] = map
 	return map
 

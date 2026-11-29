@@ -1,6 +1,8 @@
 class_name BattleView
 extends Node2D
 
+const MapPaletteScript := preload("res://view/map_palette.gd")
+
 const VIEW_W := 640.0
 const VIEW_H := 360.0
 
@@ -15,6 +17,7 @@ var font: Font
 
 
 func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	var system_font := SystemFont.new()
 	system_font.font_names = PackedStringArray(["Microsoft YaHei", "Noto Sans CJK SC", "SimHei"])
 	font = system_font
@@ -85,47 +88,35 @@ func _draw() -> void:
 	var map: Dictionary = last_snapshot.get("map", {})
 	var world_w := float(last_snapshot.get("world_width", map.get("world_width", 1600.0)))
 	var world_h := float(last_snapshot.get("world_height", map.get("world_height", 900.0)))
-	draw_rect(Rect2(0.0, 0.0, world_w, world_h), Color("#1A2024"))
-	draw_rect(Rect2(0.0, 0.0, world_w, world_h), Color("#26323A"), false, 2.0)
-	_draw_grid(world_w, world_h)
+	draw_rect(Rect2(0.0, 0.0, world_w, world_h), Color("#151A18"))
+	var tex: Texture2D = MapPaletteScript.texture(map)
+	if tex != null:
+		draw_texture_rect(tex, Rect2(0.0, 0.0, world_w, world_h), false)
+	draw_rect(Rect2(0.0, 0.0, world_w, world_h), Color("#3E4A4E"), false, 2.0)
 
-	var nodes: Array = map.get("nodes", [])
-	var edges: Array = map.get("edges", [])
-	var route_paths := _route_paths()
-	var active_path: Array = []
+	for prop in map.get("props", []):
+		var p := _point(prop.get("pos", []))
+		var radius := float(prop.get("radius", 10.0))
+		draw_circle(p, radius, Color("#4B4640"))
+		draw_circle(p, radius, Color("#777064"), false, 1.0)
+
+	for base in map.get("bases", []):
+		var pos := _point(base.get("pos", []))
+		var team := int(base.get("team", -1))
+		var radius := float(base.get("radius", 30.0))
+		var color := Color("#3B6EA5") if team == 0 else Color("#A53B3B")
+		draw_circle(pos, radius, Color(color, 0.55))
+		draw_circle(pos, radius, Color("#D9A441") if team == 0 else Color("#E06666"), false, 2.0)
+		draw_string(font, pos + Vector2(-30.0, -radius - 8.0), String(base.get("name_cn", "营地")), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, color)
+
 	var routes: Array = last_snapshot.get("routes", [])
-	if active_route >= 0 and active_route < routes.size():
-		active_path = routes[active_route].get("path", [])
-
-	for edge in edges:
-		var edge_id := String(edge.get("id", ""))
-		var points := _points(edge.get("points", []))
-		if points.size() < 2:
-			continue
-		var width := float(edge.get("width", 80.0))
-		var road_color := Color("#39453B")
-		var border_color := Color("#59665A")
-		if active_path.has(edge_id):
-			road_color = Color("#4A4230")
-			border_color = Color("#D9A441")
-		for i in range(1, points.size()):
-			draw_line(points[i - 1], points[i], border_color, width + 4.0)
-			draw_line(points[i - 1], points[i], road_color, width)
-			draw_line(points[i - 1], points[i], Color(0.62, 0.58, 0.45, 0.35), 1.0)
-
-	for node in nodes:
-		var node_type := String(node.get("type", ""))
-		var pos := _point(node.get("pos", []))
-		var team := int(node.get("team", -1))
-		if node_type == "base":
-			var color := Color("#3B6EA5") if team == 0 else Color("#A53B3B")
-			draw_circle(pos, 26.0, color)
-			draw_circle(pos, 30.0, Color("#D9A441") if team == 0 else Color("#E06666"), false, 2.0)
-			draw_string(font, pos + Vector2(-28.0, -36.0), String(node.get("name_cn", "营地")), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, color)
-		else:
-			draw_circle(pos, 9.0, Color("#2A3230"))
-			draw_circle(pos, 9.0, Color("#6B7A69"), false, 1.0)
-
+	for spawn in map.get("spawns", []):
+		var pos := _point(spawn.get("pos", []))
+		var team := int(spawn.get("team", 0))
+		var color := Color("#6FA8DC") if team == 0 else Color("#E06666")
+		draw_colored_polygon(PackedVector2Array([pos + Vector2(0, -7), pos + Vector2(6, 5), pos + Vector2(-6, 5)]), color)
+		if team == 0 and active_route >= 0 and active_route < routes.size() and String(routes[active_route].get("id", "")) == String(spawn.get("id", "")):
+			draw_arc(pos, 14.0, 0.0, TAU, 22, Color("#D9A441"), 2.0)
 	for route in routes:
 		var rally: Dictionary = route.get("rally", {})
 		var rally_pos := _point(rally.get("pos", []))
@@ -135,6 +126,11 @@ func _draw() -> void:
 			draw_circle(rally_pos, 7.0, color, false, 2.0)
 			draw_line(rally_pos + Vector2(0, -6), rally_pos + Vector2(0, 6), color, 1.0)
 			draw_line(rally_pos + Vector2(-6, 0), rally_pos + Vector2(6, 0), color, 1.0)
+	for squad in last_snapshot.get("squads", []):
+		var target := _point(squad.get("target_pos", []))
+		if target != Vector2.ZERO:
+			draw_arc(target, 8.0, 0.0, TAU, 18, Color("#8FD3C7"), 1.0)
+			draw_line(target + Vector2(-4, 0), target + Vector2(4, 0), Color("#8FD3C7"), 1.0)
 
 	for p in last_snapshot.get("projectiles", []):
 		var pos := _point(p.get("pos", []))
@@ -144,7 +140,6 @@ func _draw() -> void:
 	if drag_active:
 		draw_rect(drag_world_rect, Color(0.42, 0.66, 0.89, 0.14))
 		draw_rect(drag_world_rect, Color("#6FA8DC"), false, 1.0)
-
 
 func _draw_grid(world_w: float, world_h: float) -> void:
 	for x in range(0, int(world_w) + 1, 100):

@@ -1,0 +1,125 @@
+{
+	"version": 1,
+	"defs": [
+		{
+			"id": "road",
+			"char": ".",
+			"name_cn": "道路",
+			"walkable": true,
+			"nav_cost": 1.0,
+			"speed_mult": 1.0,
+			"damage_mult": 1.0,
+			"concealment": false,
+			"color": "#6B6252",
+			"pattern": "road"
+		},
+		{
+			"id": "open",
+			"char": ",",
+			"name_cn": "开阔地",
+			"walkable": true,
+			"nav_cost": 1.15,
+			"speed_mult": 1.0,
+			"damage_mult": 1.0,
+			"concealment": false,
+			"color": "#4C5A45",
+			"pattern": "open"
+		},
+		{
+			"id": "grass",
+			"char": "g",
+			"name_cn": "草丛",
+			"walkable": true,
+			"nav_cost": 1.05,
+			"speed_mult": 1.0,
+			"damage_mult": 1.0,
+			"concealment": true,
+			"color": "#3E6B3F",
+			"pattern": "grass"
+		},
+		{
+			"id": "swamp",
+			"char": "s",
+			"name_cn": "沼泽",
+			"walkable": true,
+			"nav_cost": 1.6,
+			"speed_mult": 0.65,
+			"damage_mult": 1.0,
+			"concealment": false,
+			"color": "#3E5F54",
+			"pattern": "swamp"
+		},
+		{
+			"id": "high_ground",
+			"char": "h",
+			"name_cn": "高地",
+			"walkable": true,
+			"nav_cost": 1.1,
+			"speed_mult": 1.0,
+			"damage_mult": 1.1,
+			"concealment": false,
+			"color": "#756F4C",
+			"pattern": "high"
+		},
+		{
+			"id": "bridge",
+			"char": "b",
+			"name_cn": "桥",
+			"walkable": true,
+			"nav_cost": 1.0,
+			"speed_mult": 1.0,
+			"damage_mult": 1.0,
+			"concealment": false,
+			"color": "#8A6A43",
+			"pattern": "bridge"
+		},
+		{
+			"id": "forest",
+			"char": "f",
+			"name_cn": "林地",
+			"walkable": true,
+			"nav_cost": 1.35,
+			"speed_mult": 0.8,
+			"damage_mult": 1.0,
+			"concealment": false,
+			"color": "#264A31",
+			"pattern": "forest"
+		},
+		{
+			"id": "dense_forest",
+			"char": "#",
+			"name_cn": "密林",
+			"walkable": false,
+			"nav_cost": 999.0,
+			"speed_mult": 0.0,
+			"damage_mult": 1.0,
+			"concealment": false,
+			"color": "#172E20",
+			"pattern": "dense_forest"
+		},
+		{
+			"id": "water",
+			"char": "~",
+			"name_cn": "水域",
+			"walkable": false,
+			"nav_cost": 999.0,
+			"speed_mult": 0.0,
+			"damage_mult": 1.0,
+			"concealment": false,
+			"color": "#294C66",
+			"pattern": "water"
+		},
+		{
+			"id": "rock",
+			"char": "r",
+			"name_cn": "岩壁",
+			"walkable": false,
+			"nav_cost": 999.0,
+			"speed_mult": 0.0,
+			"damage_mult": 1.0,
+			"concealment": false,
+			"color": "#514B45",
+			"pattern": "rock"
+		}
+	]
+}

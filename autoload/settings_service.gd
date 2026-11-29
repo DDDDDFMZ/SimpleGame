@@ -5,7 +5,7 @@ extends Node
 
 const DEFAULT_PATH := "user://settings.json"
 const CORRUPT_DIR := "user://corrupt"
-const VERSION := 1
+const VERSION := 2
 const BASE_WINDOW := Vector2i(1280, 720)
 const ZOOM_CHOICES := [0.6, 0.8, 1.0, 1.2]
 const WINDOW_SCALES := [1.0, 1.25, 1.5]
@@ -27,6 +27,7 @@ func _defaults() -> Dictionary:
 		"window_scale": 1.0,
 		"fullscreen": false,
 		"station_order": [],
+		"formation_mode": "auto",
 	}
 
 
@@ -122,6 +123,8 @@ func _validate(default_order: Array = []) -> void:
 				filtered.append(String(def_id))
 		order = filtered
 	data["station_order"] = order
+	var formation := String(data.get("formation_mode", "auto"))
+	data["formation_mode"] = formation if formation in ["auto", "custom"] else "auto"
 	data["version"] = VERSION
 
 
@@ -134,6 +137,16 @@ func station_order(default_order: Array = []) -> Array:
 func set_station_order(order: Array, default_order: Array = []) -> void:
 	data["station_order"] = order.duplicate()
 	_validate(default_order)
+	save_settings()
+
+
+func formation_mode() -> String:
+	return String(data.get("formation_mode", "auto"))
+
+
+func set_formation_mode(mode: String) -> void:
+	data["formation_mode"] = "custom" if mode == "custom" else "auto"
+	_validate()
 	save_settings()
 
 

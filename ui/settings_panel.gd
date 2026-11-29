@@ -3,6 +3,7 @@ extends Control
 
 signal closed
 signal station_order_changed(order: Array)
+signal formation_mode_changed(mode: String)
 
 const PANEL_RECT := Rect2(80.0, 34.0, 480.0, 292.0)
 const TAB_RECTS := [
@@ -78,6 +79,13 @@ func _gui_input(event: InputEvent) -> void:
 	if tab == 0:
 		_handle_display_click(pos)
 	elif tab == 1:
+		if Rect2(314.0, 258.0, 146.0, 22.0).has_point(pos):
+			var mode := "custom" if SettingsService.formation_mode() == "auto" else "auto"
+			SettingsService.set_formation_mode(mode)
+			formation_mode_changed.emit(mode)
+			queue_redraw()
+			accept_event()
+			return
 		_handle_station_click(pos)
 	accept_event()
 
@@ -205,7 +213,12 @@ func _draw_station() -> void:
 		draw_rect(Rect2(494.0, y + 1.0, 20.0, 15.0), Color("#252232"))
 		_center_text_in("↑", Rect2(470.0, y + 1.0, 20.0, 15.0), 8, Color("#B8B0C8"))
 		_center_text_in("↓", Rect2(494.0, y + 1.0, 20.0, 15.0), 8, Color("#B8B0C8"))
-	draw_string(font, Vector2(118.0, 276.0), "站位顺序影响排队入路与集结点前后站位，不影响战斗数值。", HORIZONTAL_ALIGNMENT_LEFT, 390.0, 7, Color("#8A8498"))
+	var mode := "自动（按职业前后排）" if SettingsService.formation_mode() == "auto" else "自定义（按站位顺序）"
+	draw_string(font, Vector2(118.0, 273.0), "编队规则", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#B8B0C8"))
+	draw_rect(Rect2(314.0, 258.0, 146.0, 22.0), Color("#252232"))
+	draw_rect(Rect2(314.0, 258.0, 146.0, 22.0), Color("#4A4658"), false, 1.0)
+	_center_text_in(mode, Rect2(314.0, 258.0, 146.0, 22.0), 7, Color("#6FA8DC"))
+	draw_string(font, Vector2(118.0, 289.0), "自动：重甲/近战在前，远程按射程在后；自定义可把远程放第一排。", HORIZONTAL_ALIGNMENT_LEFT, 390.0, 6, Color("#8A8498"))
 
 
 func _draw_controls() -> void:

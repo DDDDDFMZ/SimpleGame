@@ -76,6 +76,24 @@ var heal_amount: float = 0.0
 var heal_interval: float = 0.0
 var heal_range: float = 0.0
 
+# M8.6 grid movement / formation state.
+var goal_pos: Vector2 = Vector2.ZERO
+var has_goal: bool = false
+var nav_path: PackedVector2Array = PackedVector2Array()
+var nav_index: int = 0
+var slot_world: Vector2 = Vector2.ZERO
+var slot_index: int = -1
+var slot_row: int = 0
+var slot_col: int = 0
+var slot_depth: float = 0.0
+var terrain_char: String = "."
+var concealed: bool = false
+var ambush_ready: bool = false
+var reveal_until: float = -999.0
+var stuck_time: float = 0.0
+var last_move_pos: Vector2 = Vector2.ZERO
+var group_arrived: bool = false
+
 
 func _init(p_id: int, p_team: int, p_def_id: String, p_def: Dictionary, p_pos: Vector2, p_elite: bool = false, p_target: bool = false) -> void:
 	id = p_id

@@ -64,6 +64,10 @@ const STATE := {
 	"engage": "接敌",
 	"attack": "攻击",
 	"hold": "驻守",
+	"forming": "成阵",
+	"moving": "行军",
+	"holding": "驻守",
+	"fighting": "交战",
 }
 
 

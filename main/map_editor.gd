@@ -1,28 +1,32 @@
 extends Control
 
-## Debug-only graph map editor for M7. It edits the same v2 JSON consumed by
-## MapData. Player-facing map workshop/import/undo is intentionally out of scope.
-
 const VIEW_W := 640.0
 const VIEW_H := 360.0
-const TOP_H := 28.0
-const WORLD_RECT := Rect2(0.0, 32.0, 440.0, 320.0)
-const PANEL_RECT := Rect2(448.0, 32.0, 192.0, 320.0)
+const TOP_H := 32.0
+const WORLD_RECT := Rect2(0.0, TOP_H, 446.0, VIEW_H - TOP_H)
+const PANEL_RECT := Rect2(448.0, TOP_H, 192.0, VIEW_H - TOP_H)
+const TerrainDefsScript := preload("res://sim/terrain_defs.gd")
+const PALETTE_COLS := 2
+const PALETTE_ROW_H := 18.0
 
 var font: Font
+var map: MapData
+var terrain_defs: RefCounted
 var map_paths: Array = []
 var map_index: int = 0
-var map: MapData
 var levels: Array = []
-var selected_node: String = ""
-var selected_edge: String = ""
-var connect_from: String = ""
-var dragging: bool = false
-var status: String = ""
-var status_color: Color = Color("#8A8498")
 var validation_errors: Array = []
-var map_scale: float = 0.25
-var map_origin: Vector2 = Vector2.ZERO
+var palette: Array = []
+var selected_terrain: String = "."
+var brush_size: int = 1
+var view_zoom: float = 1.0
+var view_center: Vector2 = Vector2(800, 450)
+var painting: bool = false
+var erasing: bool = false
+var panning: bool = false
+var drag_marker: Dictionary = {}
+var last_paint_cell: Vector2i = Vector2i(-999, -999)
+var message: String = ""
 
 
 func _ready() -> void:
@@ -30,12 +34,11 @@ func _ready() -> void:
 	var system_font := SystemFont.new()
 	system_font.font_names = PackedStringArray(["Microsoft YaHei", "Noto Sans CJK SC", "SimHei"])
 	font = system_font
+	terrain_defs = TerrainDefsScript.new()
+	palette = terrain_defs.as_array()
 	_scan_maps()
-	if map_paths.is_empty():
-		status = "未找到 res://data/maps/*.json"
-		status_color = Color("#E06666")
-	else:
-		_load_map(0)
+	if not map_paths.is_empty():
+		_load_map(String(map_paths[0]))
 	queue_redraw()
 
 
@@ -43,534 +46,372 @@ func _scan_maps() -> void:
 	map_paths.clear()
 	var dir := DirAccess.open("res://data/maps")
 	if dir != null:
-		var names: Array = dir.get_files()
-		names.sort()
-		for file_name in names:
-			if String(file_name).ends_with(".json"):
-				map_paths.append("res://data/maps/" + String(file_name))
+		dir.list_dir_begin()
+		var file := dir.get_next()
+		while file != "":
+			if not dir.current_is_dir() and file.ends_with(".json"):
+				map_paths.append("res://data/maps/" + file)
+			file = dir.get_next()
+		dir.list_dir_end()
+	map_paths.sort()
 	if map_paths.is_empty():
-		for fallback in ["res://data/maps/greyhaven_road.json", "res://data/maps/mistmarsh_road.json"]:
-			if FileAccess.file_exists(fallback):
-				map_paths.append(fallback)
+		map_paths = ["res://data/maps/greyhaven_road.json", "res://data/maps/mistmarsh_road.json"]
 
 
-func _load_map(index: int) -> void:
-	if map_paths.is_empty():
-		return
-	map_index = posmod(index, map_paths.size())
-	map = MapData.load_file(String(map_paths[map_index]))
-	selected_node = ""
-	selected_edge = ""
-	connect_from = ""
-	dragging = false
-	validation_errors = map.errors.duplicate()
-	status = "已载入 %s" % String(map_paths[map_index]).get_file()
-	status_color = Color("#6FA8DC") if validation_errors.is_empty() else Color("#E06666")
-	_load_levels_for_map()
-	_fit_world()
+func _load_map(path: String) -> void:
+	map = MapData.load_file(path, terrain_defs)
+	map_index = maxi(0, map_paths.find(path))
+	view_zoom = 1.0
+	view_center = Vector2(map.world_width, map.world_height) * 0.5
+	validation_errors.clear()
+	_find_levels()
+	_validate_map()
+	message = ""
 	queue_redraw()
 
 
-func _load_levels_for_map() -> void:
+func _find_levels() -> void:
 	levels.clear()
-	var paths: Array = []
-	for contract in GameState.get_contracts():
-		paths.append({"contract": int(contract), "path": GameState.get_level_path(int(contract)), "endless": false})
-	paths.append({"contract": 0, "path": GameState.get_endless_path(), "endless": true})
-	for entry in paths:
-		var path := String(entry["path"])
-		var text := FileAccess.get_file_as_string(path)
-		if text.is_empty():
-			continue
-		var parsed: Variant = JSON.parse_string(text)
-		if typeof(parsed) != TYPE_DICTIONARY:
-			continue
-		var level: Dictionary = parsed
-		if String(level.get("map", "")) != map.source_path:
-			continue
-		levels.append({
-			"contract": int(entry["contract"]),
-			"endless": bool(entry["endless"]),
-			"name": String(level.get("name_cn", level.get("name", ""))),
-			"waves": level.get("waves", []),
-		})
-
-
-func _fit_world() -> void:
-	if map == null:
+	if map == null or GameState.game_data == null:
 		return
-	map_scale = minf(WORLD_RECT.size.x / maxf(1.0, map.world_width), WORLD_RECT.size.y / maxf(1.0, map.world_height))
-	var used := Vector2(map.world_width, map.world_height) * map_scale
-	map_origin = WORLD_RECT.position + (WORLD_RECT.size - used) * 0.5
+	var data := GameState.game_data
+	for contract_id in data.campaign_order:
+		var path := data.get_level_path(int(contract_id))
+		var level: Dictionary = data.level_defs.get(path, {})
+		if String(level.get("map", "")) == map.source_path:
+			levels.append({"contract": int(contract_id), "endless": false, "name": String(level.get("name_cn", ""))})
+	var endless: Dictionary = data.level_defs.get(data.endless_path, {})
+	if String(endless.get("map", "")) == map.source_path:
+		levels.append({"contract": 0, "endless": true, "name": "无尽悬赏"})
+
+
+func _world_to_screen(world: Vector2) -> Vector2:
+	var center := WORLD_RECT.position + WORLD_RECT.size * 0.5
+	return center + (world - view_center) * _view_scale()
+
+
+func _screen_to_world(screen: Vector2) -> Vector2:
+	var center := WORLD_RECT.position + WORLD_RECT.size * 0.5
+	return view_center + (screen - center) / _view_scale()
+
+
+func _view_scale() -> float:
+	var fit := minf(WORLD_RECT.size.x / maxf(1.0, map.world_width), WORLD_RECT.size.y / maxf(1.0, map.world_height))
+	return fit * view_zoom
+
+
+func _cell_rect(cell: Vector2i) -> Rect2:
+	var top_left := _world_to_screen(Vector2(cell.x * map.cell_size, cell.y * map.cell_size))
+	var size := map.cell_size * _view_scale()
+	return Rect2(top_left, Vector2(size, size))
 
 
 func _draw() -> void:
 	if font == null:
 		return
-	draw_rect(Rect2(0.0, 0.0, VIEW_W, VIEW_H), Color("#15121E"))
-	draw_rect(Rect2(0.0, 0.0, VIEW_W, TOP_H), Color("#0C0A12"))
-	draw_string(font, Vector2(8.0, 18.0), "地图编辑器（调试）", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, Color("#E8D5A9"))
-	draw_string(font, Vector2(168.0, 18.0), "节点图 · 基地 · 道路宽度/容量 · 出生口", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#8A8498"))
+	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color("#15121E"))
+	draw_rect(Rect2(0, 0, VIEW_W, TOP_H), Color("#0C0A12"))
+	draw_string(font, Vector2(8, 20), "地图编辑器（调试）", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, Color("#E8D5A9"))
+	draw_string(font, Vector2(172, 20), "地形画布 · 基地/出生口拖动 · 右键擦除 · 中键平移 · 滚轮缩放", HORIZONTAL_ALIGNMENT_LEFT, 450.0, 8, Color("#8A8498"))
 	if map != null:
-		draw_string(font, Vector2(454.0, 18.0), "%s [Tab]" % map.name_cn, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#6FA8DC"))
+		draw_string(font, Vector2(454, 20), "%s [Tab]" % map.name_cn, HORIZONTAL_ALIGNMENT_LEFT, 178.0, 8, Color("#6FA8DC"))
 	_draw_world()
 	_draw_panel()
 
 
 func _draw_world() -> void:
-	if map == null:
-		return
 	draw_rect(WORLD_RECT, Color("#1E1A2B"))
 	draw_rect(WORLD_RECT, Color("#3E3A4A"), false, 1.0)
-	var world_rect := Rect2(map_origin, Vector2(map.world_width, map.world_height) * map_scale)
-	draw_rect(world_rect, Color("#1A2024"))
-	draw_rect(world_rect, Color("#3E4A4E"), false, 1.0)
-	for x in range(0, int(map.world_width) + 1, 100):
-		draw_line(_world_point(Vector2(x, 0)), _world_point(Vector2(x, map.world_height)), Color(0.2, 0.24, 0.25, 0.35), 1.0)
-	for y in range(0, int(map.world_height) + 1, 100):
-		draw_line(_world_point(Vector2(0, y)), _world_point(Vector2(map.world_width, y)), Color(0.2, 0.24, 0.25, 0.35), 1.0)
-
-	for edge in map.edges:
-		var edge_id := String(edge.get("id", ""))
-		var points: Array = edge.get("points", [])
-		if points.size() < 2:
-			continue
-		var selected := edge_id == selected_edge
-		var width := maxf(2.0, float(edge.get("width", 80.0)) * map_scale)
-		var color := Color("#D9A441") if selected else Color("#59665A")
-		for i in range(1, points.size()):
-			draw_line(_world_point(points[i - 1]), _world_point(points[i]), color, width)
-			draw_line(_world_point(points[i - 1]), _world_point(points[i]), Color("#1A2024"), 1.0)
-		var middle := _world_point(points[int(points.size() / 2)])
-		draw_string(font, middle + Vector2(2.0, -3.0), "%d" % int(edge.get("width", 80.0)), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 7, Color("#B8B0C8"))
-
-	for node in map.nodes:
-		var node_id := String(node.get("id", ""))
-		var pos := _world_point(node.get("pos", Vector2.ZERO))
-		var team := int(node.get("team", -1))
-		var color := Color("#8A8498")
-		if String(node.get("type", "")) == "base":
-			color = Color("#6FA8DC") if team == 0 else Color("#E06666")
-			draw_circle(pos, 9.0, color)
-			draw_string(font, pos + Vector2(-18.0, -12.0), String(node.get("name_cn", "")), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, color)
-		else:
-			draw_circle(pos, 5.0, color)
-		if node_id == selected_node or node_id == connect_from:
-			draw_arc(pos, 11.0, 0.0, TAU, 18, Color("#D9A441"), 2.0)
-
+	if map == null:
+		return
+	var scale_value := _view_scale()
+	var cols: int = String(map.terrain_rows[0]).length() if not map.terrain_rows.is_empty() else 0
+	var rows := map.terrain_rows.size()
+	for y in range(rows):
+		for x in range(cols):
+			var rect := _cell_rect(Vector2i(x, y))
+			if not WORLD_RECT.intersects(rect):
+				continue
+			var ch := String(map.terrain_rows[y]).substr(x, 1)
+			var entry: Dictionary = terrain_defs.def_for_char(ch)
+			draw_rect(rect, Color(String(entry.get("color", "#333333"))))
+			if view_zoom >= 1.6 and scale_value >= 7.0:
+				draw_rect(rect, Color(0, 0, 0, 0.18), false, 1.0)
+	for prop in map.props:
+		var pos := _world_to_screen(prop.get("pos", Vector2.ZERO))
+		if WORLD_RECT.has_point(pos):
+			draw_circle(pos, maxf(2.0, float(prop.get("radius", 8.0)) * scale_value), Color("#777064"))
+	for base in map.bases:
+		var pos := _world_to_screen(base.get("pos", Vector2.ZERO))
+		var team := int(base.get("team", -1))
+		var color := Color("#6FA8DC") if team == 0 else Color("#E06666")
+		draw_circle(pos, maxf(4.0, float(base.get("radius", 30.0)) * scale_value), Color(color, 0.35))
+		draw_circle(pos, maxf(4.0, float(base.get("radius", 30.0)) * scale_value), color, false, 2.0)
+		draw_string(font, pos + Vector2(-24, -8), String(base.get("name_cn", "")), HORIZONTAL_ALIGNMENT_LEFT, 80.0, 7, color)
 	for spawn in map.spawns:
-		var entry := String(spawn.get("entry", ""))
-		var edge := map.edge(entry)
-		if edge.is_empty():
-			continue
-		var points: Array = edge.get("points", [])
-		if points.size() < 2:
-			continue
-		var point := _world_point(points[0] if String(edge.get("from", "")) == String(spawn.get("base", "")) else points[points.size() - 1])
+		var pos := _world_to_screen(spawn.get("pos", Vector2.ZERO))
 		var color := Color("#6FA8DC") if int(spawn.get("team", 0)) == 0 else Color("#E06666")
-		draw_colored_polygon(PackedVector2Array([point + Vector2(0, -4), point + Vector2(5, 4), point + Vector2(-5, 4)]), color)
+		draw_colored_polygon(PackedVector2Array([pos + Vector2(0, -6), pos + Vector2(5, 4), pos + Vector2(-5, 4)]), color)
+		var rally := _world_to_screen(spawn.get("rally", spawn.get("pos", Vector2.ZERO)))
+		draw_line(pos, rally, Color(color, 0.5), 1.0)
+		draw_circle(rally, 3.0, color, false, 1.0)
+	draw_rect(WORLD_RECT, Color("#3E3A4A"), false, 1.0)
 
 
 func _draw_panel() -> void:
 	draw_rect(PANEL_RECT, Color("#0C0A12"))
-	draw_line(Vector2(PANEL_RECT.position.x, PANEL_RECT.position.y), Vector2(PANEL_RECT.position.x, PANEL_RECT.position.y + PANEL_RECT.size.y), Color("#3E3A4A"), 1.0)
+	draw_line(Vector2(PANEL_RECT.position.x, PANEL_RECT.position.y), Vector2(PANEL_RECT.position.x, PANEL_RECT.end.y), Color("#3E3A4A"), 1.0)
 	if map == null:
 		return
-	var x := PANEL_RECT.position.x + 10.0
-	var y := PANEL_RECT.position.y + 16.0
-	draw_string(font, Vector2(x, y), "地图：%s" % map.name_cn, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, Color("#E8D5A9"))
-	y += 14.0
-	draw_string(font, Vector2(x, y), "节点 %d  边 %d  玩家路线 %d" % [map.nodes.size(), map.edges.size(), map.spawns_for_team(0).size()], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 7, Color("#8A8498"))
-	y += 14.0
-	draw_string(font, Vector2(x, y), _selection_text(), HORIZONTAL_ALIGNMENT_LEFT, 172.0, 7, Color("#D9A441"))
-	y += 16.0
-	var lines: Array = [
-		"拖动节点改位置",
-		"N 新增交汇点",
-		"C 从选中节点连到下一个点击节点",
-		"B 切换节点：普通→我方基地→敌方基地",
-		"[ / ] 调选中边宽度",
-		"Delete 删除选中节点/边",
-		"F5 保存  F8 校验  F9 重载",
-		"Tab 切图  Esc 返回",
-	]
-	for line in lines:
-		draw_string(font, Vector2(x, y), String(line), HORIZONTAL_ALIGNMENT_LEFT, 174.0, 7, Color("#8A8498"))
-		y += 12.0
-	y += 3.0
-	draw_string(font, Vector2(x, y), status, HORIZONTAL_ALIGNMENT_LEFT, 174.0, 7, status_color)
-	if not validation_errors.is_empty():
-		draw_string(font, Vector2(x, y + 12.0), "错误：%s" % String(validation_errors[0]), HORIZONTAL_ALIGNMENT_LEFT, 174.0, 6, Color("#E06666"))
-	y += 28.0
-	draw_string(font, Vector2(x, y), "出生口（只读，保存时保留 id）", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 7, Color("#6FA8DC"))
-	y += 12.0
-	for spawn in map.spawns:
-		if y > VIEW_H - 46.0:
-			break
-		var team_label := "玩家" if int(spawn.get("team", -1)) == 0 else "敌方"
-		draw_string(font, Vector2(x, y), "%s → %s (%s)" % [String(spawn.get("id", "")), String(spawn.get("name_cn", spawn.get("name", ""))), team_label], HORIZONTAL_ALIGNMENT_LEFT, 174.0, 6, Color("#8A8498"))
-		y += 10.0
-	y += 4.0
-	draw_string(font, Vector2(x, y), "参考波次（只读）", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 7, Color("#6FA8DC"))
-	y += 12.0
-	for entry in levels:
-		if y > VIEW_H - 14.0:
-			break
-		var title := "无尽" if bool(entry["endless"]) else "委托%d" % int(entry["contract"])
-		var waves: Array = entry["waves"]
-		var route_labels := _wave_route_labels(waves)
-		var route_suffix := ""
-		if not route_labels.is_empty():
-			route_suffix = " [%s]" % "/".join(route_labels)
-		draw_string(font, Vector2(x, y), "%s %s：%d波%s" % [title, String(entry["name"]), waves.size(), route_suffix], HORIZONTAL_ALIGNMENT_LEFT, 174.0, 6, Color("#B8B0C8"))
-		y += 11.0
+	var x := PANEL_RECT.position.x + 8.0
+	draw_string(font, Vector2(x, 48), "地形调色板", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, Color("#D9A441"))
+	for i in range(palette.size()):
+		var entry: Dictionary = palette[i]
+		var col := i % PALETTE_COLS
+		var row := int(i / PALETTE_COLS)
+		var rect := Rect2(x + col * 90.0, 56.0 + row * PALETTE_ROW_H, 86.0, 16.0)
+		var selected := String(entry.get("char", "")) == selected_terrain
+		draw_rect(rect, Color("#2E2A3D") if selected else Color("#1A1724"))
+		draw_rect(rect, Color("#E8D5A9") if selected else Color("#4A4658"), false, 1.0 if not selected else 2.0)
+		draw_rect(Rect2(rect.position + Vector2(4, 4), Vector2(8, 8)), Color(String(entry.get("color", "#333333"))))
+		draw_string(font, rect.position + Vector2(16, 12), "%s %s" % [String(entry.get("char", "")), String(entry.get("name_cn", ""))], HORIZONTAL_ALIGNMENT_LEFT, 68.0, 7, Color("#E8D5A9"))
+	draw_string(font, Vector2(x, 172), "笔刷 [ ]：%d   地形：%s" % [brush_size, String(terrain_defs.name_for_char(selected_terrain))], HORIZONTAL_ALIGNMENT_LEFT, 178.0, 7, Color("#B8B0C8"))
+	draw_string(font, Vector2(x, 188), "F5 保存  F8 校验  F9 重载  Tab 切图  Esc 返回", HORIZONTAL_ALIGNMENT_LEFT, 178.0, 7, Color("#8A8498"))
+	draw_string(font, Vector2(x, 204), "左键画 / 拖基地或出生口；右键擦除；中键平移", HORIZONTAL_ALIGNMENT_LEFT, 178.0, 7, Color("#8A8498"))
+	draw_string(font, Vector2(x, 218), "选中：%s" % _selection_text(), HORIZONTAL_ALIGNMENT_LEFT, 178.0, 7, Color("#D9A441"))
+	draw_string(font, Vector2(x, 236), "基地：%d  出生口：%d  道具：%d" % [map.bases.size(), map.spawns.size(), map.props.size()], HORIZONTAL_ALIGNMENT_LEFT, 178.0, 7, Color("#B8B0C8"))
 	if levels.is_empty():
-		draw_string(font, Vector2(x, y), "没有委托引用此地图。", HORIZONTAL_ALIGNMENT_LEFT, 174.0, 6, Color("#8A8498"))
-
-
-func _wave_route_labels(waves: Array) -> Array:
-	var seen := {}
-	for wave in waves:
-		var default_route: Variant = wave.get("route", wave.get("lane", -1))
-		_collect_route_label(default_route, seen)
-		for spawn in wave.get("spawns", []):
-			_collect_route_label(spawn.get("route", spawn.get("lane", default_route)), seen)
-	return seen.keys()
-
-
-func _collect_route_label(route_value: Variant, seen: Dictionary) -> void:
-	var route_id := ""
-	if route_value is String and String(route_value) != "":
-		route_id = String(route_value)
-	elif route_value is float or route_value is int:
-		var enemy_routes: Array = map.spawns_for_team(1)
-		var index := int(route_value)
-		if index >= 0 and index < enemy_routes.size():
-			route_id = String(enemy_routes[index].get("id", ""))
-	if route_id == "":
-		return
-	var spawn_data := map.spawn(route_id)
-	var label := String(spawn_data.get("name_cn", spawn_data.get("name", route_id))) if not spawn_data.is_empty() else route_id
-	if not seen.has(label):
-		seen[label] = true
+		draw_string(font, Vector2(x, 252), "引用：无", HORIZONTAL_ALIGNMENT_LEFT, 178.0, 7, Color("#8A8498"))
+	else:
+		var names: Array = []
+		for level in levels:
+			names.append("无尽" if bool(level.get("endless", false)) else "节点%d" % int(level.get("contract", 0)))
+		draw_string(font, Vector2(x, 252), "引用：%s" % "、".join(PackedStringArray(names)), HORIZONTAL_ALIGNMENT_LEFT, 178.0, 7, Color("#8A8498"))
+	var error_count := validation_errors.size()
+	draw_string(font, Vector2(x, 272), "校验：%s" % ("通过" if error_count == 0 else "%d 个错误" % error_count), HORIZONTAL_ALIGNMENT_LEFT, 178.0, 8, Color("#8FD3C7") if error_count == 0 else Color("#E06666"))
+	for i in range(mini(error_count, 3)):
+		draw_string(font, Vector2(x, 286 + i * 11), String(validation_errors[i]), HORIZONTAL_ALIGNMENT_LEFT, 178.0, 6, Color("#E06666"))
+	if message != "":
+		draw_string(font, Vector2(x, 326), message, HORIZONTAL_ALIGNMENT_LEFT, 178.0, 7, Color("#D9A441"))
 
 
 func _selection_text() -> String:
-	if selected_node != "":
-		var node := map.node(selected_node)
-		var node_label := "节点 %s  %s" % [selected_node, "基地" if String(node.get("type", "")) == "base" else "交汇"]
-		var spawn_ids: Array = []
-		for spawn in map.spawns:
-			if String(spawn.get("base", "")) == selected_node:
-				spawn_ids.append(String(spawn.get("id", "")))
-		if not spawn_ids.is_empty():
-			node_label += "  出生口 " + "/".join(spawn_ids)
-		return node_label
-	if selected_edge != "":
-		var edge := map.edge(selected_edge)
-		var slot_width := 14.0
-		var padding := 1.0
-		if GameState.game_data != null:
-			slot_width = float(GameState.game_data.get_balance("road_slot_width", 14.0))
-			padding = float(GameState.game_data.get_balance("road_slot_padding", 1.0))
-		var capacity := map.edge_slot_count(selected_edge, slot_width, padding)
-		var spawn_ids: Array = []
-		for spawn in map.spawns:
-			if String(spawn.get("entry", "")) == selected_edge:
-				spawn_ids.append(String(spawn.get("id", "")))
-		var spawn_suffix := "" if spawn_ids.is_empty() else "  出生口 " + "/".join(spawn_ids)
-		return "边 %s  宽%d  并行%d%s" % [selected_edge, int(edge.get("width", 80.0)), capacity, spawn_suffix]
-	return "点击节点/边选择；拖动节点移动。"
-
-
-func _world_point(world_pos: Vector2) -> Vector2:
-	return map_origin + world_pos * map_scale
-
-
-func _screen_to_world(screen_pos: Vector2) -> Vector2:
-	return Vector2(
-		clampf((screen_pos.x - map_origin.x) / map_scale, 0.0, map.world_width),
-		clampf((screen_pos.y - map_origin.y) / map_scale, 0.0, map.world_height)
-	)
+	if drag_marker.is_empty():
+		return "无"
+	return "%s: %s" % [String(drag_marker.get("kind", "")), String(drag_marker.get("id", ""))]
 
 
 func _gui_input(event: InputEvent) -> void:
-	if map == null or not (event is InputEventMouseButton):
+	if map == null:
 		return
-	var pos: Vector2 = event.position
-	if event.button_index != MOUSE_BUTTON_LEFT:
-		return
-	if event.pressed:
-		if not WORLD_RECT.has_point(pos):
-			return
-		if connect_from != "":
-			var target := _node_at(pos)
-			if target != "" and target != connect_from:
-				_add_edge(connect_from, target)
-				connect_from = ""
+	if event is InputEventMouseButton:
+		var pos: Vector2 = event.position
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			if WORLD_RECT.has_point(pos):
+				var before := _screen_to_world(pos)
+				view_zoom = clampf(view_zoom * (1.15 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 0.87), 0.5, 4.0)
+				var after := _screen_to_world(pos)
+				view_center += before - after
+				queue_redraw()
 			accept_event()
 			return
-		_select_at(pos)
-		dragging = selected_node != ""
+		if event.button_index == MOUSE_BUTTON_MIDDLE:
+			panning = event.pressed
+			accept_event()
+			return
+		if not WORLD_RECT.has_point(pos):
+			if event.pressed and _palette_click(pos):
+				accept_event()
+			return
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				var marker := _marker_at(pos)
+				if not marker.is_empty():
+					drag_marker = marker
+					painting = false
+				else:
+					drag_marker = {}
+					painting = true
+					erasing = false
+					_paint_at(pos, selected_terrain)
+			else:
+				painting = false
+				last_paint_cell = Vector2i(-999, -999)
+			accept_event()
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			if event.pressed:
+				painting = true
+				erasing = true
+				_paint_at(pos, ",")
+			else:
+				painting = false
+			accept_event()
+	elif event is InputEventMouseMotion:
+		var pos: Vector2 = event.position
+		if panning:
+			view_center -= event.relative / _view_scale()
+			queue_redraw()
+		elif not drag_marker.is_empty() and (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+			_drag_marker_to(pos)
+		elif painting and WORLD_RECT.has_point(pos):
+			_paint_at(pos, "," if erasing else selected_terrain)
 		accept_event()
-	else:
-		dragging = false
 
 
-func _select_at(screen_pos: Vector2) -> void:
-	var node_id := _node_at(screen_pos)
-	if node_id != "":
-		selected_node = node_id
-		selected_edge = ""
-		queue_redraw()
+func _palette_click(pos: Vector2) -> bool:
+	for i in range(palette.size()):
+		var col := i % PALETTE_COLS
+		var row := int(i / PALETTE_COLS)
+		var rect := Rect2(PANEL_RECT.position.x + 8.0 + col * 90.0, 56.0 + row * PALETTE_ROW_H, 86.0, 16.0)
+		if rect.has_point(pos):
+			selected_terrain = String((palette[i] as Dictionary).get("char", "."))
+			queue_redraw()
+			return true
+	return false
+
+
+func _paint_at(screen: Vector2, ch: String) -> void:
+	var cell := _screen_to_cell(screen)
+	if not _cell_in_bounds(cell):
 		return
-	var edge_id := _edge_at(screen_pos)
-	selected_edge = edge_id
-	selected_node = ""
+	if cell == last_paint_cell:
+		return
+	last_paint_cell = cell
+	for yy in range(cell.y - brush_size + 1, cell.y + 1):
+		for xx in range(cell.x - brush_size + 1, cell.x + 1):
+			_set_cell(Vector2i(xx, yy), ch)
+	validation_errors.clear()
 	queue_redraw()
 
 
-func _node_at(screen_pos: Vector2) -> String:
-	for node in map.nodes:
-		if _world_point(node.get("pos", Vector2.ZERO)).distance_to(screen_pos) <= 11.0:
-			return String(node.get("id", ""))
-	return ""
+func _drag_marker_to(screen: Vector2) -> void:
+	var world := _screen_to_world(screen)
+	world.x = clampf(world.x, 0.0, map.world_width)
+	world.y = clampf(world.y, 0.0, map.world_height)
+	var kind := String(drag_marker.get("kind", ""))
+	var id := String(drag_marker.get("id", ""))
+	if kind == "base":
+		var base := map.base_by_id(id)
+		if not base.is_empty():
+			base["pos"] = world
+	elif kind == "spawn":
+		var spawn: Dictionary = map.spawn_by_id.get(id, {})
+		if not spawn.is_empty():
+			var delta: Vector2 = world - spawn.get("pos", Vector2.ZERO)
+			spawn["pos"] = world
+			spawn["rally"] = spawn.get("rally", world) + delta
+	queue_redraw()
 
 
-func _edge_at(screen_pos: Vector2) -> String:
-	var best := ""
-	var best_dist := 7.0
-	for edge in map.edges:
-		var points: Array = edge.get("points", [])
-		for i in range(1, points.size()):
-			var a := _world_point(points[i - 1])
-			var b := _world_point(points[i])
-			var dist := _distance_to_segment(screen_pos, a, b)
-			if dist < best_dist:
-				best_dist = dist
-				best = String(edge.get("id", ""))
-	return best
+func _marker_at(screen: Vector2) -> Dictionary:
+	for base in map.bases:
+		if _world_to_screen(base.get("pos", Vector2.ZERO)).distance_to(screen) <= 10.0:
+			return {"kind": "base", "id": String(base.get("id", ""))}
+	for spawn in map.spawns:
+		if _world_to_screen(spawn.get("pos", Vector2.ZERO)).distance_to(screen) <= 9.0:
+			return {"kind": "spawn", "id": String(spawn.get("id", ""))}
+	return {}
 
 
-func _distance_to_segment(point: Vector2, a: Vector2, b: Vector2) -> float:
-	var ab := b - a
-	if ab.length_squared() <= 0.001:
-		return point.distance_to(a)
-	var t := clampf((point - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
-	return point.distance_to(a + ab * t)
+func _screen_to_cell(screen: Vector2) -> Vector2i:
+	var world := _screen_to_world(screen)
+	return Vector2i(int(floor(world.x / map.cell_size)), int(floor(world.y / map.cell_size)))
+
+
+func _cell_in_bounds(cell: Vector2i) -> bool:
+	return cell.x >= 0 and cell.y >= 0 and cell.y < map.terrain_rows.size() and cell.x < String(map.terrain_rows[cell.y]).length()
+
+
+func _set_cell(cell: Vector2i, ch: String) -> void:
+	if not _cell_in_bounds(cell):
+		return
+	var row := String(map.terrain_rows[cell.y])
+	map.terrain_rows[cell.y] = row.substr(0, cell.x) + ch + row.substr(cell.x + 1)
 
 
 func _input(event: InputEvent) -> void:
-	if map == null or not dragging or selected_node == "" or not (event is InputEventMouseMotion):
-		return
-	var world := _screen_to_world(event.position)
-	var node := map.node(selected_node)
-	node["pos"] = world
-	for edge in map.edges:
-		if String(edge.get("from", "")) == selected_node or String(edge.get("to", "")) == selected_node:
-			var from_pos := map.node_pos(String(edge.get("from", "")))
-			var to_pos := map.node_pos(String(edge.get("to", "")))
-			edge["points"] = [from_pos, to_pos]
-			edge["length"] = maxf(0.001, from_pos.distance_to(to_pos))
-	queue_redraw()
-
-
-func _add_edge(from_node: String, to_node: String) -> void:
-	var edge_id := "e_%d" % (map.edges.size() + 1)
-	while map.edge_by_id.has(edge_id):
-		edge_id += "_x"
-	map._add_edge(edge_id, from_node, to_node, 72.0, "新道路")
-	map._rebuild_indexes()
-	selected_edge = edge_id
-	selected_node = ""
-	status = "已连接 %s → %s" % [from_node, to_node]
-	status_color = Color("#6FA8DC")
-	queue_redraw()
-
-
-func _unhandled_key_input(event: InputEvent) -> void:
-	if not (event is InputEventKey) or not event.pressed or event.echo or map == null:
+	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
 	match event.keycode:
-		KEY_ESCAPE:
-			get_tree().change_scene_to_file("res://main/level_select.tscn")
-		KEY_TAB:
-			_load_map(map_index + 1)
-		KEY_N:
-			_add_junction()
-		KEY_C:
-			if selected_node != "":
-				connect_from = selected_node
-				status = "点击另一个节点完成连接"
-				status_color = Color("#D9A441")
+		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0:
+			var index := 9 if event.keycode == KEY_0 else int(event.keycode - KEY_1)
+			if index < palette.size():
+				selected_terrain = String((palette[index] as Dictionary).get("char", "."))
 				queue_redraw()
-		KEY_B:
-			_cycle_base()
+			get_viewport().set_input_as_handled()
 		KEY_BRACKETLEFT:
-			_adjust_width(-4.0)
+			brush_size = maxi(1, brush_size - 1)
+			queue_redraw()
 		KEY_BRACKETRIGHT:
-			_adjust_width(4.0)
-		KEY_DELETE, KEY_BACKSPACE:
-			_delete_selected()
+			brush_size = mini(8, brush_size + 1)
+			queue_redraw()
 		KEY_F5:
 			_save_map()
 		KEY_F8:
 			_validate_map()
+			message = "校验通过" if validation_errors.is_empty() else "校验失败"
+			queue_redraw()
 		KEY_F9:
-			_load_map(map_index)
-
-
-func _add_junction() -> void:
-	var pos := _screen_to_world(get_local_mouse_position())
-	var node_id := "n_%d" % (map.nodes.size() + 1)
-	while map.node_by_id.has(node_id):
-		node_id += "_x"
-	map._add_node(node_id, "junction", -1, pos, "交汇")
-	map._rebuild_indexes()
-	map._refresh_bases()
-	selected_node = node_id
-	selected_edge = ""
-	status = "已新增节点 %s" % node_id
-	status_color = Color("#6FA8DC")
-	queue_redraw()
-
-
-func _cycle_base() -> void:
-	if selected_node == "":
+			_load_map(map.source_path)
+		KEY_TAB:
+			if not map_paths.is_empty():
+				map_index = posmod(map_index + 1, map_paths.size())
+				_load_map(String(map_paths[map_index]))
+		KEY_ESCAPE:
+			get_tree().change_scene_to_file("res://main/level_select.tscn")
+		KEY_P:
+			_toggle_prop_at_mouse()
+	if get_viewport().is_input_handled():
 		return
-	var node := map.node(selected_node)
-	var current := String(node.get("type", "")) + ":" + str(int(node.get("team", -1)))
-	var next_team := -1
-	if String(node.get("type", "")) != "base":
-		next_team = 0
-	elif int(node.get("team", -1)) == 0:
-		next_team = 1
-	else:
-		next_team = -1
-	if next_team >= 0:
-		for other in map.nodes:
-			if String(other.get("id", "")) == selected_node:
-				continue
-			if String(other.get("type", "")) == "base" and int(other.get("team", -1)) == next_team:
-				other["type"] = "junction"
-				other["team"] = -1
-		node["type"] = "base"
-		node["team"] = next_team
-		if String(node.get("name_cn", "")) == "交汇":
-			node["name_cn"] = "我方营地" if next_team == 0 else "敌方营地"
-	else:
-		node["type"] = "junction"
-		node["team"] = -1
-	map._rebuild_indexes()
-	map._refresh_bases()
-	status = "节点 %s 类型已切换" % selected_node
-	status_color = Color("#6FA8DC")
-	queue_redraw()
 
 
-func _adjust_width(delta: float) -> void:
-	if selected_edge == "":
+func _toggle_prop_at_mouse() -> void:
+	var screen := get_viewport().get_mouse_position()
+	var cell := _screen_to_cell(screen)
+	if not _cell_in_bounds(cell):
 		return
-	var edge := map.edge(selected_edge)
-	edge["width"] = clampf(float(edge.get("width", 80.0)) + delta, MapData.MIN_ROAD_WIDTH, MapData.MAX_ROAD_WIDTH)
-	status = "边宽：%d" % int(edge["width"])
-	status_color = Color("#6FA8DC")
+	var center := Vector2((cell.x + 0.5) * map.cell_size, (cell.y + 0.5) * map.cell_size)
+	for i in range(map.props.size()):
+		if (map.props[i] as Dictionary).get("pos", Vector2.ZERO).distance_to(center) < map.cell_size:
+			map.props.remove_at(i)
+			queue_redraw()
+			return
+	map.props.append({"id": "prop_%d" % map.props.size(), "type": "rock", "pos": center, "radius": 8.0, "blocking": false})
 	queue_redraw()
 
 
-func _delete_selected() -> void:
-	if selected_edge != "":
-		map.edges.erase(map.edge(selected_edge))
-		map._rebuild_indexes()
-		selected_edge = ""
-		status = "已删除边"
-	elif selected_node != "":
-		var edges_to_remove: Array = []
-		for edge in map.edges:
-			if String(edge.get("from", "")) == selected_node or String(edge.get("to", "")) == selected_node:
-				edges_to_remove.append(edge)
-		for edge in edges_to_remove:
-			map.edges.erase(edge)
-		map.nodes.erase(map.node(selected_node))
-		map._rebuild_indexes()
-		map._refresh_bases()
-		selected_node = ""
-		status = "已删除节点及相连边"
-	status_color = Color("#E06666")
-	queue_redraw()
-
-
-func _ensure_base_spawns() -> void:
-	# Append-only: preserve curated spawn ids/names/order. Never rebuild or
-	# rename existing spawns just because an edge was added.
-	for team in [0, 1]:
-		var base_node: Dictionary = map.base_node_by_team.get(team, {})
-		if base_node.is_empty():
-			continue
-		var base_id := String(base_node.get("id", ""))
-		for edge in map.edges:
-			if String(edge.get("from", "")) != base_id and String(edge.get("to", "")) != base_id:
-				continue
-			var edge_id := String(edge.get("id", ""))
-			var exists := false
-			for spawn in map.spawns:
-				if int(spawn.get("team", -1)) == team and String(spawn.get("entry", "")) == edge_id:
-					exists = true
-					break
-			if exists:
-				continue
-			var spawn_id := "%s_%s" % ["p" if team == 0 else "e", edge_id]
-			var suffix := 1
-			while map.spawn_by_id.has(spawn_id):
-				spawn_id = "%s_%s_%d" % ["p" if team == 0 else "e", edge_id, suffix]
-				suffix += 1
-			var name := String(edge.get("name_cn", edge.get("name", edge_id)))
-			map._add_spawn(spawn_id, team, base_id, edge_id, name)
-	map._rebuild_indexes()
-
-
-func _validate_map() -> void:
+func _validate_map() -> bool:
+	validation_errors.clear()
 	if map == null:
-		return
-	# Validate a deep copy; validation must not mutate spawn ids/order.
-	var check := MapData.new()
-	check.apply_dict(map.to_dict().duplicate(true))
-	validation_errors = check.errors.duplicate()
-	if validation_errors.is_empty():
-		status = "校验通过"
-		status_color = Color("#6FA8DC")
-	else:
-		status = "校验失败：%d 个问题" % validation_errors.size()
-		status_color = Color("#E06666")
-	queue_redraw()
+		validation_errors.append("没有地图")
+		return false
+	var copy := MapData.new()
+	copy.set_terrain_defs(terrain_defs)
+	copy.apply_dict(map.to_dict())
+	for e in copy.errors:
+		validation_errors.append(String(e))
+	return validation_errors.is_empty()
 
 
 func _save_map() -> void:
-	if map == null:
-		return
-	_ensure_base_spawns()
-	var check := MapData.new()
-	check.apply_dict(map.to_dict().duplicate(true))
-	validation_errors = check.errors.duplicate()
-	if not validation_errors.is_empty():
-		status = "未保存：请先修复 %d 个校验错误" % validation_errors.size()
-		status_color = Color("#E06666")
+	if not _validate_map():
+		message = "校验失败，未保存"
 		queue_redraw()
 		return
-	var path := map.source_path
 	var text := JSON.stringify(map.to_dict(), "\t") + "\n"
-	var file := FileAccess.open(path, FileAccess.WRITE)
+	var target := map.source_path
+	var file := FileAccess.open(target, FileAccess.WRITE)
 	if file == null:
-		var fallback := "user://maps/%s" % path.get_file()
-		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://maps"))
-		file = FileAccess.open(fallback, FileAccess.WRITE)
-		path = fallback
+		var dir := DirAccess.open("user://")
+		if dir != null and not dir.dir_exists("maps"):
+			dir.make_dir("maps")
+		target = "user://maps/%s" % map.source_path.get_file()
+		file = FileAccess.open(target, FileAccess.WRITE)
 	if file == null:
-		status = "保存失败"
-		status_color = Color("#E06666")
+		message = "无法写入"
+		queue_redraw()
 		return
 	file.store_string(text)
 	file.close()
-	status = "已保存：%s" % path
-	status_color = Color("#6FA8DC")
+	message = "已保存：%s" % target
 	queue_redraw()

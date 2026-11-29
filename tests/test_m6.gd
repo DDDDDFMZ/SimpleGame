@@ -9,10 +9,10 @@ func _initialize() -> void:
 	_test_selection_groups()
 	await _test_map_editor_scene()
 	if failures == 0:
-		print("M6/M7 GRAPH TESTS PASS")
+		print("M6/M8 MAP TESTS PASS")
 		quit(0)
 	else:
-		printerr("M6/M7 GRAPH TESTS FAIL: %d" % failures)
+		printerr("M6/M8 MAP TESTS FAIL: %d" % failures)
 		quit(1)
 
 
@@ -26,23 +26,27 @@ func _check(condition: bool, message: String) -> void:
 
 func _test_map_data() -> void:
 	var map := MapData.load_file("res://data/maps/greyhaven_road.json")
-	_check(map.errors.is_empty(), "greyhaven graph validates")
+	_check(map.errors.is_empty(), "greyhaven terrain map validates")
+	_check(map.version == 3, "greyhaven uses map v3")
 	_check(map.spawns_for_team(0).size() == 2, "map has two player routes")
 	_check(map.spawns_for_team(1).size() == 2, "map has two enemy routes")
-	_check(is_equal_approx(map.base_x(0), 140.0), "player base x comes from graph")
-	_check(is_equal_approx(map.base_x(1), 1460.0), "enemy base x comes from graph")
-	_check(is_equal_approx(map.edge_width("p_jn"), 80.0), "edge width loaded")
-	_check(map.edge_slot_count("p_jn", 12.0, 1.0) == 6, "width derives parallel lanes")
-	_check(map.node_by_id.has("j_north"), "junction node loaded")
-	_check(map.edge_by_id.has("jn_js"), "cross edge loaded")
+	_check(is_equal_approx(map.base_x(0), 140.0), "player base x loaded")
+	_check(is_equal_approx(map.base_x(1), 1460.0), "enemy base x loaded")
+	_check(map.terrain_rows.size() == 45, "terrain has 45 rows")
+	_check(String(map.terrain_rows[0]).length() == 80, "terrain has 80 columns")
+	_check(map.terrain_defs.has_char("g") and map.terrain_defs.has_char("s"), "terrain definitions loaded")
+	_check(map.spawns.has(map.spawn("north")), "spawn point loaded")
+	_check(map.bases.size() == 2, "two bases loaded")
 	var roundtrip := MapData.new()
 	roundtrip.apply_dict(map.to_dict())
-	_check(roundtrip.errors.is_empty(), "graph JSON roundtrip validates")
+	_check(roundtrip.errors.is_empty(), "terrain JSON roundtrip validates")
 	var broken_dict: Dictionary = map.to_dict()
-	broken_dict["edges"].erase(broken_dict["edges"][0])
+	var broken_rows: Array = broken_dict["terrain"]["rows"].duplicate()
+	broken_rows[5] = "!" + String(broken_rows[5]).substr(1)
+	broken_dict["terrain"]["rows"] = broken_rows
 	var broken := MapData.new()
 	broken.apply_dict(broken_dict)
-	_check(not broken.errors.is_empty(), "graph validation catches broken connections")
+	_check(not broken.errors.is_empty(), "terrain validation catches invalid characters")
 
 
 func _test_sim_map_geometry() -> void:
@@ -51,26 +55,27 @@ func _test_sim_map_geometry() -> void:
 	_check(data.get_map_count() >= 2, "campaign references multiple maps")
 	var level := _load_json("res://data/levels/level_01.json")
 	var sim := BattleSim.new(1, 20, 1, level, true, {"unlocked_guilds": ["iron"]}, data)
-	_check(sim.map_data.id == "greyhaven_crossroads", "sim loads the level graph")
-	_check(is_equal_approx(sim.map_data.base_x(0), 140.0), "sim uses graph player base")
-	_check(is_equal_approx(sim.map_data.base_x(1), 1460.0), "sim uses graph enemy base")
+	_check(sim.map_data.id == "greyhaven_crossroads", "sim loads the level map")
+	_check(is_equal_approx(sim.map_data.base_x(0), 140.0), "sim uses player base")
+	_check(is_equal_approx(sim.map_data.base_x(1), 1460.0), "sim uses enemy base")
 	_check(sim.player_spawns.size() == 2, "sim has two player routes")
 	var snapshot := sim.get_snapshot()
-	_check(snapshot.get("map", {}).get("nodes", []).size() >= 4, "snapshot carries graph nodes")
+	_check((snapshot.get("map", {}).get("terrain_rows", []) as Array).size() == 45, "snapshot carries terrain")
 	_check(snapshot.get("routes", []).size() == 2, "snapshot carries routes")
 	_check(is_equal_approx(float(snapshot.get("world_width", 0.0)), 1600.0), "snapshot world width")
 	sim.queue_guild_action("iron")
 	sim.tick()
 	sim.queue_spawn(BattleSim.PLAYER, "north", "swordsman")
 	sim.tick()
-	_check(sim.units.size() == 1, "unit spawns on graph")
+	_check(sim.units.size() == 1, "unit spawns on terrain map")
 	if sim.units.size() > 0:
 		var unit: SimUnit = sim.units[0]
 		_check(unit.route_id == "north", "unit remembers spawn route")
-		_check(unit.edge_id == "p_jn", "unit enters its route entry edge")
+		_check(unit.nav_path.size() >= 1, "unit receives a route path")
+		_check(unit.pos != sim.map_data.base_pos(BattleSim.PLAYER), "unit spawns at its route point")
 		for i in range(40):
 			sim.tick()
-		_check(unit.pos != Vector2(140.0, 450.0), "unit leaves base toward route")
+		_check(unit.pos != sim.map_data.spawn_pos("north"), "unit moves toward its rally")
 
 
 func _test_selection_groups() -> void:
@@ -111,7 +116,7 @@ func _test_map_editor_scene() -> void:
 	var editor: Node = load("res://main/map_editor.tscn").instantiate()
 	root.add_child(editor)
 	await process_frame
-	_check(editor.map != null, "map editor loads a graph map")
+	_check(editor.map != null, "map editor loads a terrain map")
 	_check(editor.map_paths.size() >= 2, "map editor lists map files")
 	_check(not editor.levels.is_empty(), "map editor finds levels referencing the map")
 	var spawn_ids_before: Array = []
@@ -123,16 +128,16 @@ func _test_map_editor_scene() -> void:
 	for spawn in editor.map.spawns:
 		spawn_ids_after.append(String(spawn.get("id", "")))
 	_check(spawn_ids_before == spawn_ids_after, "map validation does not rewrite spawn ids")
-	editor.selected_edge = "p_jn"
-	var old_width := float(editor.map.edge("p_jn").get("width", 80.0))
-	editor._adjust_width(4.0)
-	_check(float(editor.map.edge("p_jn").get("width", 80.0)) > old_width, "map editor adjusts edge width")
-	var test_path := "user://m7_editor_save_test.json"
+	editor._set_cell(Vector2i(10, 10), "s")
+	editor._validate_map()
+	_check(editor.validation_errors.is_empty(), "painted terrain validates")
+	var test_path := "user://m8_editor_save_test.json"
 	editor.map.source_path = test_path
 	editor._save_map()
-	_check(FileAccess.file_exists(test_path), "map editor saves graph JSON")
-	var saved := MapData.load_file(test_path)
-	_check(saved.errors.is_empty(), "saved graph map reloads and validates")
+	_check(FileAccess.file_exists(test_path), "map editor saves terrain JSON")
+	var saved := MapData.load_file(test_path, editor.terrain_defs)
+	_check(saved.errors.is_empty(), "saved terrain map reloads and validates")
+	_check(saved.terrain_char_at_world(Vector2(210, 210)) == "s", "saved terrain keeps painted cell")
 	var saved_ids: Array = []
 	for spawn in saved.spawns:
 		saved_ids.append(String(spawn.get("id", "")))

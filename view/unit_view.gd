@@ -32,6 +32,10 @@ func _draw() -> void:
 	var bar_color := Color("#6FA8DC") if team == 0 else Color("#E06666")
 	var body_w := maxf(6.0, float(data.get("body_width", 14.0)))
 	var body_h := maxf(6.0, float(data.get("body_height", 20.0)))
+	var concealed := bool(data.get("concealed", false))
+	if concealed:
+		color.a = 0.38 if team != 0 else 0.72
+		bar_color.a = 0.55
 
 	draw_rect(Rect2(-body_w * 0.5, -body_h * 0.5, body_w, body_h), color)
 	draw_rect(Rect2(-body_w * 0.5, -body_h * 0.5, body_w, body_h), Color(0.0, 0.0, 0.0, 0.45), false, 1.0)
@@ -46,6 +50,11 @@ func _draw() -> void:
 		draw_arc(Vector2(0.0, 0.0), maxf(body_w, body_h) * 0.5 + 3.0, 0.0, TAU, 16, Color("#D9A441"), 1.5)
 	if bool(data.get("waiting", false)):
 		draw_arc(Vector2(0.0, 0.0), maxf(body_w, body_h) * 0.5 + 2.0, 0.0, TAU, 12, Color("#8A8498"), 1.0)
+	if concealed:
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(0.0, -body_h * 0.5 - 10.0), Vector2(5.0, -body_h * 0.5 - 5.0),
+			Vector2(0.0, -body_h * 0.5 - 1.0), Vector2(-5.0, -body_h * 0.5 - 5.0),
+		]), Color("#7BC47F"))
 
 	var attack_type := String(data.get("attack_type", "melee"))
 	var glyph_color := Color(1.0, 1.0, 1.0, 0.8)

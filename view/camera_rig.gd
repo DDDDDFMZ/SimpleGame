@@ -71,14 +71,17 @@ func focus_route(snapshot: Dictionary, route_index: int) -> void:
 		if rally_pos is Array and rally_pos.size() >= 2:
 			focus = Vector2(float(rally_pos[0]), float(rally_pos[1]))
 		var route_id := String(routes[route_index].get("id", ""))
+		var sum := Vector2.ZERO
+		var count := 0
 		for u in snapshot.get("units", []):
 			if int(u.get("team", 1)) == 0 and String(u.get("route_id", "")) == route_id:
 				var unit_pos: Variant = u.get("pos", [])
 				if unit_pos is Array and unit_pos.size() >= 2:
-					var candidate := Vector2(float(unit_pos[0]), float(unit_pos[1]))
-					if candidate.distance_to(focus) > 30.0:
-						focus = candidate
-	position = _clamp_position(focus + Vector2(80.0, 0.0))
+					sum += Vector2(float(unit_pos[0]), float(unit_pos[1]))
+					count += 1
+		if count > 0:
+			focus = sum / float(count)
+	position = _clamp_position(focus)
 
 
 func focus_base(team: int, snapshot: Dictionary = {}) -> void:

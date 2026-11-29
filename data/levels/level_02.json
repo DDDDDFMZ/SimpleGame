@@ -7,9 +7,9 @@
   "brief_cn": "商队在同一段驿道消失了三次。绿荫游侠团愿意借你弓手，但先证明你值得合作。",
   "map": "res://data/maps/greyhaven_road.json",
   "mode": "defense",
-  "base_hp": 20,
+  "base_hp": 28,
   "base_damage": 1,
-  "starting_gold": 200,
+  "starting_gold": 215,
   "stipend": 6.0,
   "star_thresholds": [
     12,
@@ -147,17 +147,17 @@
       "spawns": [
         {
           "unit": "swordsman",
-          "count": 5,
+          "count": 4,
           "route": "enemy_north"
         },
         {
           "unit": "archer",
-          "count": 4,
+          "count": 3,
           "route": "enemy_south"
         },
         {
           "unit": "spearman",
-          "count": 3,
+          "count": 2,
           "route": "enemy_north"
         },
         {
@@ -168,7 +168,7 @@
         },
         {
           "unit": "archer",
-          "count": 1,
+          "count": 3,
           "route": "enemy_south"
         }
       ],

@@ -9,7 +9,7 @@
   "mode": "defense",
   "base_hp": 20,
   "base_damage": 1,
-  "starting_gold": 210,
+  "starting_gold": 240,
   "stipend": 6.0,
   "star_thresholds": [
     12,

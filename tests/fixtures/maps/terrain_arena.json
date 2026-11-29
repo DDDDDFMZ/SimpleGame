@@ -1,0 +1,98 @@
+{
+	"version": 3,
+	"id": "terrain_arena",
+	"name_cn": "地形测试场",
+	"world": {
+		"width": 800.0,
+		"height": 400.0,
+		"cell": 20.0
+	},
+	"terrain": {
+		"rows": [
+			"########################################",
+			"#gggggggggggggggggggggggggggggggggggggg#",
+			"#gggggggggggggggggggggggggggggggggggggg#",
+			"#gggggggggggggggggggggggggggggggggggggg#",
+			"#gggggggggggggggggggggggggggggggggggggg#",
+			"#gggggggggggggggggggggggggggggggggggggg#",
+			"#gggggggggggggggggggggggggggggggggggggg#",
+			"#gggggggggggggggggggggggggggggggggggggg#",
+			"#gggghhhhhgggggggggggggggggggsssssggggg#",
+			"#gggghhhhhgggggggggggggggggggsssssggggg#",
+			"#gggghhhhhgggggggggggggggggggsssssggggg#",
+			"#gggghhhhhgggggggggggggggggggsssssggggg#",
+			"#gggggggggggggggggggggggggggggggggggggg#",
+			"#gggggggggggggggggggggggggggggggggggggg#",
+			"#gggggggggggggggggggggggggggggggggggggg#",
+			"#gggggggggggggggggggggggggggggggggggggg#",
+			"#gggggggggggggggggggggggggggggggggggggg#",
+			"#gggggggggggggggggggggggggggggggggggggg#",
+			"#gggggggggggggggggggggggggggggggggggggg#",
+			"########################################"
+		]
+	},
+	"bases": [
+		{
+			"id": "p_base",
+			"team": 0,
+			"pos": [
+				40,
+				200
+			],
+			"radius": 24,
+			"name_cn": "测试营地"
+		},
+		{
+			"id": "e_base",
+			"team": 1,
+			"pos": [
+				760,
+				200
+			],
+			"radius": 24,
+			"name_cn": "敌营"
+		}
+	],
+	"spawns": [
+		{
+			"id": "north",
+			"team": 0,
+			"base": "p_base",
+			"pos": [
+				60,
+				200
+			],
+			"rally": [
+				120,
+				200
+			],
+			"name_cn": "测试路"
+		},
+		{
+			"id": "enemy_north",
+			"team": 1,
+			"base": "e_base",
+			"pos": [
+				740,
+				200
+			],
+			"rally": [
+				680,
+				200
+			],
+			"name_cn": "敌路"
+		}
+	],
+	"props": [
+		{
+			"id": "rock_1",
+			"type": "rock",
+			"pos": [
+				400,
+				300
+			],
+			"radius": 8,
+			"blocking": false
+		}
+	]
+}

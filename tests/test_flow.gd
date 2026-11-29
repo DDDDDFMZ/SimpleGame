@@ -29,16 +29,30 @@ func _initialize() -> void:
 		return
 	select_scene.settings_panel.close()
 	await process_frame
-	if not gs.select_contract(1):
-		printerr("contract 1 should be unlocked")
+	select_scene._start_contract(1)
+	await process_frame
+	if not select_scene.expedition_panel.visible:
+		printerr("expedition panel should open for node 1")
 		quit(1)
 		return
-	select_scene._start_contract(1)
+	if select_scene.expedition_panel.is_choice:
+		printerr("node 1 should be a fixed-issuer confirmation")
+		quit(1)
+		return
+	select_scene.expedition_panel._confirm()
 	await process_frame
 	await process_frame
 	var current := current_scene
 	if current == null:
 		printerr("no current scene after start")
+		quit(1)
+		return
+	if current.name != "Battle":
+		printerr("expected Battle scene, got ", current.name)
+		quit(1)
+		return
+	if gs.selected_contract != 1:
+		printerr("selected contract should be 1")
 		quit(1)
 		return
 	print("FLOW PASS scene=", current.name)

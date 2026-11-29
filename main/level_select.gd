@@ -23,6 +23,7 @@ var message: String = ""
 var save_panel_open: bool = false
 var pending_new_game: bool = false
 var pending_contract_id: int = 0
+var pending_endless: bool = false
 var backups: Array = []
 var selected_backup: int = 0
 var save_confirm: String = ""
@@ -57,6 +58,11 @@ func _ready() -> void:
 	queue_redraw()
 	if not GameState.origin_chosen:
 		call_deferred("_open_origin_panel", false)
+	elif GameState.pending_prep_contract > 0:
+		var requested := GameState.consume_requested_expedition()
+		if requested > 0 and GameState.is_contract_unlocked(requested):
+			selected_node = requested
+			call_deferred("_start_contract", requested)
 	if _has_map_editor_arg() and not GameState.map_editor_auto_opened:
 		GameState.map_editor_auto_opened = true
 		call_deferred("_open_map_editor", true)
@@ -507,19 +513,10 @@ func _start_contract(contract_id: int) -> void:
 		message = "前置委托尚未完成"
 		queue_redraw()
 		return
-	var node := GameState.campaign_node(contract_id)
-	var issuer_type := String(node.get("issuer_type", "neutral"))
-	var issuer_id := String(node.get("issuer_id", ""))
-	var allowed: Array = node.get("allowed_patrons", [])
-	if issuer_type == "faction":
-		pending_contract_id = contract_id
-		expedition_panel.open(contract_id, GameState.selected_patron, GameState.selected_contract_term, GameState.selected_support_units)
-		queue_redraw()
-		return
-	GameState.set_patron("")
-	GameState.set_contract_term("")
-	GameState.set_support_selection([])
-	_begin_contract(contract_id)
+	pending_contract_id = contract_id
+	pending_endless = false
+	expedition_panel.open(contract_id, GameState.selected_patron, GameState.selected_contract_term, GameState.selected_support_units)
+	queue_redraw()
 
 
 func _begin_contract(contract_id: int) -> void:
@@ -572,6 +569,15 @@ func _on_expedition_confirmed(patron_id: String, term_id: String, support_ids: A
 		queue_redraw()
 		return
 	GameState.set_support_selection(support_ids)
+	if pending_endless:
+		pending_endless = false
+		pending_contract_id = 0
+		if not GameState.select_endless():
+			message = "通关终局委托后解锁无尽"
+			queue_redraw()
+			return
+		get_tree().change_scene_to_file("res://scenes/battle.tscn")
+		return
 	var contract_id := pending_contract_id
 	pending_contract_id = 0
 	_begin_contract(contract_id)
@@ -579,15 +585,16 @@ func _on_expedition_confirmed(patron_id: String, term_id: String, support_ids: A
 
 func _on_expedition_closed() -> void:
 	pending_contract_id = 0
+	pending_endless = false
 	queue_redraw()
 
 
 func _start_endless() -> void:
-	GameState.set_patron("")
-	GameState.set_contract_term("")
-	GameState.set_support_selection([])
-	if not GameState.select_endless():
+	if not GameState.endless_unlocked:
 		message = "通关终局委托后解锁无尽"
 		queue_redraw()
 		return
-	get_tree().change_scene_to_file("res://scenes/battle.tscn")
+	pending_endless = true
+	pending_contract_id = 0
+	expedition_panel.open_endless(GameState.selected_support_units)
+	queue_redraw()

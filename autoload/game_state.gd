@@ -29,6 +29,7 @@ var endless_mode: bool = false
 var tutorial_seen: bool = false
 var load_status: String = "missing"
 var map_editor_auto_opened: bool = false
+var pending_prep_contract: int = 0
 var save_service_override: Node = null
 var settings_service_override: Node = null
 
@@ -277,6 +278,7 @@ func new_game(p_origin_id: String = "iron_veteran") -> bool:
 	_apply_loaded(written)
 	selected_contract = 1
 	endless_mode = false
+	pending_prep_contract = 0
 	return true
 
 
@@ -384,6 +386,7 @@ func profile() -> Dictionary:
 		"preselected_support": selected_support_units.duplicate(),
 		"hero_level": hero_level,
 		"hero_xp": hero_xp,
+		"formation_mode": formation_mode(),
 	}
 
 
@@ -560,6 +563,80 @@ func set_station_order(order: Array) -> void:
 	var settings_service := _settings_service()
 	if settings_service != null:
 		settings_service.set_station_order(order, _default_station_order())
+
+
+func formation_mode() -> String:
+	var settings_service := _settings_service()
+	if settings_service != null:
+		return String(settings_service.formation_mode())
+	return "auto"
+
+
+func set_formation_mode(mode: String) -> void:
+	var settings_service := _settings_service()
+	if settings_service != null:
+		settings_service.set_formation_mode(mode)
+
+
+func request_expedition(contract_id: int) -> void:
+	pending_prep_contract = contract_id
+
+
+func consume_requested_expedition() -> int:
+	var value := pending_prep_contract
+	pending_prep_contract = 0
+	return value
+
+
+func expedition_info(contract_id: int) -> Dictionary:
+	_ensure_data()
+	if game_data == null:
+		return {}
+	var node := campaign_node(contract_id)
+	var path := game_data.get_level_path(contract_id)
+	var level: Dictionary = game_data.level_defs.get(path, {})
+	var map_path := String(level.get("map", ""))
+	var map: MapData = game_data.map_for_level(level) if not level.is_empty() else null
+	var choice := String(node.get("issuer_type", "")) == "faction" and not (node.get("allowed_patrons", []) as Array).is_empty()
+	return {
+		"contract_id": contract_id,
+		"title": String(node.get("title_cn", level.get("name_cn", "委托"))),
+		"issuer_type": String(node.get("issuer_type", "neutral")),
+		"issuer_id": String(node.get("issuer_id", "")),
+		"allowed_patrons": (node.get("allowed_patrons", []) as Array).duplicate(),
+		"choice": choice,
+		"level": level.duplicate(true),
+		"map_name": String(map.name_cn) if map != null else "",
+		"map_path": map_path,
+		"waves": (level.get("waves", []) as Array).size(),
+		"starting_gold": int(level.get("starting_gold", 0)),
+		"stipend": float(level.get("stipend", 0.0)),
+		"base_hp": int(level.get("base_hp", 20)),
+		"brief": String(level.get("brief_cn", level.get("brief", ""))),
+	}
+
+
+func endless_info() -> Dictionary:
+	_ensure_data()
+	var path := get_endless_path()
+	var level: Dictionary = game_data.level_defs.get(path, {}) if game_data != null else {}
+	var map: MapData = game_data.map_for_level(level) if game_data != null and not level.is_empty() else null
+	return {
+		"contract_id": 0,
+		"title": "无尽悬赏",
+		"issuer_type": "neutral",
+		"issuer_id": "",
+		"allowed_patrons": [],
+		"choice": false,
+		"level": level.duplicate(true),
+		"map_name": String(map.name_cn) if map != null else "",
+		"map_path": String(level.get("map", "")),
+		"waves": 0,
+		"starting_gold": int(level.get("starting_gold", 0)),
+		"stipend": float(level.get("stipend", 0.0)),
+		"base_hp": int(level.get("base_hp", 20)),
+		"brief": "无尽模式：坚持更多波次，刷新最高分。",
+	}
 
 
 func get_level_path(contract_id: int) -> String:
@@ -838,6 +915,9 @@ func reset_progress() -> void:
 	selected_patron = ""
 	selected_contract_term = ""
 	selected_support_units.clear()
+	pending_prep_contract = 0
+	selected_contract = 1
+	endless_mode = false
 	last_faction_text = ""
 	last_favor_text = ""
 	hero_level = int(defaults.get("hero_level", 1))

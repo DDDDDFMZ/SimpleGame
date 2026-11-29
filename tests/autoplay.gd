@@ -117,10 +117,11 @@ func _run_level(level: Dictionary, guilds: Array, origin_id: String, patron: Str
 
 	for i in range(18000):
 		var route_count := sim.player_spawns.size()
-		var use_routes := mini(route_count, 2)
+		var use_routes := mini(route_count, 3)
 		if not lines_set:
+			var base_pos: Vector2 = sim.map_data.base_pos(BattleSim.PLAYER)
 			for route_index in range(use_routes):
-				sim.queue_set_advance_line(route_index, 800.0)
+				sim.queue_set_rally(route_index, base_pos + Vector2(20, 0))
 			lines_set = true
 
 		# Establish cheap contacts first; only expand when the war chest is healthy.

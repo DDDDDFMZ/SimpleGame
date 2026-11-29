@@ -42,6 +42,7 @@ func _ready() -> void:
 	hud.pause_action.connect(_on_pause_action)
 	hud.station_order_changed.connect(_on_station_order_changed)
 	settings_panel.station_order_changed.connect(_on_station_order_changed)
+	settings_panel.formation_mode_changed.connect(_on_formation_mode_changed)
 	settings_panel.closed.connect(_on_settings_closed)
 	_reset_and_start()
 
@@ -308,6 +309,13 @@ func _on_station_order_changed(order: Array) -> void:
 		hud.update_snapshot(sim.get_snapshot(), active_route)
 
 
+func _on_formation_mode_changed(mode: String) -> void:
+	GameState.set_formation_mode(mode)
+	if sim != null:
+		sim.set_formation_mode(mode)
+		hud.update_snapshot(sim.get_snapshot(), active_route)
+
+
 func _on_settings_closed() -> void:
 	if pause_mode == PauseMode.MENU:
 		hud.set_paused(true)
@@ -413,18 +421,9 @@ func _on_result_action(action: String) -> void:
 					if GameState.is_contract_unlocked(int(contract_id)) and GameState.star_for(int(contract_id)) <= 0:
 						next_contract = int(contract_id)
 						break
-			if next_contract >= 0 and String(GameState.campaign_node(next_contract).get("issuer_type", "")) == "faction":
-				# Noble contracts need the expedition panel (patron/contract/support).
-				get_tree().change_scene_to_file("res://main/level_select.tscn")
-				return
 			if next_contract >= 0:
-				GameState.set_patron("")
-				GameState.set_contract_term("")
-				GameState.set_support_selection([])
-			if next_contract >= 0 and GameState.select_contract(next_contract):
-				_reset_and_start()
-			else:
-				get_tree().change_scene_to_file("res://main/level_select.tscn")
+				GameState.request_expedition(next_contract)
+			get_tree().change_scene_to_file("res://main/level_select.tscn")
 		"levels":
 			get_tree().change_scene_to_file("res://main/level_select.tscn")
 

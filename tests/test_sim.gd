@@ -31,19 +31,19 @@ func _test_graph_movement() -> void:
 	sim.queue_set_advance_line(0, 700.0)
 	sim.queue_spawn(BattleSim.PLAYER, 0, "swordsman")
 	sim.tick()
-	for i in range(300):
+	for i in range(400):
 		sim.tick()
 	var u: SimUnit = sim.units[0]
-	var rally: Dictionary = sim.rallies["north"]
-	_check(u.edge_id == String(rally["edge_id"]) and absf(u.edge_s - float(rally["s"])) < 20.0, "unit reaches graph rally")
+	var rally_pos: Vector2 = sim.rallies["north"].get("pos", Vector2.ZERO)
+	_check(u.pos.distance_to(rally_pos) < 28.0, "unit reaches grid rally point")
 	var held := u.pos
 	for i in range(20):
 		sim.tick()
-	_check(u.pos.distance_to(held) < 2.0, "unit holds without oscillation")
+	_check(u.pos.distance_to(held) < 3.0, "unit holds without oscillation")
 	sim.queue_move_squad([u.id], Vector2(800.0, 450.0))
 	for i in range(100):
 		sim.tick()
-	_check(u.pos.distance_to(Vector2(140.0, 450.0)) > 40.0, "manual move changes position")
+	_check(u.pos.distance_to(held) > 40.0, "manual move changes position")
 
 
 func _test_heal_2d() -> void:

@@ -8,6 +8,9 @@ const TICK_HZ := 20.0
 const SQUAD_TRAIL_STEP := 2.0
 const SQUAD_TRAIL_KEEP := 1200.0
 const SQUAD_WAIT_LIMIT := 2.5
+const MapNavScript := preload("res://sim/map_nav.gd")
+const FormationLayoutScript := preload("res://sim/formation_layout.gd")
+const TERRAIN_REFRESH := 0.05
 
 var seed: int = 1
 var rng := RandomNumberGenerator.new()
@@ -37,6 +40,7 @@ var next_projectile_id: int = 1
 
 var map_data: MapData
 var map_graph: MapGraph
+var map_nav: RefCounted
 var map_snapshot: Dictionary = {}
 var world_width: float = 1600.0
 var world_height: float = 900.0
@@ -62,6 +66,26 @@ var lateral_speed: float = 30.0
 var unit_clusters: Dictionary = {}
 var squads: Dictionary = {}
 var next_squad_id: int = 1
+var formation_mode: String = "auto"
+var formation_slot_gap: float = 4.0
+var formation_row_gap: float = 6.0
+var formation_edge_margin: float = 4.0
+var formation_lookahead: float = 80.0
+var formation_refresh: float = 0.25
+var formation_slow_floor: float = 0.35
+var formation_max_frontage: int = 8
+var formation_regroup_distance: float = 80.0
+var local_avoid_radius: float = 24.0
+var local_avoid_weight: float = 0.55
+var stuck_sidestep_time: float = 0.6
+var stuck_rejoin_time: float = 1.5
+var base_arrival_padding: float = 4.0
+var ambush_setup_time: float = 1.0
+var ambush_detect_radius: float = 64.0
+var ambush_damage_mult: float = 1.35
+var ambush_reveal_time: float = 2.0
+var route_paths: Dictionary = {}
+var enemy_route_paths: Dictionary = {}
 
 var gold: float = 150.0
 var stipend: float = 2.5
@@ -184,31 +208,50 @@ func _init(p_seed: int = 1, p_base_hp: int = 20, p_base_damage: int = 1, p_level
 	lateral_speed = float(data.get_balance("lateral_speed", 30.0))
 
 	map_data = data.map_for_level(level)
-	map_graph = MapGraph.new(map_data)
+	map_nav = MapNavScript.new(map_data, data.terrain_defs)
 	map_snapshot = map_data.to_snapshot()
 	world_width = map_data.world_width
 	world_height = map_data.world_height
 	base_nodes = [map_data.base_node_id(PLAYER), map_data.base_node_id(ENEMY)]
 	player_spawns = map_data.spawns_for_team(PLAYER)
 	enemy_spawns = map_data.spawns_for_team(ENEMY)
+	formation_mode = String(p_profile.get("formation_mode", "auto"))
+	if formation_mode != "custom":
+		formation_mode = "auto"
+	formation_slot_gap = float(data.get_balance("formation_slot_gap", 4.0))
+	formation_row_gap = float(data.get_balance("formation_row_gap", 6.0))
+	formation_edge_margin = float(data.get_balance("formation_edge_margin", 4.0))
+	formation_lookahead = float(data.get_balance("formation_lookahead", 80.0))
+	formation_refresh = float(data.get_balance("formation_refresh", 0.25))
+	formation_slow_floor = float(data.get_balance("formation_slow_floor", 0.35))
+	formation_max_frontage = int(data.get_balance("formation_max_frontage", 8))
+	formation_regroup_distance = float(data.get_balance("formation_regroup_distance", 80.0))
+	local_avoid_radius = float(data.get_balance("local_avoid_radius", 24.0))
+	local_avoid_weight = float(data.get_balance("local_avoid_weight", 0.55))
+	stuck_sidestep_time = float(data.get_balance("stuck_sidestep_time", 0.6))
+	stuck_rejoin_time = float(data.get_balance("stuck_rejoin_time", 1.5))
+	base_arrival_padding = float(data.get_balance("base_arrival_padding", 4.0))
+	ambush_setup_time = float(data.get_balance("ambush_setup_time", 1.0))
+	ambush_detect_radius = float(data.get_balance("ambush_detect_radius", 64.0))
+	ambush_damage_mult = float(data.get_balance("ambush_damage_mult", 1.35))
+	ambush_reveal_time = float(data.get_balance("ambush_reveal_time", 2.0))
 	station_order = _build_station_order(p_profile)
 	for i in range(station_order.size()):
 		station_rank_by_id[String(station_order[i])] = i
 	squads.clear()
+	route_paths.clear()
+	enemy_route_paths.clear()
 	for spawn_data in player_spawns:
 		var spawn_id := String(spawn_data.get("id", ""))
-		var entry := String(spawn_data.get("entry", ""))
-		var entry_length := map_graph.edge_length(entry)
-		var rally_s := minf(60.0, entry_length * 0.5)
-		var entry_edge: Dictionary = map_data.edge(entry)
-		var entry_direction := 1 if String(entry_edge.get("from", "")) == String(spawn_data.get("base", "")) else -1
+		var rally_pos := map_data.spawn_rally(spawn_id)
 		rallies[spawn_id] = {
-			"edge_id": entry,
-			"s": rally_s,
-			"pos": map_graph.edge_point(entry, rally_s),
+			"pos": rally_pos,
 			"custom": false,
-			"direction": entry_direction,
 		}
+		route_paths[spawn_id] = map_nav.find_path(spawn_data.get("pos", Vector2.ZERO), rally_pos, 6.0)
+	for spawn_data in enemy_spawns:
+		var spawn_id := String(spawn_data.get("id", ""))
+		enemy_route_paths[spawn_id] = map_nav.route_path(spawn_id, PLAYER)
 	for spawn_data in player_spawns + enemy_spawns:
 		spawn_cd[String(spawn_data.get("id", ""))] = {}
 
@@ -286,6 +329,13 @@ func set_station_order(order: Array) -> void:
 		station_rank_by_id[String(station_order[i])] = i
 	for u in units:
 		u.station_rank = int(station_rank_by_id.get(u.def_id, 99))
+
+
+func set_formation_mode(mode: String) -> void:
+	formation_mode = "custom" if mode == "custom" else "auto"
+	for squad_id in squads:
+		var squad: Dictionary = squads[squad_id]
+		squad["reflow_dirty"] = true
 
 
 func _guild_is_unlocked(guild_id: String) -> bool:
@@ -410,8 +460,13 @@ func queue_set_rally(route: Variant, world_pos: Vector2) -> void:
 
 
 func queue_set_advance_line(route: Variant, x: float) -> void:
-	# Compatibility for old callers: project onto the active route's world.
-	queue_set_rally(route, Vector2(x, map_data.base_y(PLAYER)))
+	# Compatibility for old autoplay/debug callers: keep each spawn route on
+	# its own lane height instead of projecting every route onto the base row.
+	var spawn_data := _resolve_spawn(PLAYER, route)
+	if spawn_data.is_empty():
+		return
+	var pos: Vector2 = spawn_data.get("pos", Vector2(x, map_data.base_y(PLAYER)))
+	queue_set_rally(String(spawn_data.get("id", "")), Vector2(x, pos.y))
 
 
 func queue_move_squad(unit_ids: Array, world_pos: Variant) -> void:
@@ -451,12 +506,11 @@ func tick() -> void:
 	_update_timers(TICK_DT)
 	_apply_commands()
 	_update_waves()
-	_update_squads()
+	_update_squads(TICK_DT)
 	_build_combat_clusters()
 	for u in units:
 		if u.alive:
 			_update_unit(u, TICK_DT)
-	_update_lateral_positions(TICK_DT)
 	_update_projectiles(TICK_DT)
 	_cleanup_dead()
 	_check_finished()
@@ -601,35 +655,21 @@ func _apply_rally(route_id: String, world_pos: Vector2) -> void:
 	var spawn_data := map_data.spawn(route_id)
 	if spawn_data.is_empty() or int(spawn_data.get("team", -1)) != PLAYER:
 		return
-	var target_node: String = String(base_nodes[ENEMY])
-	var near := map_graph.nearest_point_on_route(route_id, target_node, world_pos)
-	if String(near.get("edge_id", "")) == "":
-		return
-	var rally_edge := String(near["edge_id"])
-	var rally_s := float(near["s"])
-	var rally_direction := _rally_direction(route_id, target_node, rally_edge)
-	rallies[route_id] = {
-		"edge_id": rally_edge,
-		"s": rally_s,
-		"pos": near["pos"],
-		"custom": true,
-		"direction": rally_direction,
-	}
+	var rally_pos: Vector2 = map_nav.snap_to_walkable(world_pos, 6.0)
+	rallies[route_id] = {"pos": rally_pos, "custom": true}
+	route_paths[route_id] = map_nav.find_path(spawn_data.get("pos", Vector2.ZERO), rally_pos, 6.0)
 	for u in units:
-		if u.alive and u.team == PLAYER and u.route_id == route_id and not u.manual_order:
-			u.goal_dirty = true
-			# Units already aimed at this entry edge (including ones still at
-			# the base with a forced entry) must receive the new s before they
-			# enter, otherwise they stop at the stale default rally point.
-			if u.target_edge_id == rally_edge or u.forced_entry == rally_edge:
-				u.target_edge_id = rally_edge
-				u.target_edge_s = _rally_target_s(u, rallies[route_id])
-				u.target_point = map_graph.edge_point(rally_edge, u.target_edge_s)
-				u.goal_node = ""
-				if u.edge_id == rally_edge:
-					u.goal_dirty = false
-					u.path = []
-					u.path_index = 0
+		if not u.alive or u.team != PLAYER or u.route_id != route_id:
+			continue
+		if u.manual_order or u.hold_position or u.squad_id >= 0:
+			continue
+		u.goal_pos = rally_pos
+		u.has_goal = true
+		u.nav_path = map_nav.find_path(u.pos, rally_pos, 6.0)
+		u.nav_index = 0
+		u.goal_dirty = false
+		u.manual_order = false
+		u.hold_position = false
 
 
 func _apply_move_squad(unit_ids: Array, world_pos: Vector2) -> void:
@@ -642,77 +682,254 @@ func _apply_move_squad(unit_ids: Array, world_pos: Vector2) -> void:
 		members.append(u)
 	if members.is_empty():
 		return
-	var near := map_graph.nearest_point(world_pos)
-	var target_edge := String(near.get("edge_id", ""))
-	if target_edge == "":
-		return
-	var target_s := float(near.get("s", 0.0))
-	var target_length := map_graph.edge_length(target_edge)
-	var groups: Dictionary = {}
+	var target_pos: Vector2 = map_nav.snap_to_walkable(world_pos, 6.0)
+	var start := Vector2.ZERO
 	for u in members:
-		var key: String = u.route_id if u.route_id != "" else "route_default"
-		if not groups.has(key):
-			groups[key] = []
-		groups[key].append(u)
-	for key_value in groups:
-		var key := String(key_value)
-		var group: Array = groups[key]
-		var squad_id := next_squad_id
-		next_squad_id += 1
-		var costs := {}
-		var speed_cap := INF
-		for u in group:
-			costs[u.id] = _route_cost_to_point(u, target_edge, target_s)
-			speed_cap = minf(speed_cap, u.speed)
-		group.sort_custom(func(a: SimUnit, b: SimUnit) -> bool:
-			var ca := float(costs[a.id])
-			var cb := float(costs[b.id])
-			if is_equal_approx(ca, cb):
-				return a.id < b.id
-			return ca < cb
-		)
-		var leader: SimUnit = group[0]
-		squads[squad_id] = {
-			"id": squad_id,
-			"route_id": String(key),
-			"member_ids": [],
-			"leader_id": leader.id,
-			"speed_cap": speed_cap,
-			"spacing": station_spacing,
-			"target_edge_id": target_edge,
-			"target_s": target_s,
-			"target_pos": near["pos"],
-			"state": "moving",
-			"trail": [],
-			"trail_total": 0.0,
-			"wait_time": 0.0,
-			"move_priority": true,
-			"arrived": false,
-		}
-		for i in range(group.size()):
-			var u: SimUnit = group[i]
-			u.squad_id = squad_id
-			u.squad_rank = i
-			u.squad_state = "moving"
-			u.move_priority = true
-			u.move_speed_cap = speed_cap
-			u.target_edge_id = target_edge
-			u.target_edge_s = clampf(target_s - float(i) * station_spacing, 0.0, target_length)
-			u.manual_order = true
-			u.hold_position = false
-			u.at_base = false
-			u.target_point = map_graph.edge_point(target_edge, u.target_edge_s)
-			u.goal_node = ""
-			u.goal_dirty = true
-			u.path = []
-			u.path_index = 0
-			if u.edge_id == target_edge:
-				u.goal_dirty = false
-			elif u.edge_id == "":
-				_assign_manual_goal(u)
-			elif not _plan_from_edge(u, target_edge, u.target_edge_s):
-				u.goal_dirty = true
-			squads[squad_id]["member_ids"].append(u.id)
+		start += u.pos
+	start /= float(members.size())
+	var start_pos: Vector2 = map_nav.snap_to_walkable(start, 6.0)
+	if start_pos.distance_to(start) > 0.1:
+		start_pos = map_nav.snap_to_walkable(members[0].pos, 6.0)
+	var max_body := 12.0
+	for u in members:
+		max_body = maxf(max_body, u.body_width)
+	var path: PackedVector2Array = map_nav.find_path(start_pos, target_pos, max_body * 0.5, 0.2)
+	if path.size() < 2 and start_pos.distance_to(target_pos) > 2.0:
+		_error("无法抵达目标")
+		return
+	if path.is_empty():
+		path = PackedVector2Array([start_pos, target_pos])
+	var squad_id := next_squad_id
+	next_squad_id += 1
+	var squad := {
+		"id": squad_id,
+		"route_id": "",
+		"member_ids": [],
+		"leader_id": -1,
+		"speed_cap": INF,
+		"spacing": station_spacing,
+		"path": path,
+		"path_length": map_nav.path_length(path),
+		"anchor_s": 0.0,
+		"anchor_pos": path[0],
+		"forward": map_nav.heading_at(path, 0.0),
+		"target_pos": target_pos,
+		"state": "forming",
+		"arrived": false,
+		"move_priority": true,
+		"cols": 1,
+		"rows": 1,
+		"slots": [],
+		"slot_by_id": {},
+		"refresh_timer": 0.0,
+		"reflow_dirty": true,
+		"anchor_speed": 0.0,
+	}
+	squads[squad_id] = squad
+	var speed_cap := INF
+	for i in range(members.size()):
+		var u: SimUnit = members[i]
+		speed_cap = minf(speed_cap, u.speed)
+		u.squad_id = squad_id
+		u.squad_rank = i
+		u.squad_state = "forming"
+		u.move_priority = true
+		u.manual_order = true
+		u.hold_position = false
+		u.at_base = false
+		u.group_arrived = false
+		u.nav_path = PackedVector2Array()
+		u.nav_index = 0
+		u.has_goal = true
+		u.goal_pos = target_pos
+		u.goal_dirty = false
+		squad["member_ids"].append(u.id)
+	squad["speed_cap"] = speed_cap
+	_reflow_squad(squad, true)
+	for u in members:
+		u.move_speed_cap = float(squad.get("speed_cap", u.speed))
+		u.squad_state = "forming"
+
+
+func _squad_members(squad: Dictionary) -> Array:
+	var living: Array = []
+	for id in squad.get("member_ids", []):
+		var u := _unit_by_id(int(id))
+		if u != null and u.alive:
+			living.append(u)
+	return living
+
+
+func _member_info(u: SimUnit) -> Dictionary:
+	return {
+		"id": str(u.id),
+		"attack_type": u.attack_type,
+		"armor_type": u.armor_type,
+		"range": u.attack_range,
+		"body_width": u.body_width,
+		"body_height": u.body_height,
+		"station_rank": u.station_rank,
+	}
+
+
+func _squad_corridor(squad: Dictionary) -> float:
+	var path: PackedVector2Array = squad.get("path", PackedVector2Array())
+	var anchor_s := float(squad.get("anchor_s", 0.0))
+	if path.is_empty():
+		return 40.0
+	var here: float = map_nav.corridor_width_at(map_nav.sample_path(path, anchor_s))
+	var ahead_pos: Vector2 = map_nav.sample_path(path, clampf(anchor_s + formation_lookahead, 0.0, float(squad.get("path_length", 0.0))))
+	var ahead: float = map_nav.corridor_width_at(ahead_pos)
+	return maxf(1.0, minf(here, ahead))
+
+
+func _reflow_squad(squad: Dictionary, force: bool = false) -> void:
+	var living := _squad_members(squad)
+	if living.is_empty():
+		return
+	var ids: Array = []
+	var members: Array = []
+	for u in living:
+		ids.append(u.id)
+		members.append(_member_info(u))
+	squad["member_ids"] = ids
+	squad["leader_id"] = int(living[0].id)
+	var base_cap := INF
+	var effective_cap := INF
+	for u in living:
+		base_cap = minf(base_cap, u.speed)
+		effective_cap = minf(effective_cap, u.speed * map_nav.speed_mult_at(u.pos))
+	squad["speed_cap"] = base_cap
+	squad["effective_cap"] = effective_cap
+	for u in living:
+		u.move_speed_cap = base_cap
+	var slot_w := FormationLayoutScript.slot_width(members, formation_slot_gap)
+	var row_d := FormationLayoutScript.row_depth(members, formation_row_gap)
+	var cols := FormationLayoutScript.target_frontage(living.size(), _squad_corridor(squad), slot_w, formation_edge_margin, formation_max_frontage, row_d)
+	if not force and int(squad.get("cols", cols)) == cols:
+		# Keep the existing columns but refresh per-unit slot values if needed.
+		pass
+	squad["cols"] = cols
+	var slots := FormationLayoutScript.layout(members, cols, formation_mode, station_rank_by_id, slot_w, row_d)
+	squad["slots"] = slots
+	squad["rows"] = 1
+	var slot_by_id: Dictionary = {}
+	for slot in slots:
+		slot_by_id[String(slot.get("id", ""))] = slot
+		squad["rows"] = maxi(int(squad["rows"]), int(slot.get("row", 0)) + 1)
+	squad["slot_by_id"] = slot_by_id
+	for u in living:
+		var slot: Dictionary = slot_by_id.get(str(u.id), {})
+		if slot.is_empty():
+			continue
+		u.slot_index = int(slot.get("row", 0)) * cols + int(slot.get("col", 0))
+		u.slot_row = int(slot.get("row", 0))
+		u.slot_col = int(slot.get("col", 0))
+		u.slot_depth = float(slot.get("depth", 0.0))
+		u.slot_world = _slot_world_for(squad, slot)
+		u.station_slot = u.slot_index
+	squad["reflow_dirty"] = false
+
+
+func _slot_world_for(squad: Dictionary, slot: Dictionary) -> Vector2:
+	var path: PackedVector2Array = squad.get("path", PackedVector2Array())
+	if path.is_empty():
+		return squad.get("target_pos", Vector2.ZERO)
+	var anchor_s := float(squad.get("anchor_s", 0.0))
+	var depth := float(slot.get("depth", 0.0))
+	var s := anchor_s - depth
+	var center: Vector2
+	var heading: Vector2
+	if s >= 0.0:
+		center = map_nav.sample_path(path, s)
+		heading = map_nav.heading_at(path, s)
+	else:
+		heading = map_nav.heading_at(path, 0.0)
+		center = path[0] + heading * s
+	var normal := Vector2(-heading.y, heading.x)
+	var pos := center + normal * float(slot.get("lateral", 0.0))
+	if not map_nav.is_circle_walkable(pos, 6.0):
+		pos = map_nav.snap_to_walkable(pos, 6.0, 8)
+	return pos
+
+
+func _terminal_slots(squad: Dictionary, living: Array) -> Array:
+	var members: Array = []
+	for u in living:
+		members.append(_member_info(u))
+	var slot_w := FormationLayoutScript.slot_width(members, formation_slot_gap)
+	var row_d := FormationLayoutScript.row_depth(members, formation_row_gap)
+	var target: Vector2 = squad.get("target_pos", Vector2.ZERO)
+	var forward: Vector2 = squad.get("forward", Vector2.RIGHT)
+	if forward == Vector2.ZERO:
+		forward = Vector2.RIGHT
+	var corridor: float = map_nav.corridor_width_at(target)
+	var cols := FormationLayoutScript.target_frontage(living.size(), corridor, slot_w, formation_edge_margin, formation_max_frontage, row_d)
+	var layout := FormationLayoutScript.layout(members, cols, formation_mode, station_rank_by_id, slot_w, row_d)
+	var best: Array = []
+	var best_score := -1
+	for angle in [0.0, 30.0, -30.0, 60.0, -60.0, 90.0, -90.0, 180.0]:
+		var dir := forward.rotated(deg_to_rad(angle))
+		var normal := Vector2(-dir.y, dir.x)
+		var candidate: Array = []
+		var ok := 0
+		var shift := 0.0
+		for slot in layout:
+			var pos := target - dir * float(slot.get("depth", 0.0)) + normal * float(slot.get("lateral", 0.0))
+			if not map_nav.is_circle_walkable(pos, 6.0):
+				pos = map_nav.snap_to_walkable(pos, 6.0, 4)
+			if map_nav.is_circle_walkable(pos, 6.0):
+				ok += 1
+			candidate.append({
+				"id": String(slot.get("id", "")),
+				"row": int(slot.get("row", 0)),
+				"col": int(slot.get("col", 0)),
+				"world": pos,
+			})
+			shift += pos.distance_to(target)
+		if ok > best_score or (ok == best_score and shift < _terminal_shift(best, target)):
+			best_score = ok
+			best = candidate
+	return best
+
+
+func _terminal_shift(slots: Array, target: Vector2) -> float:
+	var total := 0.0
+	for slot in slots:
+		total += Vector2(slot.get("world", target)).distance_to(target)
+	return total
+
+
+func _apply_terminal_slots(squad: Dictionary, slots: Array) -> void:
+	var by_id: Dictionary = {}
+	for slot in slots:
+		by_id[String(slot.get("id", ""))] = slot
+	squad["terminal_slots"] = slots
+	squad["slot_by_id"] = by_id
+	for id in squad.get("member_ids", []):
+		var u := _unit_by_id(int(id))
+		if u == null or not u.alive:
+			continue
+		var slot: Dictionary = by_id.get(str(u.id), {})
+		if slot.is_empty():
+			continue
+		u.slot_row = int(slot.get("row", 0))
+		u.slot_col = int(slot.get("col", 0))
+		u.slot_world = slot.get("world", u.pos)
+		u.station_slot = u.slot_row * maxi(1, int(squad.get("cols", 1))) + u.slot_col
+
+
+func _install_group_rejoin_paths(living: Array) -> void:
+	for u in living:
+		if not u.nav_path.is_empty() or u.slot_world == Vector2.ZERO:
+			continue
+		var threshold := maxf(80.0, formation_regroup_distance)
+		if u.pos.distance_to(u.slot_world) <= threshold:
+			continue
+		var path: PackedVector2Array = map_nav.find_path(u.pos, u.slot_world, u.body_width * 0.5, 0.1)
+		if path.size() >= 2:
+			u.nav_path = path
+			u.nav_index = 0
 
 
 func _route_cost_to_point(u: SimUnit, target_edge: String, target_s: float) -> float:
@@ -802,114 +1019,118 @@ func _clear_unit_squad(u: SimUnit) -> void:
 		if not squad.is_empty():
 			var ids: Array = squad.get("member_ids", [])
 			ids.erase(u.id)
+			squad["member_ids"] = ids
+			squad["reflow_dirty"] = true
 	u.squad_id = -1
 	u.squad_rank = -1
 	u.squad_state = ""
 	u.move_speed_cap = INF
+	u.move_priority = false
+	u.slot_index = -1
+	u.slot_row = 0
+	u.slot_col = 0
+	u.slot_depth = 0.0
+	u.slot_world = Vector2.ZERO
+	u.group_arrived = false
+	u.squad_wait = false
 
 
-func _update_squads(p_formation: bool = true) -> void:
+func _update_squads(dt: float = TICK_DT) -> void:
 	for squad_id in squads.keys():
 		var squad: Dictionary = squads[squad_id]
-		var living: Array = []
-		for id in squad.get("member_ids", []):
-			var u := _unit_by_id(int(id))
-			if u != null and u.alive:
-				living.append(u)
+		var living := _squad_members(squad)
 		if living.is_empty():
 			squads.erase(squad_id)
 			continue
-		living.sort_custom(func(a: SimUnit, b: SimUnit) -> bool: return a.squad_rank < b.squad_rank)
-		var leader: SimUnit = living[0]
-		var old_leader_id := int(squad.get("leader_id", -1))
-		var speed_cap := INF
-		for u in living:
-			speed_cap = minf(speed_cap, u.speed)
-		squad["speed_cap"] = speed_cap
-		squad["spacing"] = station_spacing
 		squad["member_ids"] = []
-		for i in range(living.size()):
-			var u: SimUnit = living[i]
-			u.squad_id = int(squad_id)
-			u.squad_rank = i
-			u.move_speed_cap = speed_cap
-			u.squad_wait = false
-			squad["member_ids"].append(u.id)
-		squad["leader_id"] = leader.id
 		for u in living:
-			u.move_priority = bool(squad.get("move_priority", false))
-		if old_leader_id != leader.id:
-			# Promotion (or first build): the new leader resumes the squad's
-			# objective and lays a fresh trail for the followers.
-			leader.target_edge_id = String(squad.get("target_edge_id", ""))
-			leader.target_edge_s = float(squad.get("target_s", -1.0))
-			leader.goal_node = ""
-			leader.forced_entry = ""
-			leader.path = []
-			leader.path_index = 0
-			leader.goal_dirty = leader.edge_id != leader.target_edge_id
-			leader.manual_order = true
-			leader.hold_position = false
-			leader.at_base = false
-			_reset_squad_trail(squad, leader)
-			squad["wait_time"] = 0.0
+			squad["member_ids"].append(u.id)
+		squad["leader_id"] = int(living[0].id)
+		var base_cap := INF
+		var effective_cap := INF
+		for u in living:
+			base_cap = minf(base_cap, u.speed)
+			effective_cap = minf(effective_cap, u.speed * map_nav.speed_mult_at(u.pos))
+		squad["speed_cap"] = base_cap
+		squad["effective_cap"] = effective_cap
+		for u in living:
+			u.move_speed_cap = base_cap
+			u.squad_state = String(squad.get("state", "moving"))
+
 		if bool(squad.get("arrived", false)):
-			var arrived_state := "holding"
+			if (squad.get("terminal_slots", []) as Array).is_empty():
+				var terminal := _terminal_slots(squad, living)
+				_apply_terminal_slots(squad, terminal)
+			_install_group_rejoin_paths(living)
+			var all_close := true
 			for u in living:
-				if u.target_id >= 0:
-					arrived_state = "fighting"
+				if u.pos.distance_to(u.slot_world) > maxf(5.0, squad_slot_tolerance):
+					all_close = false
 					break
-				if u.edge_id != u.target_edge_id or absf(u.edge_s - u.target_edge_s) > 1.0:
-					arrived_state = "moving"
-			squad["state"] = arrived_state
-			for u in living:
-				u.squad_state = arrived_state
+			var arrive_time := float(squad.get("arrive_time", 0.0)) + dt
+			squad["arrive_time"] = arrive_time
+			if all_close:
+				squad["state"] = "holding"
+				for u in living:
+					u.hold_position = true
+					u.move_priority = false
+					u.group_arrived = true
+					u.squad_state = "holding"
+					u.state = "hold"
+					u.nav_path = PackedVector2Array()
+					u.nav_index = 0
+					u.has_goal = false
+			else:
+				squad["state"] = "forming"
+				for u in living:
+					u.squad_state = "forming"
+					u.move_priority = true
+					u.group_arrived = true
 			continue
-		if not p_formation:
-			continue
-		_sample_squad_trail(squad, leader)
-		var trail_total := float(squad.get("trail_total", 0.0))
-		var trail_ready := living.size() > 1 and trail_total >= float(living.size() - 1) * station_spacing
-		for i in range(1, living.size()):
-			var u: SimUnit = living[i]
-			var target: Dictionary = {}
-			if trail_ready:
-				target = _squad_trail_target(squad, float(i) * station_spacing)
-			if target.is_empty():
-				if u.target_edge_id == "":
-					continue
-				target = {
-					"edge_id": u.target_edge_id,
-					"s": u.target_edge_s,
-				}
-			_apply_squad_target(u, target)
-		var waiting := false
-		if trail_ready and _squad_tail_far(squad, living):
-			var wait_time := float(squad.get("wait_time", 0.0)) + TICK_DT
-			if wait_time <= SQUAD_WAIT_LIMIT:
-				leader.squad_wait = true
-				waiting = true
-			squad["wait_time"] = wait_time
-		else:
-			squad["wait_time"] = 0.0
-		var trail_edges := {}
-		var trail: Array = squad.get("trail", [])
-		for point in trail:
-			var trail_edge := String(point.get("edge_id", ""))
-			if trail_edge != "":
-				trail_edges[trail_edge] = true
-		var state := "moving"
-		if waiting:
-			state = "waiting"
-		else:
+
+		squad["refresh_timer"] = float(squad.get("refresh_timer", 0.0)) - dt
+		if bool(squad.get("reflow_dirty", false)) or float(squad.get("refresh_timer", 0.0)) <= 0.0:
+			_reflow_squad(squad, false)
+			squad["refresh_timer"] = formation_refresh
+
+		var max_error := 0.0
+		var path: PackedVector2Array = squad.get("path", PackedVector2Array())
+		for u in living:
+			if u.slot_world != Vector2.ZERO:
+				max_error = maxf(max_error, u.pos.distance_to(u.slot_world))
+		var cohesion := clampf(1.0 - max_error / maxf(1.0, formation_regroup_distance), 0.0, 1.0)
+		var factor := lerpf(formation_slow_floor, 1.0, cohesion)
+		squad["anchor_speed"] = effective_cap * factor
+		var new_s := float(squad.get("anchor_s", 0.0)) + float(squad.get("anchor_speed", 0.0)) * dt
+		var path_length := float(squad.get("path_length", 0.0))
+		if new_s >= path_length - 0.01:
+			new_s = path_length
+			squad["anchor_s"] = new_s
+			squad["anchor_pos"] = map_nav.sample_path(path, new_s)
+			squad["forward"] = map_nav.heading_at(path, maxf(0.0, new_s - 0.1))
+			squad["arrived"] = true
+			squad["arrive_time"] = 0.0
+			squad["state"] = "forming"
+			var terminal := _terminal_slots(squad, living)
+			_apply_terminal_slots(squad, terminal)
 			for u in living:
-				if u.target_id >= 0:
-					state = "fighting"
-					break
-				# A member off the leader's trail is actively rejoining the
-				# column; a member merely behind its slot is still moving.
-				if trail_ready and u.edge_id != "" and not trail_edges.has(u.edge_id):
-					state = "regroup"
+				u.group_arrived = true
+				u.squad_state = "forming"
+				u.move_priority = true
+			continue
+		squad["anchor_s"] = new_s
+		squad["anchor_pos"] = map_nav.sample_path(path, new_s)
+		squad["forward"] = map_nav.heading_at(path, new_s)
+		var slot_by_id: Dictionary = squad.get("slot_by_id", {})
+		for u in living:
+			var slot: Dictionary = slot_by_id.get(str(u.id), {})
+			if not slot.is_empty():
+				u.slot_world = _slot_world_for(squad, slot)
+		var state := "forming" if max_error > formation_regroup_distance * 0.75 else "moving"
+		for u in living:
+			if u.target_id >= 0:
+				state = "fighting"
+				break
 		squad["state"] = state
 		for u in living:
 			u.squad_state = state
@@ -1111,9 +1332,12 @@ func _apply_hold_squad(unit_ids: Array) -> void:
 		u.hold_position = true
 		u.move_priority = false
 		u.at_base = false
-		u.path = []
-		u.path_index = 0
+		u.has_goal = false
+		u.goal_pos = Vector2.ZERO
+		u.nav_path = PackedVector2Array()
+		u.nav_index = 0
 		u.goal_dirty = false
+		u.state = "hold"
 
 
 func _apply_return_squad(unit_ids: Array) -> void:
@@ -1126,9 +1350,14 @@ func _apply_return_squad(unit_ids: Array) -> void:
 		u.hold_position = false
 		u.move_priority = false
 		u.at_base = false
-		u.goal_dirty = true
-		u.path = []
-		u.path_index = 0
+		u.goal_dirty = false
+		var rally: Dictionary = rallies.get(u.route_id, {})
+		var rally_pos := Vector2(rally.get("pos", map_data.base_pos(PLAYER)))
+		u.goal_pos = rally_pos
+		u.has_goal = true
+		u.nav_path = map_nav.find_path(u.pos, rally_pos, 6.0)
+		u.nav_index = 0
+		u.state = "advance"
 
 
 func _spawn_unit(team: int, route_value: Variant, def_id: String, elite: bool = false, is_target: bool = false, wave_number: int = 0, free: bool = false, charter: bool = false) -> bool:
@@ -1177,24 +1406,38 @@ func _spawn_unit(team: int, route_value: Variant, def_id: String, elite: bool = 
 			guild_usage[guild_id] = int(guild_usage.get(guild_id, 0)) + 1
 
 	var base_id := String(spawn_data.get("base", ""))
-	var spawn_pos := map_data.node_pos(base_id)
+	var spawn_pos: Vector2 = spawn_data.get("pos", map_data.base_pos(team))
+	spawn_pos = map_nav.snap_to_walkable(spawn_pos, 6.0)
 	var unit := SimUnit.new(next_id, team, def_id, def, spawn_pos, elite, is_target)
 	unit.spawn_wave = wave_number
 	unit.route_id = route_id
 	unit.station_rank = int(station_rank_by_id.get(def_id, 99))
 	if team == PLAYER:
 		unit.station_slot = _reserve_station_slot(route_id)
-	unit.node_id = base_id
-	unit.edge_id = ""
-	unit.edge_s = 0.0
-	unit.forced_entry = String(spawn_data.get("entry", ""))
-	unit.goal_dirty = true
-	if team == PLAYER and rallies.has(route_id):
-		var rally: Dictionary = rallies[route_id]
-		if String(rally.get("edge_id", "")) == unit.forced_entry:
-			unit.goal_dirty = false
-			unit.target_edge_id = unit.forced_entry
-			unit.target_edge_s = _rally_target_s(unit, rally)
+	unit.terrain_char = map_data.terrain_char_at_world(spawn_pos)
+	unit.last_move_pos = spawn_pos
+	unit.goal_dirty = false
+	unit.hold_position = false
+	unit.manual_order = false
+	unit.at_base = false
+	if team == PLAYER:
+		var rally_pos := Vector2(rallies.get(route_id, {}).get("pos", spawn_pos))
+		var path: PackedVector2Array = route_paths.get(route_id, PackedVector2Array())
+		if path.is_empty():
+			path = map_nav.find_path(spawn_pos, rally_pos, 6.0)
+		unit.has_goal = true
+		unit.goal_pos = rally_pos
+		unit.nav_path = path
+		unit.nav_index = 0
+	else:
+		var target_pos := map_data.base_pos(PLAYER)
+		var path: PackedVector2Array = enemy_route_paths.get(route_id, PackedVector2Array())
+		if path.is_empty():
+			path = map_nav.find_path(spawn_pos, target_pos, 6.0)
+		unit.has_goal = true
+		unit.goal_pos = target_pos
+		unit.nav_path = path
+		unit.nav_index = 0
 	next_id += 1
 	units.append(unit)
 	return true
@@ -1317,6 +1560,7 @@ func _update_unit(u: SimUnit, dt: float) -> void:
 
 	var target := _find_target(u)
 	var keep_target_id := -1
+	var start_pos := u.pos
 	if target != null and _distance(u, target) <= u.attack_range:
 		u.state = "attack"
 		u.target_id = target.id
@@ -1325,46 +1569,181 @@ func _update_unit(u: SimUnit, dt: float) -> void:
 			_perform_attack(u, target)
 			u.attack_cd = _attack_interval(u)
 		if not u.move_priority:
-			u.stationary_time += dt
+			_settle_unit_state(u, dt, start_pos)
 			_check_base_arrival(u)
 			return
-		# Move-priority units fire on the move instead of stopping.
 
 	if u.hold_position:
 		u.state = "hold"
 		u.target_id = target.id if target != null else -1
-		u.stationary_time += dt
+		_settle_unit_state(u, dt, start_pos)
 		_check_base_arrival(u)
 		return
 
-	# Once all scheduled waves are out, idle defenders seek remaining enemies
-	# instead of holding at a rally forever and stalling the finish condition.
-	if target == null and u.team == PLAYER and defense_mode and next_wave_index >= wave_count and not u.manual_order and not u.hold_position and not u.move_priority:
+	# Once all scheduled waves are out, idle defenders seek remaining enemies.
+	if target == null and u.team == PLAYER and defense_mode and next_wave_index >= wave_count and not u.manual_order and not u.hold_position and not u.move_priority and u.nav_path.is_empty() and not u.has_goal:
 		var seek := _nearest_enemy_elsewhere(u)
 		if seek != null:
 			_seek_enemy(u, seek)
 
-	if target != null and target.edge_id == u.edge_id and u.edge_id != "" and not u.move_priority:
-		u.state = "engage"
-		u.target_id = target.id
-		u.goal_dirty = false
-		var target_s := map_graph.edge_progress(u.edge_id, target.pos)
-		_move_on_edge_toward(u, target_s, dt)
+	if u.squad_id >= 0:
+		u.state = String(u.squad_state)
+		if u.slot_world != Vector2.ZERO:
+			if not u.nav_path.is_empty():
+				_follow_group_rejoin(u, dt)
+			else:
+				_move_toward(u, u.slot_world, dt)
+				if u.stuck_time >= stuck_sidestep_time and u.pos.distance_to(u.slot_world) > 8.0:
+					var rejoin: PackedVector2Array = map_nav.find_path(u.pos, u.slot_world, u.body_width * 0.5, 0.1)
+					if rejoin.size() >= 2:
+						u.nav_path = rejoin
+						u.nav_index = 0
+						u.stuck_time = 0.0
+		u.target_id = keep_target_id
+		_settle_unit_state(u, dt, start_pos)
 		_check_base_arrival(u)
 		return
 
-	if u.squad_wait:
-		u.state = "wait"
-		u.target_id = keep_target_id
-		u.stationary_time += dt
-		_check_base_arrival(u)
-		return
-	u.target_id = keep_target_id
-	if u.edge_id != "":
-		_move_on_current_edge(u, dt)
+	if not u.nav_path.is_empty():
+		_follow_nav_path(u, dt)
+	elif u.has_goal:
+		if u.pos.distance_to(u.goal_pos) > 1.0:
+			_move_toward(u, u.goal_pos, dt)
+		else:
+			u.has_goal = false
+			u.state = "hold"
 	else:
-		_update_at_node(u, dt)
+		u.state = "hold"
+	u.target_id = keep_target_id
+	_settle_unit_state(u, dt, start_pos)
 	_check_base_arrival(u)
+
+
+func _settle_unit_state(u: SimUnit, dt: float, start_pos: Vector2) -> void:
+	var moved := u.pos.distance_to(start_pos) > 0.05
+	if moved:
+		u.stationary_time = 0.0
+		u.concealed = false
+		u.ambush_ready = false
+	else:
+		u.stationary_time += dt
+	u.last_move_pos = u.pos
+	u.terrain_char = map_data.terrain_char_at_world(u.pos)
+	if not map_nav.concealment_at(u.pos) or elapsed < u.reveal_until:
+		u.concealed = false
+		u.ambush_ready = false
+	elif u.stationary_time >= ambush_setup_time and u.alive:
+		u.concealed = true
+		u.ambush_ready = true
+
+
+func _follow_group_rejoin(u: SimUnit, dt: float) -> void:
+	if u.nav_path.is_empty():
+		return
+	while u.nav_index < u.nav_path.size() and u.pos.distance_to(u.nav_path[u.nav_index]) <= maxf(4.0, u.body_width * 0.4):
+		u.nav_index += 1
+	if u.nav_index >= u.nav_path.size():
+		u.nav_path = PackedVector2Array()
+		u.nav_index = 0
+		return
+	_move_toward(u, u.nav_path[u.nav_index], dt)
+	u.state = "regroup"
+
+
+func _follow_nav_path(u: SimUnit, dt: float) -> void:
+	if u.nav_path.is_empty():
+		return
+	while u.nav_index < u.nav_path.size() and u.pos.distance_to(u.nav_path[u.nav_index]) <= maxf(3.0, u.body_width * 0.35):
+		u.nav_index += 1
+	if u.nav_index >= u.nav_path.size():
+		u.nav_path = PackedVector2Array()
+		u.nav_index = 0
+		u.has_goal = false
+		u.state = "hold"
+		return
+	_move_toward(u, u.nav_path[u.nav_index], dt)
+	u.state = "advance"
+
+
+func _move_toward(u: SimUnit, target: Vector2, dt: float) -> void:
+	var delta := target - u.pos
+	var distance := delta.length()
+	if distance <= 0.5:
+		return
+	var speed: float = minf(u.speed, u.move_speed_cap) * map_nav.speed_mult_at(u.pos)
+	if speed <= 0.0:
+		return
+	var desired := delta / distance
+	var avoid := _local_avoidance(u)
+	var avoid_weight := local_avoid_weight
+	if map_nav.corridor_width_at(u.pos) < u.body_width * 1.8:
+		# On a one/two-cell bridge, separation would push units into the water.
+		# Suppress it and let the path center them; they temporarily overlap.
+		avoid_weight = 0.0
+	desired = (desired + avoid * avoid_weight)
+	if desired.length() < 0.001:
+		desired = delta / distance
+	desired = desired.normalized()
+	var step := minf(speed * dt, distance)
+	var moved := _try_step(u, desired, step)
+	if not moved:
+		var sign_value := -1.0 if (u.id % 2) == 0 else 1.0
+		for angle in [45.0 * sign_value, -45.0 * sign_value, 90.0 * sign_value, -90.0 * sign_value, 180.0]:
+			if _try_step(u, desired.rotated(deg_to_rad(angle)), step * 0.75):
+				moved = true
+				break
+	if not moved:
+		u.stuck_time += dt
+	else:
+		u.stuck_time = 0.0
+
+
+func _try_step(u: SimUnit, direction: Vector2, step: float) -> bool:
+	var candidate := u.pos + direction * step
+	if _position_blocked(u, candidate):
+		# Axis-separated sliding makes narrow corridors and small props less sticky.
+		var x_only := u.pos + Vector2(direction.x * step, 0.0)
+		var y_only := u.pos + Vector2(0.0, direction.y * step)
+		if not _position_blocked(u, x_only):
+			candidate = x_only
+		elif not _position_blocked(u, y_only):
+			candidate = y_only
+		else:
+			return false
+	u.set_position(candidate)
+	return true
+
+
+func _position_blocked(u: SimUnit, pos: Vector2) -> bool:
+	if not map_nav.is_circle_walkable(pos, u.body_width * 0.5):
+		return true
+	for prop in map_data.props:
+		var radius := float(prop.get("radius", 8.0))
+		if pos.distance_to(prop.get("pos", Vector2.ZERO)) < radius + u.body_width * 0.35:
+			return true
+	return false
+
+
+func _local_avoidance(u: SimUnit) -> Vector2:
+	var push := Vector2.ZERO
+	for other in units:
+		if other == u or not other.alive or other.team != u.team:
+			continue
+		var d := u.pos.distance_to(other.pos)
+		var min_dist := maxf(14.0, (u.body_width + other.body_width) * 0.5 + 4.0)
+		if d <= 0.01:
+			push += Vector2.RIGHT if (u.id % 2) == 0 else Vector2.LEFT
+			continue
+		if d < min_dist:
+			var weight := 1.0 if other.hold_position else 0.45
+			push += (u.pos - other.pos) / d * (1.0 - d / min_dist) * weight
+	for prop in map_data.props:
+		var prop_pos: Vector2 = prop.get("pos", Vector2.ZERO)
+		var d := u.pos.distance_to(prop_pos)
+		var min_dist := float(prop.get("radius", 8.0)) + u.body_width * 0.55
+		if d > 0.01 and d < min_dist:
+			push += (u.pos - prop_pos) / d * (1.0 - d / min_dist)
+	return push.limit_length(1.0)
 
 
 func _update_at_node(u: SimUnit, dt: float) -> void:
@@ -1733,30 +2112,27 @@ func _build_combat_clusters() -> void:
 		next_cluster += 1
 
 
-func _can_acquire(u: SimUnit, e: SimUnit, dist: float, same_edge: bool) -> bool:
-	if dist <= u.attack_range:
-		return true
-	return same_edge and dist <= u.attack_range * target_range_mult
+func _can_acquire(u: SimUnit, e: SimUnit, dist: float) -> bool:
+	if e.concealed and dist > ambush_detect_radius:
+		return false
+	return dist <= u.attack_range * target_range_mult
 
 
 func _find_target(u: SimUnit) -> SimUnit:
-	var detect := u.attack_range * target_range_mult
 	# Keep the current target while it is still within the short acquisition
-	# window. This preserves focus fire without the old infinite same-edge aggro.
+	# window. This preserves focus fire without infinite aggro.
 	if u.target_id >= 0:
 		var current := _unit_by_id(u.target_id)
 		if current != null and current.alive and current.team != u.team:
 			var current_dist := _distance(u, current)
-			var current_same_edge := current.edge_id == u.edge_id and u.edge_id != ""
-			if _can_acquire(u, current, current_dist, current_same_edge):
+			if _can_acquire(u, current, current_dist):
 				return current
 
 	# Immediate self-retaliation, still bounded by the same window.
 	var attacker := _unit_by_id(u.last_attacker_id)
 	if attacker != null and attacker.alive and attacker.team != u.team:
 		var hit_dist := _distance(u, attacker)
-		var same_hit_edge := attacker.edge_id == u.edge_id and u.edge_id != ""
-		if _can_acquire(u, attacker, hit_dist, same_hit_edge):
+		if _can_acquire(u, attacker, hit_dist):
 			return attacker
 
 	# Shared threat: the whole connected friendly cluster (transitive within
@@ -1782,8 +2158,7 @@ func _find_target(u: SimUnit) -> SimUnit:
 		if not e.alive or e.team == u.team or not assisted.has(e.id):
 			continue
 		var dist := _distance(u, e)
-		var same_edge: bool = e.edge_id == u.edge_id and u.edge_id != ""
-		if not _can_acquire(u, e, dist, same_edge):
+		if not _can_acquire(u, e, dist):
 			continue
 		if assisted_best == null or dist < assisted_dist or (is_equal_approx(dist, assisted_dist) and e.id < assisted_best.id):
 			assisted_best = e
@@ -1797,8 +2172,7 @@ func _find_target(u: SimUnit) -> SimUnit:
 		if not e.alive or e.team == u.team:
 			continue
 		var dist := _distance(u, e)
-		var same_edge: bool = e.edge_id == u.edge_id and u.edge_id != ""
-		if not _can_acquire(u, e, dist, same_edge):
+		if not _can_acquire(u, e, dist):
 			continue
 		if best == null or dist < best_dist or (is_equal_approx(dist, best_dist) and e.id < best.id):
 			best = e
@@ -1813,6 +2187,8 @@ func _nearest_enemy_elsewhere(u: SimUnit) -> SimUnit:
 		if not e.alive or e.team == u.team:
 			continue
 		var dist := u.pos.distance_to(e.pos)
+		if e.concealed and dist > ambush_detect_radius:
+			continue
 		if best == null or dist < best_dist:
 			best = e
 			best_dist = dist
@@ -1822,14 +2198,12 @@ func _nearest_enemy_elsewhere(u: SimUnit) -> SimUnit:
 func _seek_enemy(u: SimUnit, enemy: SimUnit) -> void:
 	if enemy == null:
 		return
-	if enemy.edge_id != "":
-		if u.target_edge_id != enemy.edge_id:
-			_set_goal_edge(u, enemy.edge_id, map_graph.edge_progress(enemy.edge_id, enemy.pos))
-		elif u.edge_id == "" and u.goal_dirty:
-			_set_goal_edge(u, enemy.edge_id, map_graph.edge_progress(enemy.edge_id, enemy.pos))
-	elif enemy.node_id != "":
-		if u.goal_node != enemy.node_id:
-			_set_goal_node(u, enemy.node_id)
+	u.goal_pos = enemy.pos
+	u.has_goal = true
+	u.nav_path = map_nav.find_path(u.pos, enemy.pos, 6.0)
+	u.nav_index = 0
+	u.manual_order = false
+	u.hold_position = false
 
 
 func _distance(a: SimUnit, b: SimUnit) -> float:
@@ -1871,6 +2245,13 @@ func _perform_attack(u: SimUnit, target: SimUnit) -> void:
 	if u.passive == "charge" and not u.charge_used:
 		dmg *= float(data.get_balance("charge_damage_mult", 2.0))
 		u.charge_used = true
+	if u.terrain_char == "h" and target.terrain_char != "h":
+		dmg *= float(map_nav.damage_mult_at(u.pos))
+	if u.ambush_ready:
+		dmg *= ambush_damage_mult
+		u.ambush_ready = false
+		u.concealed = false
+		u.reveal_until = elapsed + ambush_reveal_time
 	if u.projectile_speed > 0.0:
 		_spawn_projectile(u, target, dmg)
 	else:
@@ -1949,6 +2330,9 @@ func _apply_damage(target: SimUnit, amount: float, source_team: int, source_id: 
 	if source_id >= 0:
 		target.last_attacker_id = source_id
 		target.last_hit_time = elapsed
+		target.concealed = false
+		target.ambush_ready = false
+		target.reveal_until = elapsed + ambush_reveal_time
 	if target.hp <= 0.0:
 		target.hp = 0.0
 		target.alive = false
@@ -1980,32 +2364,27 @@ func _on_unit_killed(target: SimUnit, source_team: int) -> void:
 
 
 func _check_base_arrival(u: SimUnit) -> void:
-	var enemy_base_pos := map_data.node_pos(base_nodes[ENEMY])
-	var player_base_pos := map_data.node_pos(base_nodes[PLAYER])
-	var enemy_center_distance := u.pos.distance_to(enemy_base_pos)
-	var player_center_distance := u.pos.distance_to(player_base_pos)
-	if u.edge_id != "":
-		var center := map_graph.edge_point(u.edge_id, u.edge_s)
-		enemy_center_distance = center.distance_to(enemy_base_pos)
-		player_center_distance = center.distance_to(player_base_pos)
-	elif u.node_id != "":
-		var node_pos := map_data.node_pos(u.node_id)
-		enemy_center_distance = node_pos.distance_to(enemy_base_pos)
-		player_center_distance = node_pos.distance_to(player_base_pos)
-	if u.team == PLAYER and enemy_center_distance <= 18.0:
+	var enemy_base: Dictionary = map_data.base(ENEMY)
+	var player_base: Dictionary = map_data.base(PLAYER)
+	var enemy_base_pos: Vector2 = enemy_base.get("pos", Vector2.ZERO)
+	var player_base_pos: Vector2 = player_base.get("pos", Vector2.ZERO)
+	var enemy_radius := 18.0
+	var player_radius := 18.0
+	if u.team == PLAYER and u.pos.distance_to(enemy_base_pos) <= enemy_radius:
 		if defense_mode:
 			u.at_base = true
 			u.hold_position = true
+			u.move_priority = false
 			u.state = "hold"
-			u.set_position(enemy_base_pos + Vector2(-18.0, 0.0))
+			u.has_goal = false
+			u.nav_path = PackedVector2Array()
 		else:
 			base_hp[ENEMY] = maxi(0, int(base_hp[ENEMY]) - base_damage)
 			u.alive = false
-	elif u.team == ENEMY and player_center_distance <= 18.0:
+	elif u.team == ENEMY and u.pos.distance_to(player_base_pos) <= player_radius:
 		var route_id := u.route_id
 		leaks_by_unit[u.def_id] = int(leaks_by_unit.get(u.def_id, 0)) + 1
 		leaks_by_route[route_id] = int(leaks_by_route.get(route_id, 0)) + 1
-		leaks_by_edge[u.edge_id] = int(leaks_by_edge.get(u.edge_id, 0)) + 1
 		if u.spawn_wave > 0:
 			leaks_by_wave[u.spawn_wave] = int(leaks_by_wave.get(u.spawn_wave, 0)) + 1
 		if u.is_target:
@@ -2023,7 +2402,7 @@ func _cleanup_dead() -> void:
 		else:
 			_release_edge(u)
 	units = alive_units
-	_update_squads(false)
+	_update_squads(0.0)
 
 
 func _check_finished() -> void:
@@ -2324,31 +2703,22 @@ func _guild_snapshot() -> Array:
 
 func _route_snapshot() -> Array:
 	var result: Array = []
-	var enemy_base: String = String(base_nodes[ENEMY])
 	for spawn_data in player_spawns:
 		var route_id := String(spawn_data.get("id", ""))
-		var path := map_graph.path_from_spawn(route_id, enemy_base)
-		var bottleneck := 999
-		for edge_id in path:
-			bottleneck = mini(bottleneck, map_data.edge_slot_count(String(edge_id), edge_slot_width, edge_slot_padding))
-		if path.is_empty():
-			bottleneck = 0
 		var used := 0
 		for u in units:
 			if u.alive and u.team == PLAYER and u.route_id == route_id:
 				used += 1
 		var rally: Dictionary = rallies.get(route_id, {})
+		var pos: Vector2 = spawn_data.get("pos", Vector2.ZERO)
+		var rally_pos: Vector2 = rally.get("pos", map_data.spawn_rally(route_id))
 		result.append({
 			"id": route_id,
 			"name": String(spawn_data.get("name_cn", spawn_data.get("name", route_id))),
-			"entry": String(spawn_data.get("entry", "")),
-			"capacity": bottleneck,
+			"pos": [pos.x, pos.y],
 			"used": used,
-			"path": path,
 			"rally": {
-				"edge_id": String(rally.get("edge_id", "")),
-				"s": float(rally.get("s", 0.0)),
-				"pos": rally.get("pos", map_data.node_pos(base_nodes[PLAYER])),
+				"pos": [rally_pos.x, rally_pos.y],
 				"custom": bool(rally.get("custom", false)),
 			},
 		})
@@ -2360,6 +2730,7 @@ func _squads_snapshot() -> Array:
 	for squad_id in squads:
 		var squad: Dictionary = squads[squad_id]
 		var leader := _unit_by_id(int(squad.get("leader_id", -1)))
+		var target_pos: Vector2 = squad.get("target_pos", Vector2.ZERO)
 		result.append({
 			"id": int(squad_id),
 			"route_id": String(squad.get("route_id", "")),
@@ -2367,11 +2738,16 @@ func _squads_snapshot() -> Array:
 			"leader_name": String(leader.def.get("display_name_cn", leader.def_id)) if leader != null else "",
 			"member_count": (squad.get("member_ids", []) as Array).size(),
 			"speed_cap": float(squad.get("speed_cap", 0.0)),
+			"effective_cap": float(squad.get("effective_cap", 0.0)),
 			"spacing": float(squad.get("spacing", station_spacing)),
 			"state": String(squad.get("state", "")),
-			"move_priority": bool(squad.get("move_priority", false)),
+			"mode": formation_mode,
+			"cols": int(squad.get("cols", 1)),
+			"rows": int(squad.get("rows", 1)),
+			"member_ids": (squad.get("member_ids", []) as Array).duplicate(),
+			"target_pos": [target_pos.x, target_pos.y],
+			"move_priority": bool(squad.get("move_priority", true)),
 			"arrived": bool(squad.get("arrived", false)),
-			"target_edge_id": String(squad.get("target_edge_id", "")),
 		})
 	return result
 
@@ -2423,6 +2799,14 @@ func get_snapshot() -> Dictionary:
 			"hold_position": u.hold_position,
 			"at_base": u.at_base,
 			"station_slot": u.station_slot,
+			"terrain_char": u.terrain_char,
+			"terrain_name": String(map_data.terrain_def_at_world(u.pos).get("name_cn", "")),
+			"concealed": u.concealed,
+			"ambush_ready": u.ambush_ready,
+			"group_arrived": u.group_arrived,
+			"slot_row": u.slot_row,
+			"slot_col": u.slot_col,
+			"slot_index": u.slot_index,
 		})
 	var projectile_data: Array = []
 	for p in projectiles:
@@ -2473,6 +2857,7 @@ func get_snapshot() -> Dictionary:
 		"routes": _route_snapshot(),
 		"squads": _squads_snapshot(),
 		"station_order": station_order.duplicate(),
+		"formation_mode": formation_mode,
 		"favor_hp_per_level": float(data.get_balance("favor_level_hp_damage", 0.02)),
 		"favor_cost_per_level": float(data.get_balance("favor_level_cost", 0.01)),
 		"enemy_spawns": enemy_spawns.duplicate(true),

@@ -1,35 +1,200 @@
 {
-	"version": 2,
+	"version": 3,
 	"id": "mistmarsh_crossroads",
 	"name": "Mistmarsh Crossroads",
 	"name_cn": "雾沼三岔口",
 	"world": {
 		"width": 1600.0,
-		"height": 900.0
+		"height": 900.0,
+		"cell": 20.0
 	},
-	"nodes": [
-		{"id": "p_base", "type": "base", "team": 0, "name_cn": "灰鸦营地", "pos": [140.0, 450.0]},
-		{"id": "e_base", "type": "base", "team": 1, "name_cn": "赤旗猎场", "pos": [1460.0, 450.0]},
-		{"id": "j_north", "type": "junction", "name_cn": "北岔口", "pos": [700.0, 260.0]},
-		{"id": "j_mid", "type": "junction", "name_cn": "中岔口", "pos": [800.0, 450.0]},
-		{"id": "j_south", "type": "junction", "name_cn": "南岔口", "pos": [700.0, 640.0]}
-	],
-	"edges": [
-		{"id": "p_jn", "from": "p_base", "to": "j_north", "width": 72.0, "name_cn": "雾沼北路"},
-		{"id": "p_jm", "from": "p_base", "to": "j_mid", "width": 88.0, "name_cn": "雾沼中路"},
-		{"id": "p_js", "from": "p_base", "to": "j_south", "width": 72.0, "name_cn": "雾沼南路"},
-		{"id": "jn_e", "from": "j_north", "to": "e_base", "width": 64.0, "name_cn": "北猎径"},
-		{"id": "jm_e", "from": "j_mid", "to": "e_base", "width": 80.0, "name_cn": "中猎径"},
-		{"id": "js_e", "from": "j_south", "to": "e_base", "width": 64.0, "name_cn": "南猎径"},
-		{"id": "jn_jm", "from": "j_north", "to": "j_mid", "width": 48.0, "name_cn": "北横径"},
-		{"id": "jm_js", "from": "j_mid", "to": "j_south", "width": 48.0, "name_cn": "南横径"}
+	"terrain": {
+		"rows": [
+			"################################################################################",
+			"################################################################################",
+			"################################################################################",
+			"################################################################################",
+			"################################################################################",
+			"################################################################################",
+			"#################################gggg###########################################",
+			"##############################ggggggggggg#######################################",
+			"###########################gggggggggggggfffff###################################",
+			"########################ggggggggggggggggfffffffff###############################",
+			"#####################gggggggggggggggggggfffffffffffff###########################",
+			"##################ssggggggggggggg....gggffffffffffffffgg~#######################",
+			"###############sssssgggggggggg...........fffffffffffffgg~~~gs###################",
+			"############ssssssssggggggg..................fffffffffgg~~~gsssss###############",
+			"#########sssssssssssgggg.........................ggggggg~~~gsssssssss###########",
+			"#####gssssssssssssssg.............g..................ggg~~~gssssssssssssss######",
+			"##ggggssssssssssss.............gggg....gg...............b~~gggggggggggggggggg###",
+			"#gggggsssssssss.............gggggggg...gggggg...........bbb..ggggggggggggggggg##",
+			"#ggggggggggg.............ggg~~~~~~~~....ggggggggg.......bbb......gffffffffffggg#",
+			"ggggggggg..............ggggg~~~~~~~~~...ggggggggggggg...bbb..........fffffffggg#",
+			"ggggg...................................................bbb...............ffggg#",
+			"ggggg...................................................bbb................fgggg",
+			"gggg....................................................bbb................fgggg",
+			"ggggg...................................................bbb................fgggg",
+			"ggggg...................................................bbb...............ggggg#",
+			"ggggggggg..............hggggggggggggg...ggggggggggggg...bbb..........gggggggggg#",
+			"#ggggggggggg.............ggggggggggg....ggggggggg.......bbb......hhhhhhhggggggg#",
+			"#gggggggggggggg.............gggggggg...gggggg...........bbb..hhhhhhhhhhhgggggg##",
+			"##gggggggggggggggg.............ssss....gg...............b~~hhhhhhhhhhhhhggggg###",
+			"#####gggggggggggggggg.............s..................ggg~~~hhhhhhhhhhhhhgg######",
+			"#########gggggggggggggss.........................ggggggg~~~hhhhhhhhhh###########",
+			"############ggggggggggsssss..................~~~~~~~~~gg~~~hhhhhh###############",
+			"###############gggggggssssssss...........ggg~~~~~~~~~~gg~~~hh###################",
+			"##################ggggsssssssssss....ggggggg~~~~~~~~~~gg~#######################",
+			"#####################gssssssssssssssgggggggg~~~~~~~~~###########################",
+			"########################ssssssssssssgggggggg~~~~~###############################",
+			"###########################sssssssssgggggggg~###################################",
+			"##############################ssssssggggg#######################################",
+			"#################################sssg###########################################",
+			"################################################################################",
+			"################################################################################",
+			"################################################################################",
+			"################################################################################",
+			"################################################################################",
+			"################################################################################"
+		]
+	},
+	"bases": [
+		{
+			"id": "p_base",
+			"team": 0,
+			"pos": [
+				140.0,
+				450.0
+			],
+			"radius": 30.0,
+			"name_cn": "灰鸦营地"
+		},
+		{
+			"id": "e_base",
+			"team": 1,
+			"pos": [
+				1460.0,
+				450.0
+			],
+			"radius": 30.0,
+			"name_cn": "赤旗猎场"
+		}
 	],
 	"spawns": [
-		{"id": "north", "team": 0, "base": "p_base", "entry": "p_jn", "name_cn": "雾沼北路"},
-		{"id": "mid", "team": 0, "base": "p_base", "entry": "p_jm", "name_cn": "雾沼中路"},
-		{"id": "south", "team": 0, "base": "p_base", "entry": "p_js", "name_cn": "雾沼南路"},
-		{"id": "enemy_north", "team": 1, "base": "e_base", "entry": "jn_e", "name_cn": "敌方北路"},
-		{"id": "enemy_mid", "team": 1, "base": "e_base", "entry": "jm_e", "name_cn": "敌方中路"},
-		{"id": "enemy_south", "team": 1, "base": "e_base", "entry": "js_e", "name_cn": "敌方南路"}
+		{
+			"id": "north",
+			"team": 0,
+			"base": "p_base",
+			"pos": [
+				234.7,
+				417.9
+			],
+			"rally": [
+				386.2,
+				366.5
+			],
+			"name_cn": "雾沼北路"
+		},
+		{
+			"id": "mid",
+			"team": 0,
+			"base": "p_base",
+			"pos": [
+				240.0,
+				450.0
+			],
+			"rally": [
+				400.0,
+				450.0
+			],
+			"name_cn": "雾沼中路"
+		},
+		{
+			"id": "south",
+			"team": 0,
+			"base": "p_base",
+			"pos": [
+				234.7,
+				482.1
+			],
+			"rally": [
+				386.2,
+				533.5
+			],
+			"name_cn": "雾沼南路"
+		},
+		{
+			"id": "enemy_north",
+			"team": 1,
+			"base": "e_base",
+			"pos": [
+				1363.0,
+				425.7
+			],
+			"rally": [
+				1207.8,
+				386.9
+			],
+			"name_cn": "敌方北路"
+		},
+		{
+			"id": "enemy_mid",
+			"team": 1,
+			"base": "e_base",
+			"pos": [
+				1360.0,
+				450.0
+			],
+			"rally": [
+				1200.0,
+				450.0
+			],
+			"name_cn": "敌方中路"
+		},
+		{
+			"id": "enemy_south",
+			"team": 1,
+			"base": "e_base",
+			"pos": [
+				1363.0,
+				474.3
+			],
+			"rally": [
+				1207.8,
+				513.1
+			],
+			"name_cn": "敌方南路"
+		}
+	],
+	"props": [
+		{
+			"id": "rock_1",
+			"type": "rock",
+			"pos": [
+				700,
+				180
+			],
+			"radius": 10.0,
+			"blocking": false
+		},
+		{
+			"id": "rock_2",
+			"type": "rock",
+			"pos": [
+				760,
+				720
+			],
+			"radius": 10.0,
+			"blocking": false
+		},
+		{
+			"id": "rock_3",
+			"type": "rock",
+			"pos": [
+				1100,
+				250
+			],
+			"radius": 10.0,
+			"blocking": false
+		}
 	]
 }

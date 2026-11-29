@@ -58,5 +58,22 @@
 	"vision_radius": 180.0,
 	"target_range_mult": 1.2,
 	"threat_memory": 2.5,
-	"lateral_speed": 30.0
+	"lateral_speed": 30.0,
+	"ambush_setup_time": 1.0,
+	"ambush_detect_radius": 64.0,
+	"ambush_damage_mult": 1.35,
+	"ambush_reveal_time": 2.0,
+	"formation_slot_gap": 8.0,
+	"formation_row_gap": 8.0,
+	"formation_edge_margin": 4.0,
+	"formation_lookahead": 80.0,
+	"formation_refresh": 0.25,
+	"formation_slow_floor": 0.35,
+	"formation_max_frontage": 8,
+	"formation_regroup_distance": 80.0,
+	"local_avoid_radius": 24.0,
+	"local_avoid_weight": 0.55,
+	"stuck_sidestep_time": 0.6,
+	"stuck_rejoin_time": 1.5,
+	"base_arrival_padding": 4.0
 }
