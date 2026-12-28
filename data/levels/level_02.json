@@ -1,10 +1,10 @@
 {
   "id": "contract_02",
   "contract": 2,
-  "name": "Old Trade Road: The Missing Caravan",
-  "name_cn": "旧驿道：失踪商队",
-  "brief": "Three caravans vanished on the same stretch of road. Verdant Lodge will lend you archers, but first prove you are worth their trust.",
-  "brief_cn": "商队在同一段驿道消失了三次。绿荫游侠团愿意借你弓手，但先证明你值得合作。",
+  "name": "Old Trade Road: Vanished Caravans",
+  "name_cn": "旧驿道：雾驿断踪",
+  "brief": "Three caravans vanished on the mist road while their wagons stayed intact. Your former guild urges you to secure the bridge and watch the tall grass.",
+  "brief_cn": "三支商队凭空消失，马车却完好如初。旧职工会急令你封守界桥古道，谨防雾隐草中的伏矢与暗刃。",
   "map": "res://data/maps/greyhaven_road.json",
   "mode": "defense",
   "base_hp": 28,
@@ -19,13 +19,13 @@
     "iron",
     "verdant"
   ],
-  "intro_message": "Press B to contact Verdant Lodge. Archers and rogues answer Red Banner's ambushes.",
-  "intro_message_cn": "按 B 与绿荫游侠团建交。用弓手与盗贼反制赤旗团的伏击。",
+  "intro_message": "Press B to enlist available guilds. Shield walls blunt arrows; fast flankers hunt bows.",
+  "intro_message_cn": "按 B 联络可用协会扩编防线。重盾减伤可抗箭雨，斥候潜行最克敌方后排。",
   "waves": [
     {
       "time": 20,
-      "message": "Wave 1: ambush screen",
-      "message_cn": "第 1 波：伏击前哨",
+      "message": "Wave 1: Ambush screen — arrows test the south grass lane.",
+      "message_cn": "第 1 波：商队车辙尚温，赤旗弓哨已从南草路摸近。",
       "spawns": [
         {
           "unit": "swordsman",
@@ -53,8 +53,8 @@
     },
     {
       "time": 70,
-      "message": "Wave 2: arrows from the trees",
-      "message_cn": "第 2 波：林间箭雨",
+      "message": "Wave 2: Bows and knives — shield-wall mitigates ranged volleys.",
+      "message_cn": "第 2 波：林间箭雨配暗刃包抄！让剑士顶前吸收远程。",
       "spawns": [
         {
           "unit": "archer",
@@ -82,8 +82,8 @@
     },
     {
       "time": 120,
-      "message": "Wave 3: flankers",
-      "message_cn": "第 3 波：侧翼包抄",
+      "message": "Wave 3: Flankers circle wide — keep your rear line guarded.",
+      "message_cn": "第 3 波：北路铁盾牵制，南路矢手连射，别让后排空门大开。",
       "spawns": [
         {
           "unit": "swordsman",
@@ -111,8 +111,8 @@
     },
     {
       "time": 170,
-      "message": "Wave 4: the quartermaster",
-      "message_cn": "第 4 波：军需官",
+      "message": "Wave 4: The quartermaster carries empty shackles — why no corpses?",
+      "message_cn": "第 4 波：军需官只运空铁链，活人全被押进了雾沼！速斩精英头目。",
       "spawns": [
         {
           "unit": "swordsman",
@@ -142,8 +142,8 @@
     },
     {
       "time": 220,
-      "message": "Wave 5: caravan road",
-      "message_cn": "第 5 波：商队驿道",
+      "message": "Wave 5: Caravan road crackdown — crossfire covers both lanes.",
+      "message_cn": "第 5 波：赤旗封锁旧驿道，南草路弓手齐聚，切勿扎堆挨箭。",
       "spawns": [
         {
           "unit": "swordsman",

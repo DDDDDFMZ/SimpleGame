@@ -4,13 +4,13 @@
     "name_cn": "铁誓会",
     "short": "IRON",
     "short_cn": "铁誓",
-    "identity_cn": "前排与重甲",
+    "identity_cn": "重甲盾阵 · 古铁誓卫",
     "unlock_after": 0,
     "sort_order": 0,
     "t3_bonus": {
       "hp_mult": 1.10
     },
-    "t3_bonus_text_cn": "全军生命 +10%",
+    "t3_bonus_text_cn": "古铁壁誓 · 全军生命 +10%",
     "tiers": [
       {
         "cost": 28,
@@ -28,7 +28,7 @@
         "rank_gate": 1
       },
       {
-        "cost": 150,
+        "cost": 130,
         "cap": 1,
         "rank_gate": 2
       }
@@ -39,13 +39,13 @@
     "name_cn": "绿荫游侠团",
     "short": "VERDANT",
     "short_cn": "绿荫",
-    "identity_cn": "远程与游击",
+    "identity_cn": "远程猎杀 · 穿雾斥候",
     "unlock_after": 1,
     "sort_order": 1,
     "t3_bonus": {
       "damage_mult": 1.10
     },
-    "t3_bonus_text_cn": "全军伤害 +10%",
+    "t3_bonus_text_cn": "穿雾猎印 · 全军伤害 +10%",
     "tiers": [
       {
         "cost": 34,
@@ -53,17 +53,17 @@
         "rank_gate": 0
       },
       {
-        "cost": 55,
-        "cap": 1,
+        "cost": 50,
+        "cap": 2,
         "rank_gate": 0
       },
       {
-        "cost": 110,
-        "cap": 3,
+        "cost": 105,
+        "cap": 2,
         "rank_gate": 1
       },
       {
-        "cost": 150,
+        "cost": 135,
         "cap": 1,
         "rank_gate": 2
       }
@@ -74,17 +74,17 @@
     "name_cn": "星环秘法会",
     "short": "ARCANE",
     "short_cn": "星环",
-    "identity_cn": "法术与治疗",
+    "identity_cn": "奥术轰击 · 星辉祝疗",
     "unlock_after": 2,
     "sort_order": 2,
     "t3_bonus": {
       "damage_mult": 1.08,
       "heal_mult": 1.15
     },
-    "t3_bonus_text_cn": "全军伤害 +8%、治疗 +15%",
+    "t3_bonus_text_cn": "双星共鸣 · 全军伤害 +8%、治疗 +15%",
     "tiers": [
       {
-        "cost": 50,
+        "cost": 42,
         "cap": 2,
         "rank_gate": 0
       },
@@ -94,12 +94,12 @@
         "rank_gate": 0
       },
       {
-        "cost": 120,
+        "cost": 85,
         "cap": 1,
         "rank_gate": 1
       },
       {
-        "cost": 160,
+        "cost": 140,
         "cap": 1,
         "rank_gate": 2
       }

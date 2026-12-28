@@ -1,6 +1,10 @@
 extends SceneTree
 
 var failures := 0
+const TEST_SAVE_PATH := "user://test_m8_factions_save.json"
+const TEST_BACKUP_DIR := "user://test_m8_factions_backups"
+const TEST_CORRUPT_DIR := "user://test_m8_factions_corrupt"
+var _prev_save_service: Node = null
 
 
 func _initialize() -> void:
@@ -35,8 +39,16 @@ func _test_level_select_gate() -> void:
 	if gs == null:
 		_check(false, "GameState autoload present")
 		return
+	var save_script: Script = load("res://autoload/save_service.gd")
+	var isolated_save: Node = save_script.new()
+	isolated_save.name = "IsolatedSaveService"
+	isolated_save.configure_paths(TEST_SAVE_PATH, TEST_BACKUP_DIR, TEST_CORRUPT_DIR)
+	root.add_child(isolated_save)
+	_prev_save_service = gs.save_service_override
+	gs.save_service_override = isolated_save
 	gs.origin_chosen = true
 	gs.factions_unlocked = true
+	gs.selected_patron = "crown"
 	gs.faction_trust["crown"] = 3
 	gs.stars = {"1": 3, "2": 3}
 	var select_scene: Node = load("res://main/level_select.tscn").instantiate()
@@ -69,3 +81,18 @@ func _test_level_select_gate() -> void:
 			_check(hud.charter_open, "T panel opens in battle")
 			hud.close_charter()
 	select_scene.queue_free()
+	gs.save_service_override = _prev_save_service
+	_cleanup_temp()
+
+
+func _cleanup_temp() -> void:
+	if FileAccess.file_exists(TEST_SAVE_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SAVE_PATH))
+	for dir_path in [TEST_BACKUP_DIR, TEST_CORRUPT_DIR]:
+		var abs_dir := ProjectSettings.globalize_path(dir_path)
+		if DirAccess.dir_exists_absolute(abs_dir):
+			var d := DirAccess.open(dir_path)
+			if d != null:
+				for f in d.get_files():
+					DirAccess.remove_absolute(ProjectSettings.globalize_path(dir_path + "/" + f))
+			DirAccess.remove_absolute(abs_dir)

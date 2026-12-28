@@ -1,15 +1,15 @@
 {
   "id": "contract_03",
   "contract": 3,
-  "name": "Mistmarsh Edge: Red Banner's Hunting Ground",
-  "name_cn": "雾沼边缘：赤旗猎场",
-  "brief": "Red Banner has fenced off a hunting ground at the marsh edge. The prey is not only beasts. Arcane Circle brings mages and clerics.",
-  "brief_cn": "赤旗团在雾沼边圈了一块猎场。星环秘法会带来法师与牧师，赤旗团的猎物不只是野兽。",
+  "name": "Mistmarsh Edge: The Hunting Ground",
+  "name_cn": "雾沼边缘：沉沼血猎",
+  "brief": "Red Banner has fenced off a hunting ground at the marsh edge—and the prey is human. The guild council orders you to hold all three crossroads.",
+  "brief_cn": "赤旗在雾沼圈场，猎物竟是活人。协会密令你封锁三岔口，各会援手已可调遣，小心蚀魔沼迟滞与法术溅射。",
   "map": "res://data/maps/mistmarsh_road.json",
   "mode": "defense",
   "base_hp": 20,
   "base_damage": 1,
-  "starting_gold": 240,
+  "starting_gold": 252,
   "stipend": 6.0,
   "star_thresholds": [
     12,
@@ -20,13 +20,13 @@
     "verdant",
     "arcane"
   ],
-  "intro_message": "Press B to contact the guilds. Mix steel, arrows and magic. Kill marked targets.",
-  "intro_message_cn": "按 B 与协会建交。混合钢铁、箭雨与魔法，击杀金色悬赏目标。",
+  "intro_message": "Press B to coordinate all three guilds. Spread out against splash fire; swamps slow heavy pushes.",
+  "intro_message_cn": "按 B 统筹三家协会混编防线。分散站位防法术溅射，善用蚀魔沼迟滞重甲。",
   "waves": [
     {
       "time": 20,
-      "message": "Wave 1: marsh pickets",
-      "message_cn": "第 1 波：雾沼哨兵",
+      "message": "Wave 1: Marsh pickets — low horns echo across the dark river.",
+      "message_cn": "第 1 波：死潮暗河对岸号角起，赤旗哨兵压向北林与中桥。",
       "spawns": [
         {
           "unit": "spearman",
@@ -49,8 +49,8 @@
     },
     {
       "time": 70,
-      "message": "Wave 2: mounted raiders",
-      "message_cn": "第 2 波：骑手突袭",
+      "message": "Wave 2: Mounted raiders — spears punish heavy cavalry charges.",
+      "message_cn": "第 2 波：黑甲骑士踏过渡潮桥！长矛兵与弩手专破重甲。",
       "spawns": [
         {
           "unit": "knight",
@@ -78,8 +78,8 @@
     },
     {
       "time": 120,
-      "message": "Wave 3: hired magic",
-      "message_cn": "第 3 波：雇佣法师",
+      "message": "Wave 3: Hired mages — splash fire punishes tight clusters.",
+      "message_cn": "第 3 波：雇佣法师入阵，雾火带溅射！切忌把步卒挤成一团。",
       "spawns": [
         {
           "unit": "mage",
@@ -107,8 +107,8 @@
     },
     {
       "time": 170,
-      "message": "Wave 4: the huntmaster",
-      "message_cn": "第 4 波：猎场主",
+      "message": "Wave 4: The huntmaster keeps tally marks on human bone.",
+      "message_cn": "第 4 波：猎场主腰挂人骨计筹，潜行盗贼最擅背刺法师与牧师。",
       "spawns": [
         {
           "unit": "rogue",
@@ -137,8 +137,8 @@
     },
     {
       "time": 220,
-      "message": "Wave 5: steel and fire",
-      "message_cn": "第 5 波：钢铁与火焰",
+      "message": "Wave 5: Three-lane pressure! Archers wade through the south swamp.",
+      "message_cn": "第 5 波：南沼浅滩警报！赤旗弓手分兵南路，三岔口全线吃紧。",
       "spawns": [
         {
           "unit": "knight",
@@ -153,7 +153,7 @@
         {
           "unit": "archer",
           "count": 2,
-          "route": "enemy_mid"
+          "route": "enemy_south"
         },
         {
           "unit": "knight",
@@ -171,8 +171,8 @@
     },
     {
       "time": 270,
-      "message": "Wave 6: Red Banner's answer",
-      "message_cn": "第 6 波：赤旗的回答",
+      "message": "Wave 6: A crimson wax seal drops — the trail leads back to Greyhaven.",
+      "message_cn": "第 6 波：精英术士落出王廷蜡印，猎场竟有城内贵族买单！守住南沼夹击。",
       "spawns": [
         {
           "unit": "swordsman",
@@ -187,7 +187,7 @@
         {
           "unit": "archer",
           "count": 2,
-          "route": "enemy_mid"
+          "route": "enemy_south"
         },
         {
           "unit": "mage",

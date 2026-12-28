@@ -2,7 +2,7 @@
 	"version": 3,
 	"id": "mistmarsh_crossroads",
 	"name": "Mistmarsh Crossroads",
-	"name_cn": "雾沼三岔口",
+	"name_cn": "沉都雾沼岔口",
 	"world": {
 		"width": 1600.0,
 		"height": 900.0,
@@ -66,7 +66,7 @@
 				450.0
 			],
 			"radius": 30.0,
-			"name_cn": "灰鸦营地"
+			"name_cn": "灰鸦雾营"
 		},
 		{
 			"id": "e_base",
@@ -76,7 +76,7 @@
 				450.0
 			],
 			"radius": 30.0,
-			"name_cn": "赤旗猎场"
+			"name_cn": "赤旗猎魂营"
 		}
 	],
 	"spawns": [
@@ -92,7 +92,7 @@
 				386.2,
 				366.5
 			],
-			"name_cn": "雾沼北路"
+			"name_cn": "北蚀林道"
 		},
 		{
 			"id": "mid",
@@ -106,7 +106,7 @@
 				400.0,
 				450.0
 			],
-			"name_cn": "雾沼中路"
+			"name_cn": "中渡潮桥"
 		},
 		{
 			"id": "south",
@@ -120,7 +120,7 @@
 				386.2,
 				533.5
 			],
-			"name_cn": "雾沼南路"
+			"name_cn": "南暗沼滩"
 		},
 		{
 			"id": "enemy_north",
@@ -157,7 +157,7 @@
 					"radius": 85.0
 				}
 			],
-			"name_cn": "敌方北路"
+			"name_cn": "敌·北林路"
 		},
 		{
 			"id": "enemy_mid",
@@ -194,7 +194,7 @@
 					"radius": 85.0
 				}
 			],
-			"name_cn": "敌方中路"
+			"name_cn": "敌·中桥路"
 		},
 		{
 			"id": "enemy_south",
@@ -231,7 +231,7 @@
 					"radius": 85.0
 				}
 			],
-			"name_cn": "敌方南路"
+			"name_cn": "敌·南沼路"
 		}
 	],
 	"props": [

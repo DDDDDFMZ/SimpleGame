@@ -11,18 +11,21 @@ config_version=5
 [application]
 
 config/name="SimpleGame"
-config/version="0.8.9"
+config/version="1.0.0"
 run/main_scene="res://main/level_select.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 
 [audio]
 
-driver/driver="Dummy"
+buses/default_bus_layout="res://default_bus_layout.tres"
+driver/mix_rate=44100
+driver/output_latency=25
 
 [autoload]
 
 SaveService="*res://autoload/save_service.gd"
 SettingsService="*res://autoload/settings_service.gd"
+AudioService="*res://autoload/audio_service.gd"
 GameState="*res://autoload/game_state.gd"
 
 [display]

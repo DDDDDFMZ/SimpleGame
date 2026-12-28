@@ -3,6 +3,8 @@ extends Node
 ## Personalization settings live in their own file so they survive new games,
 ## backup restores, and corrupt-save recovery. Progress remains in save.json.
 
+signal audio_settings_changed
+
 const DEFAULT_PATH := "user://settings.json"
 const CORRUPT_DIR := "user://corrupt"
 const VERSION := 2
@@ -28,6 +30,10 @@ func _defaults() -> Dictionary:
 		"fullscreen": false,
 		"station_order": [],
 		"formation_mode": "auto",
+		"master_volume": 0.85,
+		"bgm_volume": 0.70,
+		"sfx_volume": 0.85,
+		"muted": false,
 	}
 
 
@@ -52,6 +58,7 @@ func load_settings() -> void:
 					data[key] = loaded[key]
 	_validate()
 	apply_display()
+	audio_settings_changed.emit()
 
 
 func save_settings() -> bool:
@@ -125,6 +132,10 @@ func _validate(default_order: Array = []) -> void:
 	data["station_order"] = order
 	var formation := String(data.get("formation_mode", "auto"))
 	data["formation_mode"] = formation if formation in ["auto", "custom"] else "auto"
+	data["master_volume"] = clampf(float(data.get("master_volume", 0.85)), 0.0, 1.0)
+	data["bgm_volume"] = clampf(float(data.get("bgm_volume", 0.70)), 0.0, 1.0)
+	data["sfx_volume"] = clampf(float(data.get("sfx_volume", 0.85)), 0.0, 1.0)
+	data["muted"] = bool(data.get("muted", false))
 	data["version"] = VERSION
 
 
@@ -168,6 +179,7 @@ func set_window_scale(value: float) -> void:
 	data["window_scale"] = value
 	_validate()
 	apply_display()
+	audio_settings_changed.emit()
 	save_settings()
 
 
@@ -179,7 +191,52 @@ func set_fullscreen(value: bool) -> void:
 	data["fullscreen"] = value
 	_validate()
 	apply_display()
+	audio_settings_changed.emit()
 	save_settings()
+
+
+func get_master_volume() -> float:
+	return float(data.get("master_volume", 0.85))
+
+
+func set_master_volume(value: float) -> void:
+	data["master_volume"] = clampf(value, 0.0, 1.0)
+	_validate()
+	save_settings()
+	audio_settings_changed.emit()
+
+
+func get_bgm_volume() -> float:
+	return float(data.get("bgm_volume", 0.70))
+
+
+func set_bgm_volume(value: float) -> void:
+	data["bgm_volume"] = clampf(value, 0.0, 1.0)
+	_validate()
+	save_settings()
+	audio_settings_changed.emit()
+
+
+func get_sfx_volume() -> float:
+	return float(data.get("sfx_volume", 0.85))
+
+
+func set_sfx_volume(value: float) -> void:
+	data["sfx_volume"] = clampf(value, 0.0, 1.0)
+	_validate()
+	save_settings()
+	audio_settings_changed.emit()
+
+
+func is_muted() -> bool:
+	return bool(data.get("muted", false))
+
+
+func set_muted(value: bool) -> void:
+	data["muted"] = value
+	_validate()
+	save_settings()
+	audio_settings_changed.emit()
 
 
 func reset_defaults(default_order: Array = []) -> void:
@@ -188,6 +245,7 @@ func reset_defaults(default_order: Array = []) -> void:
 	_validate(default_order)
 	save_settings()
 	apply_display()
+	audio_settings_changed.emit()
 
 
 func apply_display() -> void:

@@ -8,12 +8,14 @@ const SAVE_VERSION := 7
 
 var save_path: String = SAVE_PATH
 var backup_dir: String = BACKUP_DIR
+var corrupt_dir: String = CORRUPT_DIR
 var last_status: String = "missing"
 
 
-func configure_paths(p_save_path: String, p_backup_dir: String) -> void:
+func configure_paths(p_save_path: String, p_backup_dir: String, p_corrupt_dir: String = CORRUPT_DIR) -> void:
 	save_path = p_save_path
 	backup_dir = p_backup_dir
+	corrupt_dir = p_corrupt_dir
 
 
 func load_game() -> Dictionary:
@@ -206,7 +208,7 @@ func _atomic_write_json(target_path: String, data: Dictionary) -> bool:
 
 
 func _quarantine_corrupt() -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(CORRUPT_DIR))
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(corrupt_dir))
 	var stamp := int(Time.get_unix_time_from_system())
-	var target := "%s/save_%d.json" % [CORRUPT_DIR, stamp]
+	var target := "%s/save_%d.json" % [corrupt_dir, stamp]
 	DirAccess.copy_absolute(ProjectSettings.globalize_path(save_path), ProjectSettings.globalize_path(target))

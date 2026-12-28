@@ -1,0 +1,177 @@
+{
+  "version": 1,
+  "shader": "res://assets/art/shaders/unit_sprite.gdshader",
+  "outline_hex": "#14101C",
+  "anim_rows": {
+    "idle": 0,
+    "move": 1,
+    "attack": 2,
+    "hit_death": 3
+  },
+  "units": {
+    "swordsman": {
+      "texture": "res://assets/art/units/swordsman.png",
+      "frame_size": [24, 24],
+      "cols": 4,
+      "rows": 4,
+      "anchor": [12, 22],
+      "shadow_rx": 6.0,
+      "shadow_ry": 2.4,
+      "faction_mode": "auto",
+      "projectile_style": "none"
+    },
+    "spearman": {
+      "texture": "res://assets/art/units/spearman.png",
+      "frame_size": [24, 24],
+      "cols": 4,
+      "rows": 4,
+      "anchor": [12, 22],
+      "shadow_rx": 6.0,
+      "shadow_ry": 2.4,
+      "faction_mode": "auto",
+      "projectile_style": "none"
+    },
+    "archer": {
+      "texture": "res://assets/art/units/archer.png",
+      "frame_size": [24, 24],
+      "cols": 4,
+      "rows": 4,
+      "anchor": [12, 22],
+      "shadow_rx": 5.5,
+      "shadow_ry": 2.2,
+      "faction_mode": "auto",
+      "projectile_style": "arrow"
+    },
+    "rogue": {
+      "texture": "res://assets/art/units/rogue.png",
+      "frame_size": [24, 24],
+      "cols": 4,
+      "rows": 4,
+      "anchor": [12, 22],
+      "shadow_rx": 5.5,
+      "shadow_ry": 2.2,
+      "faction_mode": "auto",
+      "projectile_style": "none"
+    },
+    "mage": {
+      "texture": "res://assets/art/units/mage.png",
+      "frame_size": [24, 24],
+      "cols": 4,
+      "rows": 4,
+      "anchor": [12, 22],
+      "shadow_rx": 6.0,
+      "shadow_ry": 2.4,
+      "faction_mode": "auto",
+      "projectile_style": "arcane_orb"
+    },
+    "cleric": {
+      "texture": "res://assets/art/units/cleric.png",
+      "frame_size": [24, 24],
+      "cols": 4,
+      "rows": 4,
+      "anchor": [12, 22],
+      "shadow_rx": 6.0,
+      "shadow_ry": 2.4,
+      "faction_mode": "auto",
+      "projectile_style": "arcane_orb"
+    },
+    "knight": {
+      "texture": "res://assets/art/units/knight.png",
+      "frame_size": [32, 32],
+      "cols": 4,
+      "rows": 4,
+      "anchor": [16, 29],
+      "shadow_rx": 10.0,
+      "shadow_ry": 3.5,
+      "faction_mode": "auto",
+      "projectile_style": "none"
+    },
+    "catapult": {
+      "texture": "res://assets/art/units/catapult.png",
+      "frame_size": [32, 32],
+      "cols": 4,
+      "rows": 4,
+      "anchor": [16, 29],
+      "shadow_rx": 11.5,
+      "shadow_ry": 3.8,
+      "faction_mode": "auto",
+      "projectile_style": "heavy_bolt"
+    },
+    "company_veteran": {
+      "texture": "res://assets/art/units/company_veteran.png",
+      "frame_size": [24, 24],
+      "cols": 4,
+      "rows": 4,
+      "anchor": [12, 22],
+      "shadow_rx": 6.5,
+      "shadow_ry": 2.5,
+      "faction_mode": "native",
+      "projectile_style": "none"
+    },
+    "royal_knight": {
+      "texture": "res://assets/art/units/royal_knight.png",
+      "frame_size": [32, 32],
+      "cols": 4,
+      "rows": 4,
+      "anchor": [16, 29],
+      "shadow_rx": 10.5,
+      "shadow_ry": 3.6,
+      "faction_mode": "native",
+      "projectile_style": "none"
+    },
+    "court_mage": {
+      "texture": "res://assets/art/units/court_mage.png",
+      "frame_size": [24, 24],
+      "cols": 4,
+      "rows": 4,
+      "anchor": [12, 22],
+      "shadow_rx": 6.2,
+      "shadow_ry": 2.4,
+      "faction_mode": "native",
+      "projectile_style": "arcane_orb"
+    },
+    "free_captain": {
+      "texture": "res://assets/art/units/free_captain.png",
+      "frame_size": [24, 24],
+      "cols": 4,
+      "rows": 4,
+      "anchor": [12, 22],
+      "shadow_rx": 6.2,
+      "shadow_ry": 2.4,
+      "faction_mode": "native",
+      "projectile_style": "lead_shot"
+    },
+    "dock_bravo": {
+      "texture": "res://assets/art/units/dock_bravo.png",
+      "frame_size": [24, 24],
+      "cols": 4,
+      "rows": 4,
+      "anchor": [12, 22],
+      "shadow_rx": 6.4,
+      "shadow_ry": 2.5,
+      "faction_mode": "native",
+      "projectile_style": "none"
+    }
+  },
+  "props": {
+    "texture": "res://assets/art/tiles/props_buildings.png",
+    "regions": {
+      "player_camp_healthy": {"rect": [0, 0, 64, 64], "anchor": [32, 54]},
+      "player_camp_damaged": {"rect": [64, 0, 64, 64], "anchor": [32, 54]},
+      "enemy_camp_healthy": {"rect": [0, 64, 64, 64], "anchor": [32, 54]},
+      "enemy_camp_damaged": {"rect": [64, 64, 64, 64], "anchor": [32, 54]},
+      "signpost": {"rect": [128, 0, 20, 24], "anchor": [10, 22]},
+      "rally_flag": {"rect": [148, 0, 16, 20], "anchor": [8, 18]}
+    }
+  },
+  "projectiles": {
+    "texture": "res://assets/art/vfx/projectiles.png",
+    "frame_size": [16, 16],
+    "styles": {
+      "arrow": {"rect": [0, 0, 16, 16], "splash": false},
+      "heavy_bolt": {"rect": [16, 0, 16, 16], "splash": false},
+      "arcane_orb": {"rect": [32, 0, 16, 16], "splash": true},
+      "lead_shot": {"rect": [48, 0, 16, 16], "splash": false}
+    }
+  }
+}

@@ -1,0 +1,469 @@
+{
+  "version": 1,
+  "bgm": {
+    "bgm_title_hub": {
+      "path": "res://assets/audio/bgm/bgm_title_hub.ogg",
+      "bus": "BGM",
+      "volume_db": -2.0,
+      "loop": true,
+      "source": "prototype"
+    },
+    "bgm_expedition_prep": {
+      "path": "res://assets/audio/bgm/bgm_expedition_prep.ogg",
+      "bus": "BGM",
+      "volume_db": -2.0,
+      "loop": true,
+      "source": "prototype"
+    },
+    "bgm_battle_calm": {
+      "path": "res://assets/audio/bgm/bgm_battle_calm.ogg",
+      "bus": "BGM",
+      "volume_db": -3.0,
+      "loop": true,
+      "source": "prototype"
+    },
+    "bgm_battle_standard": {
+      "path": "res://assets/audio/bgm/bgm_battle_standard.ogg",
+      "bus": "BGM",
+      "volume_db": -2.0,
+      "loop": true,
+      "source": "prototype"
+    },
+    "bgm_battle_intense": {
+      "path": "res://assets/audio/bgm/bgm_battle_intense.ogg",
+      "bus": "BGM",
+      "volume_db": -1.5,
+      "loop": true,
+      "source": "prototype"
+    },
+    "stinger_victory": {
+      "path": "res://assets/audio/bgm/stinger_victory.ogg",
+      "bus": "BGM",
+      "volume_db": 0.0,
+      "loop": false,
+      "source": "prototype"
+    },
+    "stinger_defeat": {
+      "path": "res://assets/audio/bgm/stinger_defeat.ogg",
+      "bus": "BGM",
+      "volume_db": 0.0,
+      "loop": false,
+      "source": "prototype"
+    }
+  },
+  "sfx": {
+    "atk_sword": {
+      "paths": [
+        "res://assets/audio/sfx/combat/atk_sword_01.wav",
+        "res://assets/audio/sfx/combat/atk_sword_02.wav"
+      ],
+      "bus": "SFX",
+      "volume_db": -6.0,
+      "pitch_min": 0.92,
+      "pitch_max": 1.08,
+      "cooldown_ms": 95,
+      "priority": 1,
+      "source": "prototype"
+    },
+    "atk_spear": {
+      "paths": [
+        "res://assets/audio/sfx/combat/atk_spear_01.wav",
+        "res://assets/audio/sfx/combat/atk_spear_02.wav"
+      ],
+      "bus": "SFX",
+      "volume_db": -6.0,
+      "pitch_min": 0.93,
+      "pitch_max": 1.07,
+      "cooldown_ms": 100,
+      "priority": 1,
+      "source": "prototype"
+    },
+    "skill_charge": {
+      "paths": [
+        "res://assets/audio/sfx/combat/skill_charge.wav"
+      ],
+      "bus": "SFX",
+      "volume_db": -2.0,
+      "pitch_min": 0.96,
+      "pitch_max": 1.04,
+      "cooldown_ms": 180,
+      "priority": 2,
+      "source": "prototype"
+    },
+    "atk_bow": {
+      "paths": [
+        "res://assets/audio/sfx/combat/atk_bow_01.wav",
+        "res://assets/audio/sfx/combat/atk_bow_02.wav"
+      ],
+      "bus": "SFX",
+      "volume_db": -7.0,
+      "pitch_min": 0.94,
+      "pitch_max": 1.08,
+      "cooldown_ms": 90,
+      "priority": 1,
+      "source": "prototype"
+    },
+    "atk_dagger": {
+      "paths": [
+        "res://assets/audio/sfx/combat/atk_dagger_01.wav",
+        "res://assets/audio/sfx/combat/atk_dagger_02.wav"
+      ],
+      "bus": "SFX",
+      "volume_db": -6.5,
+      "pitch_min": 0.95,
+      "pitch_max": 1.10,
+      "cooldown_ms": 80,
+      "priority": 1,
+      "source": "prototype"
+    },
+    "atk_ballista": {
+      "paths": [
+        "res://assets/audio/sfx/combat/atk_ballista.wav"
+      ],
+      "bus": "SFX",
+      "volume_db": -2.5,
+      "pitch_min": 0.95,
+      "pitch_max": 1.05,
+      "cooldown_ms": 160,
+      "priority": 2,
+      "source": "prototype"
+    },
+    "atk_arcane": {
+      "paths": [
+        "res://assets/audio/sfx/combat/atk_arcane_01.wav",
+        "res://assets/audio/sfx/combat/atk_arcane_02.wav"
+      ],
+      "bus": "SFX",
+      "volume_db": -5.5,
+      "pitch_min": 0.93,
+      "pitch_max": 1.09,
+      "cooldown_ms": 110,
+      "priority": 1,
+      "source": "prototype"
+    },
+    "skill_heal": {
+      "paths": [
+        "res://assets/audio/sfx/combat/skill_heal.wav"
+      ],
+      "bus": "SFX",
+      "volume_db": -4.0,
+      "pitch_min": 0.97,
+      "pitch_max": 1.04,
+      "cooldown_ms": 200,
+      "priority": 1,
+      "source": "prototype"
+    },
+    "hit_shield_block": {
+      "paths": [
+        "res://assets/audio/sfx/combat/hit_shield_block.wav"
+      ],
+      "bus": "SFX",
+      "volume_db": -5.0,
+      "pitch_min": 0.92,
+      "pitch_max": 1.08,
+      "cooldown_ms": 110,
+      "priority": 1,
+      "source": "prototype"
+    },
+    "unit_die_ally": {
+      "paths": [
+        "res://assets/audio/sfx/combat/unit_die_ally.wav"
+      ],
+      "bus": "SFX",
+      "volume_db": -3.5,
+      "pitch_min": 0.94,
+      "pitch_max": 1.04,
+      "cooldown_ms": 120,
+      "priority": 2,
+      "source": "prototype"
+    },
+    "unit_die_enemy": {
+      "paths": [
+        "res://assets/audio/sfx/combat/unit_die_enemy.wav"
+      ],
+      "bus": "SFX",
+      "volume_db": -5.5,
+      "pitch_min": 0.92,
+      "pitch_max": 1.08,
+      "cooldown_ms": 95,
+      "priority": 0,
+      "source": "prototype"
+    },
+    "ambush_trigger": {
+      "paths": [
+        "res://assets/audio/sfx/tactical/ambush_trigger.wav"
+      ],
+      "bus": "SFX",
+      "volume_db": -1.5,
+      "pitch_min": 0.97,
+      "pitch_max": 1.03,
+      "cooldown_ms": 250,
+      "priority": 2,
+      "source": "prototype"
+    },
+    "wave_horn": {
+      "paths": [
+        "res://assets/audio/sfx/tactical/wave_horn.wav"
+      ],
+      "bus": "SFX",
+      "volume_db": -1.0,
+      "pitch_min": 0.98,
+      "pitch_max": 1.02,
+      "cooldown_ms": 500,
+      "priority": 2,
+      "source": "prototype"
+    },
+    "base_hit": {
+      "paths": [
+        "res://assets/audio/sfx/tactical/base_hit.wav"
+      ],
+      "bus": "SFX",
+      "volume_db": 0.0,
+      "pitch_min": 0.96,
+      "pitch_max": 1.04,
+      "cooldown_ms": 160,
+      "priority": 3,
+      "source": "prototype"
+    },
+    "base_critical": {
+      "paths": [
+        "res://assets/audio/sfx/tactical/base_critical.wav"
+      ],
+      "bus": "SFX",
+      "volume_db": 0.5,
+      "pitch_min": 1.0,
+      "pitch_max": 1.0,
+      "cooldown_ms": 2000,
+      "priority": 3,
+      "source": "prototype"
+    },
+    "order_move": {
+      "paths": [
+        "res://assets/audio/sfx/tactical/order_move.wav"
+      ],
+      "bus": "UI",
+      "volume_db": -4.0,
+      "pitch_min": 0.97,
+      "pitch_max": 1.03,
+      "cooldown_ms": 90,
+      "priority": 2,
+      "source": "prototype"
+    },
+    "order_rally": {
+      "paths": [
+        "res://assets/audio/sfx/tactical/order_rally.wav"
+      ],
+      "bus": "UI",
+      "volume_db": -3.0,
+      "pitch_min": 0.98,
+      "pitch_max": 1.02,
+      "cooldown_ms": 120,
+      "priority": 2,
+      "source": "prototype"
+    },
+    "order_hold": {
+      "paths": [
+        "res://assets/audio/sfx/tactical/order_hold.wav"
+      ],
+      "bus": "UI",
+      "volume_db": -4.0,
+      "pitch_min": 0.98,
+      "pitch_max": 1.02,
+      "cooldown_ms": 90,
+      "priority": 2,
+      "source": "prototype"
+    },
+    "order_return": {
+      "paths": [
+        "res://assets/audio/sfx/tactical/order_return.wav"
+      ],
+      "bus": "UI",
+      "volume_db": -4.0,
+      "pitch_min": 0.98,
+      "pitch_max": 1.02,
+      "cooldown_ms": 90,
+      "priority": 2,
+      "source": "prototype"
+    },
+    "select_unit": {
+      "paths": [
+        "res://assets/audio/sfx/tactical/select_unit.wav"
+      ],
+      "bus": "UI",
+      "volume_db": -7.5,
+      "pitch_min": 0.96,
+      "pitch_max": 1.05,
+      "cooldown_ms": 75,
+      "priority": 0,
+      "source": "prototype"
+    },
+    "bounty_kill": {
+      "paths": [
+        "res://assets/audio/sfx/economy/bounty_kill.wav"
+      ],
+      "bus": "SFX",
+      "volume_db": -1.5,
+      "pitch_min": 0.99,
+      "pitch_max": 1.02,
+      "cooldown_ms": 120,
+      "priority": 2,
+      "source": "prototype"
+    },
+    "elite_kill": {
+      "paths": [
+        "res://assets/audio/sfx/economy/elite_kill.wav"
+      ],
+      "bus": "SFX",
+      "volume_db": -2.5,
+      "pitch_min": 0.98,
+      "pitch_max": 1.03,
+      "cooldown_ms": 120,
+      "priority": 2,
+      "source": "prototype"
+    },
+    "charter_summon": {
+      "paths": [
+        "res://assets/audio/sfx/economy/charter_summon.wav"
+      ],
+      "bus": "SFX",
+      "volume_db": -1.5,
+      "pitch_min": 0.99,
+      "pitch_max": 1.01,
+      "cooldown_ms": 200,
+      "priority": 2,
+      "source": "prototype"
+    },
+    "recruit_unit": {
+      "paths": [
+        "res://assets/audio/sfx/economy/recruit_unit.wav"
+      ],
+      "bus": "SFX",
+      "volume_db": -4.0,
+      "pitch_min": 0.96,
+      "pitch_max": 1.04,
+      "cooldown_ms": 80,
+      "priority": 1,
+      "source": "prototype"
+    },
+    "guild_contact": {
+      "paths": [
+        "res://assets/audio/sfx/economy/guild_contact.wav"
+      ],
+      "bus": "UI",
+      "volume_db": -2.0,
+      "pitch_min": 1.0,
+      "pitch_max": 1.0,
+      "cooldown_ms": 160,
+      "priority": 2,
+      "source": "prototype"
+    },
+    "guild_upgrade": {
+      "paths": [
+        "res://assets/audio/sfx/economy/guild_upgrade.wav"
+      ],
+      "bus": "UI",
+      "volume_db": -1.5,
+      "pitch_min": 1.0,
+      "pitch_max": 1.0,
+      "cooldown_ms": 160,
+      "priority": 2,
+      "source": "prototype"
+    },
+    "guild_t3_max": {
+      "paths": [
+        "res://assets/audio/sfx/economy/guild_t3_max.wav"
+      ],
+      "bus": "UI",
+      "volume_db": -0.5,
+      "pitch_min": 1.0,
+      "pitch_max": 1.0,
+      "cooldown_ms": 300,
+      "priority": 3,
+      "source": "prototype"
+    },
+    "rank_promote": {
+      "paths": [
+        "res://assets/audio/sfx/economy/rank_promote.wav"
+      ],
+      "bus": "UI",
+      "volume_db": -0.5,
+      "pitch_min": 1.0,
+      "pitch_max": 1.0,
+      "cooldown_ms": 300,
+      "priority": 3,
+      "source": "prototype"
+    },
+    "contract_sign": {
+      "paths": [
+        "res://assets/audio/sfx/economy/contract_sign.wav"
+      ],
+      "bus": "UI",
+      "volume_db": -2.0,
+      "pitch_min": 0.99,
+      "pitch_max": 1.01,
+      "cooldown_ms": 120,
+      "priority": 3,
+      "source": "prototype"
+    },
+    "route_switch": {
+      "paths": [
+        "res://assets/audio/sfx/ui/route_switch.wav"
+      ],
+      "bus": "UI",
+      "volume_db": -5.5,
+      "pitch_min": 0.98,
+      "pitch_max": 1.02,
+      "cooldown_ms": 60,
+      "priority": 1,
+      "source": "prototype"
+    },
+    "ui_click": {
+      "paths": [
+        "res://assets/audio/sfx/ui/ui_click.wav"
+      ],
+      "bus": "UI",
+      "volume_db": -5.0,
+      "pitch_min": 0.98,
+      "pitch_max": 1.02,
+      "cooldown_ms": 50,
+      "priority": 1,
+      "source": "prototype"
+    },
+    "ui_panel_open": {
+      "paths": [
+        "res://assets/audio/sfx/ui/ui_panel_open.wav"
+      ],
+      "bus": "UI",
+      "volume_db": -5.0,
+      "pitch_min": 0.98,
+      "pitch_max": 1.02,
+      "cooldown_ms": 80,
+      "priority": 1,
+      "source": "prototype"
+    },
+    "ui_panel_close": {
+      "paths": [
+        "res://assets/audio/sfx/ui/ui_panel_close.wav"
+      ],
+      "bus": "UI",
+      "volume_db": -5.5,
+      "pitch_min": 0.98,
+      "pitch_max": 1.02,
+      "cooldown_ms": 80,
+      "priority": 1,
+      "source": "prototype"
+    },
+    "ui_error": {
+      "paths": [
+        "res://assets/audio/sfx/ui/ui_error.wav"
+      ],
+      "bus": "UI",
+      "volume_db": -4.0,
+      "pitch_min": 1.0,
+      "pitch_max": 1.0,
+      "cooldown_ms": 140,
+      "priority": 2,
+      "source": "prototype"
+    }
+  }
+}

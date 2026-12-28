@@ -1,11 +1,11 @@
 {
   "id": "contract_04",
   "contract": 4,
-  "name": "Greyhaven Ledger: The Noble's Debt",
-  "name_cn": "灰港账簿：贵族的债",
-  "brief": "A noble house wants its ledgers back from Red Banner. The Crown offers order; Free Port offers silver. Both want the road held.",
-  "brief_cn": "贵族要从赤旗团手里拿回账簿。王冠派要秩序，自由港要银钱；两边都只要你守住这条路。",
-  "map": "res://data/maps/greyhaven_road.json",
+  "name": "Ledger Causeway: The Debt of Blood",
+  "name_cn": "界港堤道：魂账之债",
+  "brief": "A stolen ledger exposes a blood-pact trade between Red Banner and Greyhaven patrons. Hold the gorge causeway—watch the ridge flank and south ford.",
+  "brief_cn": "魂账揭破赤旗与港廷的血契交易。受托死守界港魂账堤道，提防北林暗道偷袭、南沼包抄与石桥强攻。",
+  "map": "res://data/maps/ledger_causeway.json",
   "mode": "defense",
   "base_hp": 22,
   "base_damage": 1,
@@ -20,150 +20,150 @@
     "verdant",
     "arcane"
   ],
-  "intro_message": "A noble contract. Hold both roads; the issuer will remember who bled for it.",
-  "intro_message_cn": "贵族委托。守住两条路；发布方会记得谁为它流过血。",
+  "intro_message": "A patron contract at the gorge causeway. Hold the stone bridge, high ground, and south ford.",
+  "intro_message_cn": "势力委托：死守渡潮石桥与古垒台高地，防备北林暗道与南沼浅滩包抄。",
   "waves": [
     {
       "time": 20,
-      "message": "Wave 1: ledger guards",
-      "message_cn": "第 1 波：账簿护卫",
+      "message": "Wave 1: Ledger guards march on the stone bridge and south ford.",
+      "message_cn": "第 1 波：护账精兵抢占石桥主道，矛兵摸向南沼浅滩，高地享伤害加成。",
       "spawns": [
         {
           "unit": "swordsman",
           "count": 3,
-          "route": "enemy_north"
+          "route": "enemy_bridge_main"
         },
         {
           "unit": "spearman",
           "count": 2,
-          "route": "enemy_south"
+          "route": "enemy_ford_ambush"
         },
         {
           "unit": "swordsman",
           "count": 1,
           "target": true,
-          "route": "enemy_north"
+          "route": "enemy_bridge_main"
         }
       ],
-      "route": "enemy_north"
+      "route": "enemy_bridge_main"
     },
     {
       "time": 70,
-      "message": "Wave 2: hired bows",
-      "message_cn": "第 2 波：雇佣弓手",
+      "message": "Wave 2: Hired bows pin the bridge while shields wade the ford.",
+      "message_cn": "第 2 波：雇佣弓手压制石桥口，赤旗盾队趁蚀魔沼掩护渡南滩。",
       "spawns": [
         {
           "unit": "archer",
           "count": 3,
-          "route": "enemy_north"
+          "route": "enemy_bridge_main"
         },
         {
           "unit": "swordsman",
           "count": 3,
-          "route": "enemy_south"
+          "route": "enemy_ford_ambush"
         },
         {
           "unit": "archer",
           "count": 1,
           "target": true,
-          "route": "enemy_south"
+          "route": "enemy_ford_ambush"
         }
       ],
-      "route": "enemy_north"
+      "route": "enemy_ford_ambush"
     },
     {
       "time": 120,
-      "message": "Wave 3: steel escort",
-      "message_cn": "第 3 波：钢铁护卫",
+      "message": "Wave 3: Flankers in the north ridge! Steel escort hits the bridge.",
+      "message_cn": "第 3 波：北林暗道惊现盗贼绕后！石桥主道同步压来重甲护卫。",
       "spawns": [
         {
           "unit": "knight",
           "count": 1,
-          "route": "enemy_north"
+          "route": "enemy_bridge_main"
         },
         {
           "unit": "spearman",
           "count": 3,
-          "route": "enemy_north"
+          "route": "enemy_bridge_main"
         },
         {
           "unit": "rogue",
           "count": 2,
-          "route": "enemy_south"
+          "route": "enemy_ridge_flank"
         },
         {
           "unit": "knight",
           "count": 1,
           "target": true,
-          "route": "enemy_south"
+          "route": "enemy_ford_ambush"
         }
       ],
-      "route": "enemy_north"
+      "route": "enemy_bridge_main"
     },
     {
       "time": 170,
-      "message": "Wave 4: the auditor",
-      "message_cn": "第 4 波：审计官",
+      "message": "Wave 4: The auditor reads names from the soul-ledger — bows stalk the ridge.",
+      "message_cn": "第 4 波：黑袍审计官点念活人名册，北林暗道再现冷箭，务必强斩悬赏。",
       "spawns": [
         {
           "unit": "mage",
           "count": 1,
-          "route": "enemy_north"
+          "route": "enemy_bridge_main"
         },
         {
           "unit": "swordsman",
           "count": 4,
-          "route": "enemy_south"
+          "route": "enemy_ford_ambush"
         },
         {
           "unit": "mage",
           "count": 1,
           "elite": true,
           "target": true,
-          "route": "enemy_north"
+          "route": "enemy_bridge_main"
         },
         {
           "unit": "archer",
           "count": 2,
-          "route": "enemy_south"
+          "route": "enemy_ridge_flank"
         }
       ],
-      "route": "enemy_north"
+      "route": "enemy_bridge_main"
     },
     {
       "time": 225,
-      "message": "Wave 5: the noble's answer",
-      "message_cn": "第 5 波：贵族的回答",
+      "message": "Wave 5: Every lane erupts — the ledger points to the outer altar.",
+      "message_cn": "第 5 波：三路总攻！账簿末页盖着外环祭坛印记，守过今夜便能直捣雾渊门户。",
       "spawns": [
         {
           "unit": "knight",
           "count": 2,
-          "route": "enemy_north"
+          "route": "enemy_bridge_main"
         },
         {
           "unit": "mage",
           "count": 1,
-          "route": "enemy_north"
+          "route": "enemy_bridge_main"
         },
         {
           "unit": "archer",
           "count": 3,
-          "route": "enemy_south"
+          "route": "enemy_ridge_flank"
         },
         {
           "unit": "swordsman",
           "count": 4,
-          "route": "enemy_south"
+          "route": "enemy_ford_ambush"
         },
         {
           "unit": "knight",
           "count": 1,
           "elite": true,
           "target": true,
-          "route": "enemy_north"
+          "route": "enemy_bridge_main"
         }
       ],
-      "route": "enemy_north"
+      "route": "enemy_bridge_main"
     }
   ]
 }

@@ -122,6 +122,7 @@ func _rebuild_rows() -> void:
 		var idx := i
 		btn.pressed.connect(func() -> void:
 			selected_index = idx
+			_play_ui("ui_click")
 			_refresh_highlight()
 		)
 		_rows_box.add_child(btn)
@@ -145,6 +146,7 @@ func close() -> void:
 	if not allow_cancel or not visible:
 		return
 	visible = false
+	_play_ui("ui_panel_close")
 	closed.emit()
 
 
@@ -157,10 +159,12 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_UP:
 			selected_index = posmod(selected_index - 1, maxi(1, origin_ids.size()))
+			_play_ui("ui_click")
 			_refresh_highlight()
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_DOWN:
 			selected_index = posmod(selected_index + 1, maxi(1, origin_ids.size()))
+			_play_ui("ui_click")
 			_refresh_highlight()
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
@@ -173,4 +177,11 @@ func _confirm() -> void:
 		return
 	var origin_id := String(origin_ids[selected_index])
 	visible = false
+	_play_ui("contract_sign")
 	origin_selected.emit(origin_id)
+
+
+func _play_ui(sfx_id: String) -> void:
+	var audio := get_node_or_null("/root/AudioService")
+	if audio != null:
+		audio.play_ui(sfx_id)

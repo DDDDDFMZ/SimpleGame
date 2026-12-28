@@ -65,6 +65,10 @@ func _ready() -> void:
 	expedition_panel.confirmed.connect(_on_expedition_confirmed)
 	expedition_panel.closed.connect(_on_expedition_closed)
 	_refresh_ui()
+	var audio := _audio()
+	if audio != null:
+		audio.set_paused(false)
+		audio.play_bgm("bgm_title_hub", 0.8)
 
 	if not GameState.origin_chosen:
 		call_deferred("_open_origin_panel", false)
@@ -508,6 +512,7 @@ func _truncate(text: String, limit: int) -> String:
 
 
 func _open_save_panel() -> void:
+	_play_ui("ui_panel_open")
 	save_panel_open = true
 	save_confirm = ""
 	backups = GameState.list_backups()
@@ -516,6 +521,7 @@ func _open_save_panel() -> void:
 
 
 func _open_settings() -> void:
+	_play_ui("ui_click")
 	save_panel_open = false
 	save_confirm = ""
 	if _save_overlay != null:
@@ -587,6 +593,7 @@ func _move_selection(delta: int) -> void:
 	if index < 0:
 		index = 0
 	selected_node = int(contract_ids[posmod(index + delta, contract_ids.size())])
+	_play_ui("ui_click")
 	_refresh_ui()
 
 
@@ -673,3 +680,13 @@ class _EdgeLayer extends Control:
 			var finish := to_rect.position + Vector2(0.0, to_rect.size.y * 0.5)
 			var color := Color("#D9A441") if (GameState.star_for(from_id) > 0 and GameState.star_for(to_id) > 0) else Color("#4A4658")
 			draw_line(start, finish, color, 1.5)
+
+
+func _audio() -> Node:
+	return get_node_or_null("/root/AudioService")
+
+
+func _play_ui(sfx_id: String) -> void:
+	var audio := _audio()
+	if audio != null:
+		audio.play_ui(sfx_id)

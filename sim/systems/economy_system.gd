@@ -118,6 +118,11 @@ func apply_guild_action(guild_id: String) -> void:
 	sim.guild_tier[guild_id] = next_tier
 	recompute_cap()
 	mark_dirty()
+	sim.emit_event("guild_upgraded", Vector2.ZERO, {
+		"guild_id": guild_id,
+		"tier": next_tier,
+		"is_contact": next_tier == 0,
+	})
 
 
 func apply_promote() -> void:
@@ -176,6 +181,11 @@ func apply_charter_spawn(def_id: String, route: Variant) -> void:
 	sim.charter_counts[def_id] = int(sim.charter_counts.get(def_id, 0)) + 1
 	var unit_name := String(def.get("display_name_cn", def_id))
 	sim._set_message("MSG_SUPPORT_SUMMONED", [unit_name], "支援单位：%s" % unit_name, 2.0)
+	sim.emit_event("charter_spawned", Vector2.ZERO, {
+		"faction_id": sim.patron_id,
+		"def_id": def_id,
+		"used": sim.charter_used,
+	})
 
 
 func update_cooldowns(dt: float) -> void:

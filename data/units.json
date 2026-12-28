@@ -26,7 +26,7 @@
     "body_height": 18.0,
     "station_rank": 0,
     "sort_order": 0,
-    "notes": ""
+    "notes": "铁誓会界桥盾卫：按潮汐工期铸造厚钢塔盾，常在古石道第一线顶住雾箭与赤旗冲锋。"
   },
   "spearman": {
     "name_key": "unit.spearman",
@@ -55,7 +55,7 @@
     "body_height": 18.0,
     "station_rank": 2,
     "sort_order": 1,
-    "notes": ""
+    "notes": "铁誓破甲长枪手：枪尖蘸过防锈灰盐，专撬旧王庭重甲与赤旗团盗铸的板甲。"
   },
   "knight": {
     "name_key": "unit.knight",
@@ -84,7 +84,7 @@
     "body_height": 18.0,
     "station_rank": 1,
     "sort_order": 2,
-    "notes": ""
+    "notes": "铁誓古誓骑兵：战甲刻有白冠坠落前的铁律铭文，冲锋一击足以凿穿外环血契阵脚。"
   },
   "archer": {
     "name_key": "unit.archer",
@@ -96,7 +96,7 @@
     "recruitable": true,
     "cost": 40,
     "pop": 1,
-    "hp": 85,
+    "hp": 96,
     "damage": 26,
     "attack_interval": 1.2,
     "range": 170,
@@ -113,7 +113,7 @@
     "body_height": 18.0,
     "station_rank": 4,
     "sort_order": 3,
-    "notes": ""
+    "notes": "绿荫雾林弓手：箭羽浸蜡以避蚀魔湿气，踞守古垒台与雾隐草时箭雨足以封死渡潮桥。"
   },
   "rogue": {
     "name_key": "unit.rogue",
@@ -123,13 +123,13 @@
     "relation_tier": 1,
     "role": "flanker",
     "recruitable": true,
-    "cost": 50,
+    "cost": 45,
     "pop": 1,
-    "hp": 100,
+    "hp": 120,
     "damage": 22,
     "attack_interval": 0.8,
     "range": 22,
-    "speed": 90,
+    "speed": 82,
     "attack_type": "melee",
     "armor_type": "light",
     "passive": "backstab",
@@ -142,7 +142,7 @@
     "body_height": 18.0,
     "station_rank": 3,
     "sort_order": 4,
-    "notes": ""
+    "notes": "绿荫暗巷斥候：熟记灰港每条排水沟与林间暗道，专从雾隐草暴起割断施法者的喉咙。"
   },
   "catapult": {
     "name_key": "unit.ballista",
@@ -158,7 +158,7 @@
     "damage": 64,
     "attack_interval": 2.0,
     "range": 220,
-    "speed": 30,
+    "speed": 35,
     "attack_type": "siege",
     "armor_type": "light",
     "passive": "siege_master",
@@ -171,7 +171,7 @@
     "body_height": 18.0,
     "station_rank": 5,
     "sort_order": 5,
-    "notes": ""
+    "notes": "绿荫沉木重弩：以防潮铁木与海港绞盘改装，重矢能击碎重甲方阵与外环血契祭碑。"
   },
   "mage": {
     "name_key": "unit.mage",
@@ -200,7 +200,7 @@
     "body_height": 18.0,
     "station_rank": 6,
     "sort_order": 6,
-    "notes": ""
+    "notes": "星环潮汐术士：观测雾潮涨落提炼星烬，法弹炸裂时可焚散赤旗军卒体内的黑血雾契。"
   },
   "cleric": {
     "name_key": "unit.cleric",
@@ -229,7 +229,7 @@
     "body_height": 18.0,
     "station_rank": 7,
     "sort_order": 7,
-    "notes": ""
+    "notes": "星环祝疗牧者：不诵空洞圣典，只持校潮星灯净化创口，把活人的魂魄暂时按回躯壳。"
   },
   "company_veteran": {
     "name_key": "unit.company_veteran",
@@ -260,12 +260,12 @@
     "body_height": 16.0,
     "station_rank": 99,
     "sort_order": 9,
-    "notes": "Starts with the company; not recruitable."
+    "notes": "凯尔磨坊之夜的幸存老兵，手背仍烙着灰鸦魂契残印；不领军饷、不入名册，只随团长共守首阵。"
   },
   "royal_knight": {
     "name_key": "unit.royal_knight",
     "display_name": "Royal Knight",
-    "display_name_cn": "王庭骑士",
+    "display_name_cn": "王庭圣骑",
     "guild": "",
     "relation_tier": 0,
     "role": "shock",
@@ -293,12 +293,12 @@
     "body_height": 20.0,
     "station_rank": 99,
     "sort_order": 10,
-    "notes": "Crown charter unit; one per charter slot."
+    "notes": "王冠派特许借调的旧王庭圣骑，甲胄尚存沉都白冠徽记，只为洁净且守信的契约而拔剑。"
   },
   "court_mage": {
     "name_key": "unit.court_mage",
     "display_name": "Court Mage",
-    "display_name_cn": "宫廷法师",
+    "display_name_cn": "宫廷星术师",
     "guild": "",
     "relation_tier": 0,
     "role": "aoe",
@@ -326,12 +326,12 @@
     "body_height": 18.0,
     "station_rank": 99,
     "sort_order": 11,
-    "notes": "Crown charter unit; long range, fragile."
+    "notes": "王冠派密遣的宫廷星术师，掌管王庭观潮秘镜，射程极远而身躯脆弱，暗中记录外环裂印异动。"
   },
   "free_captain": {
     "name_key": "unit.free_captain",
     "display_name": "Free Captain",
-    "display_name_cn": "自由港船长",
+    "display_name_cn": "界港船长",
     "guild": "",
     "relation_tier": 0,
     "role": "ranged",
@@ -359,12 +359,12 @@
     "body_height": 18.0,
     "station_rank": 99,
     "sort_order": 12,
-    "notes": "Free Port support unit; ranged support."
+    "notes": "自由港同盟派出的界港船长，携港口黑火药手铳押镖；只认潮汐账期，从不为王冠白流一滴血。"
   },
   "dock_bravo": {
     "name_key": "unit.dock_bravo",
     "display_name": "Dock Bravo",
-    "display_name_cn": "码头护卫",
+    "display_name_cn": "暗巷斩首客",
     "guild": "",
     "relation_tier": 0,
     "role": "vanguard",
@@ -392,6 +392,6 @@
     "body_height": 18.0,
     "station_rank": 99,
     "sort_order": 13,
-    "notes": "Free Port support unit; cheap melee support."
+    "notes": "自由港码头暗巷豢养的斩首客，擅长近身缠斗与背刃收账，收银即动手，从不追问雇主姓名。"
   }
 }

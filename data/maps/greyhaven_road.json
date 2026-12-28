@@ -2,7 +2,7 @@
 	"version": 3,
 	"id": "greyhaven_crossroads",
 	"name": "Greyhaven Crossroads",
-	"name_cn": "灰港十字路",
+	"name_cn": "灰港界桥古道",
 	"world": {
 		"width": 1600.0,
 		"height": 900.0,
@@ -66,7 +66,7 @@
 				450.0
 			],
 			"radius": 30.0,
-			"name_cn": "灰鸦营地"
+			"name_cn": "灰鸦界哨"
 		},
 		{
 			"id": "e_base",
@@ -76,7 +76,7 @@
 				450.0
 			],
 			"radius": 30.0,
-			"name_cn": "赤旗营地"
+			"name_cn": "赤旗桥头营"
 		}
 	],
 	"spawns": [
@@ -92,7 +92,7 @@
 				390.7,
 				381.2
 			],
-			"name_cn": "北路"
+			"name_cn": "北古石道"
 		},
 		{
 			"id": "south",
@@ -106,7 +106,7 @@
 				390.7,
 				518.8
 			],
-			"name_cn": "南路"
+			"name_cn": "南荒草路"
 		},
 		{
 			"id": "enemy_north",
@@ -143,7 +143,7 @@
 					"radius": 90.0
 				}
 			],
-			"name_cn": "敌方北路"
+			"name_cn": "敌·北石道"
 		},
 		{
 			"id": "enemy_south",
@@ -180,7 +180,7 @@
 					"radius": 90.0
 				}
 			],
-			"name_cn": "敌方南路"
+			"name_cn": "敌·南草路"
 		}
 	],
 	"props": [

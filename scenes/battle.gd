@@ -87,6 +87,9 @@ func _reset_and_start() -> void:
 	hud.set_selection(selected_ids)
 	hud.set_camera(camera.camera_pos(), camera.zoom_level, follow_camera)
 	hud.update_snapshot(sim.get_snapshot(), active_route)
+	var audio := _audio()
+	if audio != null:
+		audio.reset_battle_state()
 
 
 func _process(delta: float) -> void:
@@ -114,6 +117,9 @@ func _on_ticked(snapshot: Dictionary) -> void:
 	hud.set_camera(camera.camera_pos(), camera.zoom_level, follow_camera)
 	hud.set_selection(selected_ids)
 	hud.update_snapshot(snapshot, active_route)
+	var audio := _audio()
+	if audio != null:
+		audio.consume_battle_snapshot(snapshot, camera.camera_rect())
 
 	if bool(snapshot.get("finished", false)) and not result_recorded:
 		result_recorded = true
@@ -199,8 +205,10 @@ func _on_minimap_order(world_pos: Vector2, shift: bool) -> void:
 		return
 	if shift:
 		sim.queue_set_rally(active_route, world_pos)
+		_play_ui("order_rally")
 	elif not selected_ids.is_empty():
 		sim.queue_move_squad(selected_ids, world_pos)
+		_play_ui("order_move")
 
 
 func _on_drag_started(screen_pos: Vector2) -> void:
@@ -242,6 +250,8 @@ func _on_drag_finished(screen_pos: Vector2, additive: bool) -> void:
 				if id >= 0 and not selected_ids.has(id):
 					selected_ids.append(id)
 		_update_selection_view()
+		if not selected_ids.is_empty():
+			_play_ui("select_unit")
 
 
 func _select_at(world_pos: Vector2, additive: bool, snapshot: Dictionary) -> void:
@@ -262,6 +272,8 @@ func _select_at(world_pos: Vector2, additive: bool, snapshot: Dictionary) -> voi
 	if best_id >= 0 and not selected_ids.has(best_id):
 		selected_ids.append(best_id)
 	_update_selection_view()
+	if best_id >= 0:
+		_play_ui("select_unit")
 
 
 func _on_world_right_click(screen_pos: Vector2, shift: bool) -> void:
@@ -270,8 +282,10 @@ func _on_world_right_click(screen_pos: Vector2, shift: bool) -> void:
 	var world_pos := _screen_to_world(screen_pos)
 	if shift:
 		sim.queue_set_rally(active_route, world_pos)
+		_play_ui("order_rally")
 	elif not selected_ids.is_empty():
 		sim.queue_move_squad(selected_ids, world_pos)
+		_play_ui("order_move")
 
 
 func _on_world_pan_dragged(screen_delta: Vector2) -> void:
@@ -367,6 +381,7 @@ func _set_route(index: int) -> void:
 		camera.focus_route(snapshot, active_route)
 		hud.set_camera(camera.camera_pos(), camera.zoom_level, follow_camera)
 		hud.update_snapshot(snapshot, active_route)
+	_play_ui("route_switch")
 
 
 func _spawn_by_index(index: int, other_route: bool) -> void:
@@ -386,6 +401,7 @@ func _catalog_id(index: int) -> String:
 
 
 func _set_pause_mode(mode: int) -> void:
+	var prev_mode := pause_mode
 	pause_mode = mode
 	runner.paused = mode != PauseMode.NONE or (sim != null and sim.is_finished())
 	hud.set_paused(mode == PauseMode.MENU)
@@ -393,9 +409,18 @@ func _set_pause_mode(mode: int) -> void:
 	hud.set_guide(mode == PauseMode.GUIDE)
 	if mode != PauseMode.NONE:
 		view.set_drag_rect(Rect2(), false)
+	var audio := _audio()
+	if audio != null:
+		audio.set_paused(mode == PauseMode.MENU or mode == PauseMode.GUIDE)
+	if prev_mode != mode:
+		if mode == PauseMode.MENU or mode == PauseMode.GUIDE:
+			_play_ui("ui_panel_open")
+		elif mode == PauseMode.NONE and (prev_mode == PauseMode.MENU or prev_mode == PauseMode.GUIDE):
+			_play_ui("ui_panel_close")
 
 
 func _on_pause_action(action: String) -> void:
+	_play_ui("ui_click")
 	match action:
 		"resume":
 			_set_pause_mode(PauseMode.NONE)
@@ -417,6 +442,7 @@ func _on_pause_action(action: String) -> void:
 
 
 func _on_result_action(action: String) -> void:
+	_play_ui("ui_click")
 	match action:
 		"retry":
 			_reset_and_start()
@@ -478,16 +504,20 @@ func _unhandled_input(event: InputEvent) -> void:
 		_set_route(active_route + 1)
 	elif event.is_action_pressed("panel_guild"):
 		hud.toggle_panel()
+		_play_ui("ui_panel_open" if hud.panel_open else "ui_panel_close")
 	elif event.is_action_pressed("panel_support"):
 		hud.toggle_charter()
+		_play_ui("ui_panel_open" if hud.charter_open else "ui_panel_close")
 	elif event.is_action_pressed("order_hold"):
 		if not selected_ids.is_empty():
 			sim.queue_hold_squad(selected_ids)
+			_play_ui("order_hold")
 	elif event.is_action_pressed("order_return"):
 		if event.ctrl_pressed:
 			_set_pause_mode(PauseMode.MENU)
 		elif not selected_ids.is_empty():
 			sim.queue_return_squad(selected_ids)
+			_play_ui("order_return")
 	elif event.is_action_pressed("cam_follow"):
 		follow_camera = not follow_camera
 		if follow_camera and sim != null:
@@ -514,7 +544,19 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("ui_cancel"):
 		if hud.charter_open:
 			hud.close_charter()
+			_play_ui("ui_panel_close")
 		elif not hud.panel_open:
 			_set_pause_mode(PauseMode.MENU)
 		else:
 			hud.close_panel()
+			_play_ui("ui_panel_close")
+
+
+func _audio() -> Node:
+	return get_node_or_null("/root/AudioService")
+
+
+func _play_ui(sfx_id: String) -> void:
+	var audio := _audio()
+	if audio != null:
+		audio.play_ui(sfx_id)

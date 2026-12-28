@@ -1,26 +1,25 @@
 extends SceneTree
 
 var failures := 0
-var had_save := false
-var original_save := ""
+const TEST_SAVE_PATH := "user://test_meta_save.json"
+const TEST_BACKUP_DIR := "user://test_meta_backups"
+const TEST_CORRUPT_DIR := "user://test_meta_corrupt"
+const TEST_SETTINGS_PATH := "user://test_meta_settings.json"
 
 
 func _initialize() -> void:
-	var save_path := "user://save.json"
-	had_save = FileAccess.file_exists(save_path)
-	if had_save:
-		original_save = FileAccess.get_file_as_string(save_path)
-
+	_cleanup_temp()
 	var save_script: Script = load("res://autoload/save_service.gd")
 	var save_service: Node = save_script.new()
-	save_service.name = "SaveService"
+	save_service.name = "TestSaveService"
+	save_service.configure_paths(TEST_SAVE_PATH, TEST_BACKUP_DIR, TEST_CORRUPT_DIR)
 	root.add_child(save_service)
 	var settings_script: Script = load("res://autoload/settings_service.gd")
 	var settings_service: Node = settings_script.new()
 	settings_service.name = "TestSettingsService"
-	settings_service.configure_paths("user://test_meta_settings.json")
+	settings_service.configure_paths(TEST_SETTINGS_PATH)
 	root.add_child(settings_service)
-	settings_service.configure_paths("user://test_meta_settings.json")
+	settings_service.configure_paths(TEST_SETTINGS_PATH)
 	settings_service.load_settings()
 	var gs_script: Script = load("res://autoload/game_state.gd")
 	var gs: Node = gs_script.new()
@@ -108,7 +107,7 @@ func _initialize() -> void:
 		"endless_unlocked": false,
 		"tutorial_seen": true,
 	}
-	var v4_file := FileAccess.open("user://save.json", FileAccess.WRITE)
+	var v4_file := FileAccess.open(TEST_SAVE_PATH, FileAccess.WRITE)
 	v4_file.store_string(JSON.stringify(v4))
 	v4_file.close()
 	gs._load()
@@ -127,7 +126,7 @@ func _initialize() -> void:
 		"origin_chosen": true,
 		"tutorial_seen": true,
 	}
-	var v5_file := FileAccess.open("user://save.json", FileAccess.WRITE)
+	var v5_file := FileAccess.open(TEST_SAVE_PATH, FileAccess.WRITE)
 	v5_file.store_string(JSON.stringify(v5))
 	v5_file.close()
 	gs._load()
@@ -135,13 +134,7 @@ func _initialize() -> void:
 	_check(gs.origin_id == "verdant_ranger", "v5 migration preserves origin")
 	_check(gs.faction_rank("crown") == 0, "v5 migration starts faction trust at zero")
 
-	if had_save:
-		var file := FileAccess.open(save_path, FileAccess.WRITE)
-		file.store_string(original_save)
-		file.close()
-	else:
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
-	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_meta_settings.json"))
+	_cleanup_temp()
 
 	if failures == 0:
 		print("META TESTS PASS")
@@ -149,6 +142,20 @@ func _initialize() -> void:
 	else:
 		printerr("META TESTS FAIL: %d" % failures)
 		quit(1)
+
+
+func _cleanup_temp() -> void:
+	for p in [TEST_SAVE_PATH, TEST_SETTINGS_PATH]:
+		if FileAccess.file_exists(p):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+	for dir_path in [TEST_BACKUP_DIR, TEST_CORRUPT_DIR]:
+		var abs_dir := ProjectSettings.globalize_path(dir_path)
+		if DirAccess.dir_exists_absolute(abs_dir):
+			var d := DirAccess.open(dir_path)
+			if d != null:
+				for f in d.get_files():
+					DirAccess.remove_absolute(ProjectSettings.globalize_path(dir_path + "/" + f))
+			DirAccess.remove_absolute(abs_dir)
 
 
 func _check(condition: bool, message: String) -> void:

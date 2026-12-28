@@ -527,8 +527,8 @@ func follow_enemy_flow(u: SimUnit, dt: float) -> bool:
 		var cp_r := float(cp.get("radius", 85.0))
 		var zone_key := "cp:%s:%d" % [u.route_id, u.checkpoint_index]
 		var zfield: Dictionary = sim.map_nav.get_zone_flow_field(zone_key, cp_pos, cp_r)
-		var zdir: Vector2 = sim.map_nav.sample_flow_direction(zfield, u.pos)
-		if zdir == Vector2.ZERO:
+		var ztarget: Vector2 = sim.map_nav.sample_flow_target(zfield, u.pos, 40.0)
+		if ztarget == Vector2.ZERO:
 			if u.pos.distance_to(cp_pos) <= cp_r + sim.map_data.cell_size:
 				u.checkpoint_index += 1
 			else:
@@ -536,7 +536,7 @@ func follow_enemy_flow(u: SimUnit, dt: float) -> bool:
 				u.state = "advance"
 				return true
 		else:
-			steer_toward(u, u.pos + zdir * 40.0, dt)
+			steer_toward(u, ztarget, dt)
 			u.state = "advance"
 			return true
 
@@ -547,11 +547,11 @@ func follow_enemy_flow(u: SimUnit, dt: float) -> bool:
 		return true
 	var goals: Array = sim.alive_base_positions(sim.PLAYER)
 	var field: Dictionary = sim.map_nav.get_flow_field(sim.base_flow_key(sim.PLAYER), goals)
-	var dir: Vector2 = sim.map_nav.sample_flow_direction(field, u.pos)
-	if dir == Vector2.ZERO:
+	var target_pos: Vector2 = sim.map_nav.sample_flow_target(field, u.pos, 40.0)
+	if target_pos == Vector2.ZERO:
 		steer_toward(u, nearest_base.pos, dt, false)
 	else:
-		steer_toward(u, u.pos + dir * 40.0, dt)
+		steer_toward(u, target_pos, dt)
 	u.state = "advance"
 	return true
 
@@ -567,7 +567,8 @@ func steer_toward(u: SimUnit, target: Vector2, dt: float, allow_avoid: bool = tr
 	var desired := delta / distance
 	var avoid := _local_avoidance(u) if allow_avoid else Vector2.ZERO
 	var avoid_weight: float = sim.local_avoid_weight if allow_avoid else 0.0
-	if sim.map_nav.corridor_width_at(u.pos) < u.body_width * 1.8:
+	var ahead_pos := u.pos + desired * minf(distance, sim.map_data.cell_size)
+	if sim.map_nav.corridor_width_at(u.pos) < u.body_width * 1.8 or sim.map_nav.corridor_width_at(ahead_pos) < u.body_width * 1.8:
 		avoid_weight = 0.0
 	desired = (desired + avoid * avoid_weight)
 	if desired.length() < 0.001:
@@ -576,11 +577,23 @@ func steer_toward(u: SimUnit, target: Vector2, dt: float, allow_avoid: bool = tr
 	var step := minf(speed * dt, distance)
 	var moved := _try_step(u, desired, step)
 	if not moved:
-		var sign_value := -1.0 if (u.id % 2) == 0 else 1.0
-		for angle in [45.0 * sign_value, -45.0 * sign_value, 90.0 * sign_value, -90.0 * sign_value, 180.0]:
-			if _try_step(u, desired.rotated(deg_to_rad(angle)), step * 0.75):
+		var probe_dist: float = sim.map_data.cell_size * 0.75
+		var clear_pos: float = sim.map_nav.clearance_at(u.pos + desired.rotated(PI * 0.25) * probe_dist)
+		var clear_neg: float = sim.map_nav.clearance_at(u.pos + desired.rotated(-PI * 0.25) * probe_dist)
+		var sign_value: float
+		if absf(clear_pos - clear_neg) > 0.05:
+			sign_value = 1.0 if clear_pos > clear_neg else -1.0
+		else:
+			sign_value = -1.0 if (u.id % 2) == 0 else 1.0
+		for angle in [30.0 * sign_value, -30.0 * sign_value, 60.0 * sign_value, -60.0 * sign_value, 90.0 * sign_value, -90.0 * sign_value, 135.0 * sign_value, -135.0 * sign_value]:
+			if _try_step(u, desired.rotated(deg_to_rad(angle)), step * 0.8):
 				moved = true
 				break
+	if not moved:
+		var center: Vector2 = sim.map_nav.cell_center(sim.map_data.world_to_cell(u.pos))
+		var to_center := center - u.pos
+		if to_center.length() > 0.5:
+			moved = _try_step(u, to_center.normalized(), minf(step * 0.8, to_center.length()))
 	if not moved:
 		u.stuck_time += dt
 	else:
@@ -590,14 +603,27 @@ func steer_toward(u: SimUnit, target: Vector2, dt: float, allow_avoid: bool = tr
 func _try_step(u: SimUnit, direction: Vector2, step: float) -> bool:
 	var candidate := u.pos + direction * step
 	if _position_blocked(u, candidate):
-		var x_only := u.pos + Vector2(direction.x * step, 0.0)
-		var y_only := u.pos + Vector2(0.0, direction.y * step)
-		if not _position_blocked(u, x_only):
-			candidate = x_only
-		elif not _position_blocked(u, y_only):
-			candidate = y_only
+		var dx := direction.x * step
+		var dy := direction.y * step
+		var x_ok := absf(dx) > 0.05 and not _position_blocked(u, u.pos + Vector2(dx, 0.0))
+		var y_ok := absf(dy) > 0.05 and not _position_blocked(u, u.pos + Vector2(0.0, dy))
+		if x_ok and y_ok:
+			if absf(dx) > absf(dy) + 0.01:
+				candidate = u.pos + Vector2(dx, 0.0)
+			elif absf(dy) > absf(dx) + 0.01:
+				candidate = u.pos + Vector2(0.0, dy)
+			else:
+				var cx: float = sim.map_nav.clearance_at(u.pos + Vector2(dx, 0.0))
+				var cy: float = sim.map_nav.clearance_at(u.pos + Vector2(0.0, dy))
+				candidate = u.pos + (Vector2(dx, 0.0) if cx >= cy else Vector2(0.0, dy))
+		elif x_ok:
+			candidate = u.pos + Vector2(dx, 0.0)
+		elif y_ok:
+			candidate = u.pos + Vector2(0.0, dy)
 		else:
 			return false
+	if candidate.distance_to(u.pos) <= 0.01:
+		return false
 	u.set_position(candidate)
 	return true
 

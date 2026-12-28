@@ -362,6 +362,26 @@ func sample_flow_direction(field: Dictionary, world_pos: Vector2) -> Vector2:
 	return vectors[cell.y * cols + cell.x]
 
 
+func sample_flow_target(field: Dictionary, world_pos: Vector2, lookahead: float = 40.0) -> Vector2:
+	var dir := sample_flow_direction(field, world_pos)
+	if dir == Vector2.ZERO:
+		return Vector2.ZERO
+	var cur_cell := map.world_to_cell(world_pos)
+	var step := Vector2i(int(round(dir.x)), int(round(dir.y)))
+	var next_cell := cur_cell + step
+	var raw_target := world_pos + dir * lookahead
+	var next_center := cell_center(next_cell) if is_walkable_cell(next_cell) else raw_target
+	var min_clear := minf(clearance_at(world_pos), clearance_at(next_center))
+	var tight := cell_size * 1.15
+	var wide := cell_size * 1.6
+	if min_clear <= tight:
+		return next_center
+	if min_clear < wide:
+		var t := (min_clear - tight) / maxf(0.001, wide - tight)
+		return next_center.lerp(raw_target, t)
+	return raw_target
+
+
 func _smooth(points: PackedVector2Array, radius: float) -> PackedVector2Array:
 	if points.size() <= 2:
 		return points

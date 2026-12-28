@@ -133,6 +133,10 @@ func open(p_contract_id: int, current_patron: String = "", current_term: String 
 	selected_support = current_support.duplicate()
 	_refresh_options()
 	visible = true
+	var audio := _audio()
+	if audio != null:
+		audio.play_ui("ui_panel_open")
+		audio.play_bgm("bgm_expedition_prep", 0.8)
 
 
 func open_endless(current_support: Array = []) -> void:
@@ -146,12 +150,20 @@ func open_endless(current_support: Array = []) -> void:
 	selected_support = current_support.duplicate()
 	_refresh_options()
 	visible = true
+	var audio := _audio()
+	if audio != null:
+		audio.play_ui("ui_panel_open")
+		audio.play_bgm("bgm_expedition_prep", 0.8)
 
 
 func close() -> void:
 	if not visible:
 		return
 	visible = false
+	var audio := _audio()
+	if audio != null:
+		audio.play_ui("ui_panel_close")
+		audio.play_bgm("bgm_title_hub", 0.8)
 	closed.emit()
 
 
@@ -306,7 +318,14 @@ func _issuer_label() -> String:
 
 func _confirm() -> void:
 	visible = false
+	var audio := _audio()
+	if audio != null:
+		audio.play_ui("contract_sign")
 	confirmed.emit(selected_patron, selected_term, selected_support.duplicate())
+
+
+func _audio() -> Node:
+	return get_node_or_null("/root/AudioService")
 
 
 func _input(event: InputEvent) -> void:

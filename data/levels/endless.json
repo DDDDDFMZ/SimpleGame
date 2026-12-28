@@ -3,8 +3,8 @@
   "contract": 0,
   "name": "Endless Bounties",
   "name_cn": "无尽悬赏",
-  "brief": "The guilds keep sending bounties. Hold the road and score as long as you can.",
-  "brief_cn": "协会不断送来悬赏。守住路口，活得越久，名声越响。",
+  "brief": "After the outer seal cracked, mist echoes keep spilling out of the marsh. The guilds pay silver for every wave you hold back.",
+  "brief_cn": "外印松动后，雾潮余孽不断自沉都边缘涌出。三会持续挂出悬赏，守得越久，灰鸦名声越响。",
   "map": "res://data/maps/mistmarsh_road.json",
   "mode": "endless",
   "base_hp": 20,
@@ -12,7 +12,7 @@
   "starting_gold": 180,
   "stipend": 3.0,
   "available_guilds": ["iron", "verdant", "arcane"],
-  "intro_message": "Endless bounties. Hold both lanes; score = waves + kills + base.",
-  "intro_message_cn": "无尽悬赏。守住路口；得分 = 波数 + 击杀 + 剩余基地。",
+  "intro_message": "Endless bounties. Hold all lanes; score = waves + kills + remaining base HP.",
+  "intro_message_cn": "无尽悬赏。守住三岔口；得分 = 波数 + 击杀 + 剩余基地。",
   "waves": []
 }

@@ -28,7 +28,7 @@ func _initialize() -> void:
 	_check(data.guild_defs["iron"]["name_cn"] == "铁誓会", "Chinese guild display name loaded")
 	_check(data.guild_defs["iron"]["tiers"][2]["rank_gate"] == 1, "guild rank gate loaded")
 	_check(int(data.guild_defs["iron"]["tiers"][1]["cap"]) == 3, "Iron tier 1 cap loaded")
-	_check(int(data.guild_defs["verdant"]["tiers"][2]["cap"]) == 3, "Verdant tier 2 cap loaded")
+	_check(int(data.guild_defs["verdant"]["tiers"][1]["cap"]) == 2 and int(data.guild_defs["verdant"]["tiers"][2]["cap"]) == 2, "Verdant tier 1/2 caps loaded")
 	_check(int(data.guild_defs["arcane"]["tiers"][0]["cap"]) == 2, "Arcane tier 0 cap loaded")
 	_check(is_equal_approx(float(data.guild_defs["iron"]["t3_bonus"].get("hp_mult", 0.0)), 1.10), "Iron T3 HP bonus loaded")
 	_check(is_equal_approx(float(data.guild_defs["verdant"]["t3_bonus"].get("damage_mult", 0.0)), 1.10), "Verdant T3 damage bonus loaded")

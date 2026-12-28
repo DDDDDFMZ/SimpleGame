@@ -1,15 +1,15 @@
 {
   "id": "contract_05",
   "contract": 5,
-  "name": "Greycrow's End: The Marsh Ledger",
-  "name_cn": "灰鸦终局：雾沼账簿",
-  "brief": "The ledgers lead into the marsh. Red Banner, noble retainers and something older are waiting. Your old guild calls in every favor.",
-  "brief_cn": "账簿指向雾沼深处。赤旗团、贵族私兵，还有更古老的东西在等着。你的旧职工会要你把这些年的人情一次用尽。",
+  "name": "Act I Finale: Outer Soul-Pact Reckoning",
+  "name_cn": "第一幕终局：外环魂契清算",
+  "brief": "The outer altar bleeds mist into the marsh—this is Act I's finale. Spend every guild favor to break Red Banner's seal, before the Sunken White Crown stirs.",
+  "brief_cn": "外环祭坛渗出雾潮，第一幕终局在此。旧职会押上所有人情，助你斩断赤旗外环血契——但白冠沉都的第一道封门才刚松动。",
   "map": "res://data/maps/mistmarsh_road.json",
   "mode": "defense",
   "base_hp": 20,
   "base_damage": 1,
-  "starting_gold": 240,
+  "starting_gold": 252,
   "stipend": 6.0,
   "star_thresholds": [
     12,
@@ -20,13 +20,13 @@
     "verdant",
     "arcane"
   ],
-  "intro_message": "The final contract. Three roads, old debts, and the marsh watching.",
-  "intro_message_cn": "最后一份委托。三条路、旧债，还有雾沼在看着。",
+  "intro_message": "Act I Finale. Three lanes, old debts, and an outer seal cracking open.",
+  "intro_message_cn": "第一幕终局：三条暗道齐开，旧债今夜清算，留心祭坛裂响。",
   "waves": [
     {
       "time": 20,
-      "message": "Wave 1: marsh outriders",
-      "message_cn": "第 1 波：雾沼游骑",
+      "message": "Wave 1: Outer altar pickets — black fog spills from cracked stone.",
+      "message_cn": "第 1 波：外环祭坛裂出黑雾，赤旗游骑抢先试探北林与中桥。",
       "spawns": [
         {"unit": "swordsman", "count": 3, "route": "enemy_north"},
         {"unit": "archer", "count": 2, "route": "enemy_mid"},
@@ -36,8 +36,8 @@
     },
     {
       "time": 70,
-      "message": "Wave 2: three roads",
-      "message_cn": "第 2 波：三路并进",
+      "message": "Wave 2: Three lanes open — marsh fog hides flankers on every approach.",
+      "message_cn": "第 2 波：三路并进！南路弓哨配合中路盗贼，切防高危后排失守。",
       "spawns": [
         {"unit": "spearman", "count": 3, "route": "enemy_north"},
         {"unit": "rogue", "count": 2, "route": "enemy_mid"},
@@ -48,8 +48,8 @@
     },
     {
       "time": 120,
-      "message": "Wave 3: hired steel",
-      "message_cn": "第 3 波：雇佣钢铁",
+      "message": "Wave 3: Hired steel and cold fire — use spears against knights, rogues against mages.",
+      "message_cn": "第 3 波：重骑配术士推进，矛兵破甲抗骑，盗贼绕后切法师。",
       "spawns": [
         {"unit": "knight", "count": 1, "route": "enemy_north"},
         {"unit": "mage", "count": 1, "route": "enemy_mid"},
@@ -60,11 +60,12 @@
     },
     {
       "time": 175,
-      "message": "Wave 4: the marsh answers",
-      "message_cn": "第 4 波：雾沼回应",
+      "message": "Wave 4: The marsh answers! Split mages push north and mid; bows sweep south.",
+      "message_cn": "第 4 波：雾沼共鸣！双线法师分压北林与中桥，三名弓手沿南沼扫射，勿令溅射成灾。",
       "spawns": [
         {"unit": "rogue", "count": 3, "route": "enemy_north"},
-        {"unit": "mage", "count": 2, "route": "enemy_mid"},
+        {"unit": "mage", "count": 1, "route": "enemy_north"},
+        {"unit": "mage", "count": 1, "route": "enemy_mid"},
         {"unit": "archer", "count": 3, "route": "enemy_south"},
         {"unit": "mage", "count": 1, "elite": true, "target": true, "route": "enemy_mid"}
       ],
@@ -72,8 +73,8 @@
     },
     {
       "time": 230,
-      "message": "Wave 5: noble retainers",
-      "message_cn": "第 5 波：贵族私兵",
+      "message": "Wave 5: Noble retainers arrive to silence witnesses before dawn.",
+      "message_cn": "第 5 波：灰港贵族私兵赶来灭口！天亮前必须顶住三路合围。",
       "spawns": [
         {"unit": "knight", "count": 2, "route": "enemy_north"},
         {"unit": "swordsman", "count": 3, "route": "enemy_mid"},
@@ -84,8 +85,8 @@
     },
     {
       "time": 285,
-      "message": "Wave 6: the marsh ledger",
-      "message_cn": "第 6 波：雾沼账簿",
+      "message": "Wave 6: The altar shatters—yet a pale crown echoes below: this was only the first seal!",
+      "message_cn": "第 6 波：外环祭坛将碎，地底却传来白冠回响——这不过是沉都的第一道封印！（第二幕伏笔）",
       "spawns": [
         {"unit": "knight", "count": 1, "route": "enemy_north"},
         {"unit": "mage", "count": 2, "route": "enemy_mid"},

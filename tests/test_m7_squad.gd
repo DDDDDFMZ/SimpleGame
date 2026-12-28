@@ -48,7 +48,7 @@ func _test_mixed_speed_and_slots() -> void:
 	_check(sim.squads.size() == 1, "one selection creates one grid group")
 	var squad: Dictionary = sim.squads.values()[0] if not sim.squads.is_empty() else {}
 	_check(int(squad.get("member_ids", []).size()) == 3, "all selected units join the group")
-	_check(is_equal_approx(float(squad.get("speed_cap", 0.0)), 30.0), "group speed uses the slowest member")
+	_check(is_equal_approx(float(squad.get("speed_cap", 0.0)), 35.0), "group speed uses the slowest member")
 	_check(float(squad.get("anchor_s", 0.0)) > 0.0, "group moves on the same tick")
 	var slots := 0
 	for u in sim.units:
@@ -105,12 +105,12 @@ func _test_member_death_updates_speed() -> void:
 		sim.tick()
 	sim.queue_move_squad([fast.id, slow.id], Vector2(700, 450))
 	sim.tick()
-	_check(is_equal_approx(float(sim.squads.values()[0].get("speed_cap", 0.0)), 30.0), "group starts at the slowest member")
+	_check(is_equal_approx(float(sim.squads.values()[0].get("speed_cap", 0.0)), 35.0), "group starts at the slowest member")
 	sim._apply_damage(slow, 99999.0, BattleSim.ENEMY)
 	sim.tick()
 	_check(sim.squads.size() == 1, "group survives a member death")
 	if not sim.squads.is_empty():
-		_check(is_equal_approx(float(sim.squads.values()[0].get("speed_cap", 0.0)), 90.0), "group speed rises after the slow member dies")
+		_check(is_equal_approx(float(sim.squads.values()[0].get("speed_cap", 0.0)), 82.0), "group speed rises after the slow member dies")
 
 
 func _test_retaliation_and_ranged_assist() -> void:

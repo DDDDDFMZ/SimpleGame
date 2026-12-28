@@ -179,9 +179,11 @@ func attack_interval(u: SimUnit) -> float:
 func perform_attack(u: SimUnit, target: SimUnit) -> void:
 	var mult := damage_multiplier(u, u.attack_type, u.passive, target)
 	var dmg := u.damage * mult
+	var did_charge := false
 	if u.has_ability("charge") and not u.charge_used:
 		dmg *= float(sim.data.get_balance("charge_damage_mult", 2.0))
 		u.charge_used = true
+		did_charge = true
 	var ctx := {"target_armor": target.armor_type, "target_attack": target.attack_type, "stationary_time": u.stationary_time}
 	dmg = _apply_modifiers(u, "damage_dealt", dmg, ctx)
 	dmg *= sim.map_nav.elevation_advantage(u.pos, target.pos)
@@ -191,10 +193,19 @@ func perform_attack(u: SimUnit, target: SimUnit) -> void:
 		u.concealed = false
 		u.reveal_until = sim.elapsed + sim.ambush_reveal_time
 		sim.emit_event("ambush_triggered", u.pos, {"attacker_id": u.id, "target_id": target.id, "damage": dmg})
+	sim.emit_event("unit_attacked", u.pos, {
+		"source_id": u.id,
+		"target_id": target.id,
+		"source_def_id": u.def_id,
+		"attack_type": u.attack_type,
+		"passive": u.passive,
+		"team": u.team,
+		"is_charge": did_charge,
+	})
 	if u.projectile_speed > 0.0:
 		_spawn_projectile(u, target, dmg)
 	else:
-		apply_damage(target, dmg, u.team, u.id)
+		apply_damage(target, dmg, u.team, u.id, did_charge, false)
 
 
 func damage_multiplier(attacker: SimUnit, attack_type: String, source_passive: String, target: SimUnit) -> float:
@@ -278,20 +289,32 @@ func _apply_splash(p: SimProjectile, primary: SimUnit) -> void:
 		if not e.alive or e.id == primary.id:
 			continue
 		var mult := damage_multiplier(null, String(p.attack_type), String(p.source_passive), e)
-		apply_damage(e, float(p.source_damage) * mult * ratio, int(p.team), int(p.source_id))
+		apply_damage(e, float(p.source_damage) * mult * ratio, int(p.team), int(p.source_id), false, true)
 
 
-func apply_damage(target: SimUnit, amount: float, source_team: int, source_id: int = -1) -> void:
+func apply_damage(target: SimUnit, amount: float, source_team: int, source_id: int = -1, is_charge: bool = false, is_splash: bool = false) -> void:
 	if not target.alive:
 		return
 	var incoming_attack := ""
+	var source_def_id := ""
 	if source_id >= 0:
 		var src: SimUnit = sim._unit_by_id(source_id)
 		if src != null:
 			incoming_attack = src.attack_type
+			source_def_id = src.def_id
 	var final_amount := maxf(0.0, _apply_modifiers(target, "damage_taken", amount, {"incoming_attack": incoming_attack}))
 	target.hp -= final_amount
-	sim.emit_event("unit_damaged", target.pos, {"target_id": target.id, "source_id": source_id, "amount": final_amount, "team": target.team})
+	sim.emit_event("unit_damaged", target.pos, {
+		"target_id": target.id,
+		"source_id": source_id,
+		"amount": final_amount,
+		"team": target.team,
+		"source_def_id": source_def_id,
+		"attack_type": incoming_attack,
+		"is_charge": is_charge,
+		"is_splash": is_splash,
+		"target_def_id": target.def_id,
+	})
 	if source_id >= 0:
 		target.last_attacker_id = source_id
 		target.last_hit_time = sim.elapsed
@@ -303,7 +326,14 @@ func apply_damage(target: SimUnit, amount: float, source_team: int, source_id: i
 		target.alive = false
 		sim.economy.on_unit_killed(target, source_team)
 		sim.snapshot_builder.mark_stats_dirty()
-		sim.emit_event("unit_killed", target.pos, {"target_id": target.id, "def_id": target.def_id, "team": target.team, "source_team": source_team})
+		sim.emit_event("unit_killed", target.pos, {
+			"target_id": target.id,
+			"def_id": target.def_id,
+			"team": target.team,
+			"source_team": source_team,
+			"is_target": target.is_target,
+			"is_elite": target.is_elite,
+		})
 
 
 func check_base_arrival(u: SimUnit) -> void:

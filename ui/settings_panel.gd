@@ -20,6 +20,13 @@ var _fullscreen_btn: CheckButton
 var _station_box: VBoxContainer
 var _formation_btn: Button
 var _path_label: Label
+var _master_slider: HSlider
+var _master_val: Label
+var _bgm_slider: HSlider
+var _bgm_val: Label
+var _sfx_slider: HSlider
+var _sfx_val: Label
+var _mute_btn: CheckButton
 
 
 func _ready() -> void:
@@ -183,6 +190,63 @@ func _build_ui() -> void:
 		l.text = line
 		ctrl_tab.add_child(l)
 
+	# Audio tab (index 3)
+	var audio_tab := VBoxContainer.new()
+	audio_tab.name = "音频"
+	audio_tab.add_theme_constant_override("separation", 8)
+	_tabs.add_child(audio_tab)
+
+	var master_row := _make_volume_row("主音量", func(v: float) -> void:
+		SettingsService.set_master_volume(v)
+		_master_val.text = "%d%%" % int(round(v * 100.0))
+	)
+	_master_slider = master_row["slider"]
+	_master_val = master_row["label"]
+	audio_tab.add_child(master_row["node"])
+
+	var bgm_row := _make_volume_row("背景音乐 (BGM)", func(v: float) -> void:
+		SettingsService.set_bgm_volume(v)
+		_bgm_val.text = "%d%%" % int(round(v * 100.0))
+	)
+	_bgm_slider = bgm_row["slider"]
+	_bgm_val = bgm_row["label"]
+	audio_tab.add_child(bgm_row["node"])
+
+	var sfx_row := _make_volume_row("音效 / 界面 (SFX)", func(v: float) -> void:
+		SettingsService.set_sfx_volume(v)
+		_sfx_val.text = "%d%%" % int(round(v * 100.0))
+	)
+	_sfx_slider = sfx_row["slider"]
+	_sfx_val = sfx_row["label"]
+	audio_tab.add_child(sfx_row["node"])
+
+	var opt_row := HBoxContainer.new()
+	opt_row.add_theme_constant_override("separation", 10)
+	audio_tab.add_child(opt_row)
+	_mute_btn = CheckButton.new()
+	_mute_btn.text = "静音"
+	_mute_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mute_btn.toggled.connect(func(on: bool) -> void:
+		SettingsService.set_muted(on)
+	)
+	opt_row.add_child(_mute_btn)
+
+	var test_btn := Button.new()
+	test_btn.text = "试听音效"
+	test_btn.custom_minimum_size = Vector2(110.0, 22.0)
+	test_btn.pressed.connect(func() -> void:
+		var audio := get_node_or_null("/root/AudioService")
+		if audio != null:
+			audio.play_ui("ui_click")
+	)
+	opt_row.add_child(test_btn)
+
+	var audio_hint := Label.new()
+	audio_hint.text = "音量与静音即时生效，并自动保存在设置文件中。"
+	audio_hint.add_theme_color_override("font_color", AppThemeScript.TEXT_MUTED)
+	audio_hint.add_theme_font_size_override("font_size", 7)
+	audio_tab.add_child(audio_hint)
+
 	# Footer
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 8)
@@ -210,7 +274,7 @@ func _build_ui() -> void:
 
 
 func open(p_tab: int = 0) -> void:
-	tab = clampi(p_tab, 0, 2)
+	tab = clampi(p_tab, 0, 3)
 	_tabs.current_tab = tab
 	station_order = SettingsService.station_order(GameState.default_station_order())
 	_refresh_values()
@@ -232,6 +296,43 @@ func _refresh_values() -> void:
 	_scale_val.text = "%.2f× (%d×%d)" % [sc, int(1280 * sc), int(720 * sc)]
 	_fullscreen_btn.set_pressed_no_signal(SettingsService.is_fullscreen())
 	_formation_btn.text = "自动（按职业前后排）" if SettingsService.formation_mode() == "auto" else "自定义（按站位顺序）"
+	if _master_slider != null:
+		var mv := SettingsService.get_master_volume()
+		_master_slider.set_value_no_signal(mv)
+		_master_val.text = "%d%%" % int(round(mv * 100.0))
+	if _bgm_slider != null:
+		var bv := SettingsService.get_bgm_volume()
+		_bgm_slider.set_value_no_signal(bv)
+		_bgm_val.text = "%d%%" % int(round(bv * 100.0))
+	if _sfx_slider != null:
+		var sv := SettingsService.get_sfx_volume()
+		_sfx_slider.set_value_no_signal(sv)
+		_sfx_val.text = "%d%%" % int(round(sv * 100.0))
+	if _mute_btn != null:
+		_mute_btn.set_pressed_no_signal(SettingsService.is_muted())
+
+
+func _make_volume_row(label_text: String, on_changed: Callable) -> Dictionary:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var lbl := Label.new()
+	lbl.text = label_text
+	lbl.custom_minimum_size = Vector2(124.0, 20.0)
+	row.add_child(lbl)
+	var slider := HSlider.new()
+	slider.min_value = 0.0
+	slider.max_value = 1.0
+	slider.step = 0.05
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.value_changed.connect(on_changed)
+	row.add_child(slider)
+	var val := Label.new()
+	val.custom_minimum_size = Vector2(44.0, 20.0)
+	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	val.add_theme_color_override("font_color", AppThemeScript.TEXT_BLUE)
+	row.add_child(val)
+	return {"node": row, "slider": slider, "label": val}
 
 
 func _rebuild_station_rows() -> void:

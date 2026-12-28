@@ -1,34 +1,36 @@
-# SimpleGame
+# SimpleGame — 《灰港契约：雾潮纪元》
 
-俯视网格地形自动推兵 + 冒险者公会经营原型。设计文档在 [Docs/README.md](Docs/README.md)。
+俯视网格地形自动推兵 + 冒险者公会经营游戏（Godot 4.7，`640×360` 像素视口）。完整设计文档见 [Docs/README.md](Docs/README.md)。
 
-## 当前状态
+## 当前版本：v1.0.0（第一幕完整版）
 
-M8.6+ 架构重构（源码 0.8.9）：保留全部 M8.6 玩法与向后兼容性（存档 v7、设置 v2、v1/v2/v3 地图），完成分层网格地图、模块化模拟层、可替换渲染层与原生 `Control` UI 重构。
+`v1.0.0` 标志第一幕《灰港魂账》达到可玩、可发布的初步里程碑，包含完整的 5 节点委托战役 + 无尽悬赏模式、像素美术表现、原创原型音乐/音效系统、分层网格地形与双轨寻路、以及自动化 QA 回归门禁（保持对存档 v7、设置 v2、v1–v4 地图的向后兼容）。
 
-- 分层网格与曲线扩展（v4 地图）：支持 `ground` / `elevation`+`ramp` / `cover` / `regions` 分层与可选 `splines` 样条（同时兼容 v1/v2/v3 地图），`MapRenderer` 基于 `TileMapLayer` + `Line2D` 可替换渲染，配套 `tools/bake_tilemap_to_json.gd`
-- 双轨寻路与整组编队：`AStarGrid2D`（玩家整组大路径）+ 缓存 Dijkstra `FlowField`（敌军/推线），高地优势判定，64px `SpatialGrid` 空间哈希；保留自动/自定义编队与窄桥纵队/宽地展开
-- 模块化 `BattleSim`：`sim/models/` 类型化模型 + `sim/systems/` 五个零 SceneTree 子系统（经济/波次/编队/战斗/快照），支持 `UnitModifier`、多基地胜负、`BattleEvent` 结构化事件队列与低频快照脏标记缓存
-- 表现层与输入：`InputMap` 动作绑定（含显式 `keycode`）、随机战斗种子（可覆写）、`SIM_CODES` 结构化消息码、单位与投射物 60Hz+ 帧间插值
-- 原生 `Control` UI：`ui/theme/app_theme.gd` 全局主题、`view/minimap_widget.gd` 独立小地图组件；关卡选择、出身、设置、出征、战斗 HUD 与地图编辑器均迁移至原生控件布局
-- 基础设施加固：`SaveService` 原子写入（临时文件+校验+备份轮换）、`GameState` 分版本迁移链、`MapPalette` LRU 缓存上限、`GameData` 统一 schema 校验
+### 核心特性
+
+- **世界观与第一幕战役**：三幕长篇叙事框架（第一幕《灰港魂账》5 关 + 无尽悬赏，为第二幕《沉都雾渊》预留伏笔）；三旧职出身（铁誓旧部 / 绿荫巡林客 / 星环游学者）、三大协会（T0–T3 进阶 + 全军 T3 加成）、两大派系委托方（王冠派 / 自由港同盟 + 商约与派系支援预选/局内召唤）。
+- **分层网格与三路新图**：v4 分层地图架构（`ground` / `elevation`+`ramp` / `cover` / `regions` + 可选 `splines`，兼容 v1/v2/v3），包含 `greyhaven_road.json`、`mistmarsh_road.json` 与节点 4 专属三路双渡口地图 `ledger_causeway.json`（《界港魂账堤道》）；`MapRenderer` 基于 `TileMapLayer` + 实时崖壁/岸线/路缘/桥栏过渡层渲染。
+- **双轨寻路与编队修复**：`AStarGrid2D`（玩家整组大路径）+ 缓存 Dijkstra `FlowField`（敌军/多路线检查点），64px `SpatialGrid` 空间哈希，自动/自定义编队与窄桥纵队/宽地展开；`v1.0.0` 包含**窄桥拐角防卡死修复**（`MapNav.sample_flow_target()` 狭窄通道中心漏斗引导、`_try_step()` 最小位移校验、前瞻避让抑制与净空优先角度扫描）。
+- **沉浸式像素美术与 VFX**：13 个兵种 `4×4` 原创像素精灵表、`unit_sprite.gdshader`（四色阶阵营换色/受击闪白/草丛隐蔽半透）、地形 4 变体、`64×64` 像素营地与受损态、池化 `VfxLayer`（投射物与战斗特效对象池 + 镜头微震）、倒角中世纪暗石板 UI 主题。
+- **音频系统与 Google Flow Music 管线**：`AudioService`（Deck A/B 交叉淡入、暂停 LowPass 与闪避、16 SFX + 4 UI 对象池与节流）、`default_bus_layout.tres`（Master Limiter / BGM LowPass / SFX Compressor）、7 首无缝循环 OGG BGM/过场音 + 34 组（39 个）WAV 音效，设置面板新增 **`音频`** 页签；附 Google Flow Music (Lyria 4) 分轨提示词 [Docs/audio_google_flow_prompts.md](Docs/audio_google_flow_prompts.md) 与 `tools/import_flow_bgm.py` 一键响度标准化导入脚本。在 `--headless` 无头模式下自动切换 `MODE_HEADLESS` 安全静音，无 WASAPI 报错或资源泄漏。
+- **模块化模拟层与 QA 门禁**：零 SceneTree 的 `sim/models/` 与 `sim/systems/` 五子系统（经济/波次/编队/战斗/快照）、`InputMap` 动作绑定、原生 `Control` UI、原子写入存档与迁移链、以及 `tools/run_qa_gate.ps1` 一键严格回归门禁。
 
 ## 运行
 
-直接运行根目录导出的独立程序（不纳入 Git）：
+直接运行 Release 压缩包或根目录导出的独立程序（不纳入 Git）：
 
 ```bash
 .\SimpleGame.exe
 .\SimpleGame.exe --map-editor
 ```
 
-从源码运行：
+从源码运行（Godot 4.7）：
 
 ```bash
 "D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --path .
 ```
 
-地图编辑器：
+打开网格地图编辑器：
 
 ```bash
 "D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --path . --map-editor
@@ -42,94 +44,80 @@ M8.6+ 架构重构（源码 0.8.9）：保留全部 M8.6 玩法与向后兼容�
 | Alt+1-8 | 下一出生口招募 |
 | Q/E | 切换出生口 |
 | 左键/拖框 | 选择单位；Shift 加选 |
-| 右键地面 | 移动选中单位（移动优先，途中可攻击射程内目标） |
+| 右键地面（点击） | 移动选中单位（移动优先，途中可攻击射程内目标） |
+| 右键按住拖动 | 锚点拖动地图（不包含小地图） |
 | Shift+右键 | 设置当前出生口集结点 |
 | H / R | 驻守 / 返回集结点 |
 | 滚轮 / - / = | 缩放镜头 |
-| F / A-D-W-S / Home | 跟随/平移/回基地 |
+| F / A-D-W-S / Home | 跟随 / 平移 / 回基地 |
 | B / T / Space / Esc | 协会 / 派系支援 / 暂停菜单 / 打开暂停菜单 |
 | F1 / F2 | 战地指南（←/→ 翻页）/ 首局步骤 |
-| O（关卡选择/暂停菜单） | 设置：默认缩放、窗口缩放/全屏、站位顺序、自动/自定义编队 |
-| S（关卡选择） | 存档/备份/新存档 |
+| O（关卡选择/暂停菜单） | 设置：默认缩放、窗口缩放/全屏、站位顺序、自动/自定义编队、**音频**（总音量/BGM/SFX/静音） |
+| S（关卡选择） | 存档 / 备份 / 新存档 |
 | F3（调试版） | 地图编辑器 |
 
-**先做**：首次启动选旧职 -> 委托树节点 1（旧职工会）-> B 打开协会（出身协会已免费 T0）-> 1 招募 -> Shift+右键设集结点 -> 击杀悬赏目标 -> 功勋达标后晋级声望。每个节点先确认/配置出征；节点 2 后开其他协会/贵族；节点 4 选王冠/自由港；委托方 R1+ 战斗内按 `T` 召唤本派系支援。
+**先做**：首次启动选旧职 -> 委托树节点 1（旧职工会）-> `B` 打开协会（出身协会已免费 T0）-> `1` 招募 -> `Shift+右键` 设集结点 -> 击杀悬赏目标 -> 功勋达标后晋级声望。每个节点先在出征面板确认委托方/商约/支援；节点 2 后开放其余协会与贵族势力；节点 4 选择王冠派或自由港同盟；委托方 R1+ 战斗内按 `T` 召唤本派系支援。
 
-## 测试
+## 测试与 QA 门禁
 
-```bash
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_data.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m4_sim.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_sim.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_meta.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m6.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m7_capacity.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m7_camera.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m7_pause.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m7_save.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_settings.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m7_squad.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m7_focus.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m8_origin.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m8_factions.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m8_charter.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m8_contracts.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m8_campaign.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m8_progression.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m8_mapdata.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m8_nav.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m8_formation.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m8_movement.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m8_terrain.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m8_prep.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m9_architecture.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_flow.gd
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/autoplay.gd -- --origin=iron_veteran
+一键运行完整 QA 门禁（数据校验 + 全量 27 项无头测试 + 三出身自动试玩 + 零错误/零泄漏扫描 + 可选导出冒烟）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/run_qa_gate.ps1 -WithExportSmoke
 ```
 
-自动试玩（M8.6，所有出生口，节点 4 选王冠，未用支援/商约）：铁誓 12/28/2/10/13、绿荫 11/24/13/14/10、星环 10/15/11/10/9（节点 1-5 基地剩余）；无尽 24/23/22 波。真人待验证。
-参数：`--origin=iron_veteran|verdant_ranger|arcane_scholar`；`--patron=crown|freeports|none`；`--term=gold|supply|dock`（自由港）。
-
-音频：项目驱动已设为 `Dummy`（当前无音频），不会再触发 Windows WASAPI 的 GetBufferSize/Start failed；外部若强制真实驱动可加 `--audio-driver Dummy`。
-
-数据校验：
+单独校验数据或跑自动试玩：
 
 ```bash
-"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tools/validate_data.gd
+"D:/Godot_v4.7/Godot_v4.7-stable_win64_console.exe" --headless --path . --script tools/validate_data.gd
+"D:/Godot_v4.7/Godot_v4.7-stable_win64_console.exe" --headless --path . --script tests/autoplay.gd -- --origin=iron_veteran
 ```
+
+自动试玩基线（v1.0.0，节点 4 选王冠，未用支援/商约）：
+- 铁誓旧部：节点 1–5 基地剩余 `14 / 24 / 20 / 16 / 20`，无尽 `22` 波
+- 绿荫巡林客：节点 1–5 基地剩余 `13 / 23 / 14 / 17 / 20`，无尽 `22` 波
+- 星环游学者：节点 1–5 基地剩余 `14 / 23 / 7 / 12 / 10`，无尽 `22` 波
+
+音频驱动说明：工程已配置真实音频总线 `default_bus_layout.tres`（`44100 Hz`）；在无头/CI 环境（`--headless`）下 `AudioService` 会自动切换 `MODE_HEADLESS`，若在无声卡环境下运行带界面版本，可追加 `--audio-driver Dummy`。
 
 数值编辑见 [Docs/11-数值表与调参.md](Docs/11-数值表与调参.md)；地图格式/编辑器见 [Docs/12-地图格式与编辑器.md](Docs/12-地图格式与编辑器.md)。
 
 ## 目录
 
 ```text
-autoload/              GameState + SaveService + SettingsService
-data/units.json        职业数值/中文名/碰撞箱/站位顺序
-data/guilds.json       协会定位/解锁/T0-T3
-data/balance.json      经济/声望/编队/伏击/支援/索敌全局数值
-data/terrain.json      地形字符/可走/代价/速度/伤害/隐蔽
-data/counters.json     攻型×甲型克制
-data/maps/*.json       v3 网格地形（terrain/bases/spawns/props）
-data/campaign.json     5 节点委托树/发布方/协会解锁
-data/levels/           5 委托 + 无尽
-main/level_select.*    关卡选择/存档备份/设置入口
-main/map_editor.*      调试网格地图编辑器
-sim/                   纯逻辑模拟层 + GameData/MapData/MapNav/Formation/SpatialGrid
-sim/models/            类型化模型（BaseState/SquadState/UnitModifier/BattleEvent/BattleCommand）
-sim/systems/           五个零 SceneTree 子系统（经济/波次/编队/战斗/快照）
-tools/                 data 校验与 bake_tilemap_to_json.gd
-ui/theme/              全局 AppTheme 字体与配色主题
-ui/settings_panel.*    共享设置模态
-ui/expedition_panel.*  出征准备面板
-ui/ui_text.gd          攻/甲/职业/被动/SIM_CODES 中文标签
-view/                  HUD/2D 地图/相机/单位
-view/map_renderer.gd   可替换 TileMapLayer + Line2D 地图渲染器
-view/minimap_widget.gd 独立地形小地图组件
-scenes/battle.tscn     战斗场景
-tests/                 数据/图/路径/编队/设置/存档/暂停/试玩/截图
-Docs/                  完整 GDD
+LICENSE                  MIT License（源代码与工程工具）
+LICENSE-ASSETS.md        CC BY-NC-SA 4.0（原创美术、音频、剧情与关卡设计）
+default_bus_layout.tres  Godot 音频总线布局（Master/BGM/SFX/UI）
+assets/art/              像素精灵、营地道具、投射物、色板、注册表与 shader
+assets/audio/            7 首 OGG BGM/过场音 + 39 个 WAV SFX
+autoload/                GameState + SaveService + SettingsService + AudioService
+data/                    units/guilds/balance/terrain/counters/audio/origins/factions/campaign JSON
+data/maps/               v3 网格地形（greyhaven_road / mistmarsh_road / ledger_causeway）
+data/levels/             第一幕 5 委托 + 无尽
+main/                    关卡选择/存档备份/设置入口、调试网格地图编辑器
+scenes/battle.*          战斗场景与控制器
+sim/                     纯逻辑模拟层 + GameData/MapData/MapNav/Formation/SpatialGrid
+sim/models/              类型化模型（BaseState/SquadState/UnitModifier/BattleEvent/BattleCommand）
+sim/systems/             五个零 SceneTree 子系统（经济/波次/编队/战斗/快照）
+tools/                   数据校验、run_qa_gate.ps1、像素/音频生成与 Google Flow BGM 导入工具
+ui/                      AppTheme 全局主题、设置（含音频页签）/出身/出征面板、中文标签
+view/                    HUD、TileMapLayer 地图渲染、池化 VFX 层、小地图组件、相机/单位视图
+tests/                   27 项无头自动化测试 + 三出身自动试玩
+Docs/                    完整 GDD、世界观与剧情、Google Flow 音频提示词、项目组协作规范
 ```
 
-## 下一步（M8.6+）
+## 开源协议 / License
 
-中期地图/弧线/多交汇、英雄凯尔上场、战斗内每路线独立派系、多基地/玩家编辑器、2.5D 装饰高度、晋升数值与契约事件、0.9.0 试玩包。
+本项目采用**双协议（Dual Licensing）**开源，详见 [LICENSE](LICENSE) 与 [LICENSE-ASSETS.md](LICENSE-ASSETS.md)：
+
+- **源代码与工程工具**：**MIT License**（见 [LICENSE](LICENSE)）— 可自由使用、修改与分发（含商用），需保留版权声明。
+- **原创美术、音频、世界观/剧情与关卡设计**：**CC BY-NC-SA 4.0**（署名-非商业性使用-相同方式共享 4.0 国际，见 [LICENSE-ASSETS.md](LICENSE-ASSETS.md)）— 允许非商业分享与二创，需署名并沿用相同协议共享。
+
+Copyright (c) 2026 DDDDDFMZ. 本项目使用 Godot Engine 4.7（MIT License）构建。
+
+## 后续路线图（M8.7+ / 第二幕《沉都雾渊》）
+
+- 第二幕剧情与地图：潮汐圣堂、雾沼魔物、多基地前哨（`sunken_causeway_basin`）
+- 英雄凯尔（`hero_commander`）上场、局内升级与战术号令
+- 美术 P3（开源点阵中文字体、9-Slice UI 边框、招募卡肖像）
+- 音频 Phase 2（用 Google Flow Music / Lyria 4 正式替换原型 BGM）

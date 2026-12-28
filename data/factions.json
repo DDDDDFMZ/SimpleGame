@@ -2,8 +2,8 @@
   "crown": {
     "name_cn": "王冠派",
     "short_cn": "王冠",
-    "identity_cn": "秩序与旧王庭",
-    "description_cn": "旧王国的旗子已经褪色，但账本还在。完成委托、击杀悬赏、少折人手会得到他们的信任。",
+    "identity_cn": "旧庭律令与白冠遗账",
+    "description_cn": "旧王旗已褪色，可白冠暗账仍在。清悬赏、少折损，旧庭会借调王庭精锐相助。",
     "sort_order": 0,
     "ranks": [
       {
@@ -32,8 +32,8 @@
   "freeports": {
     "name_cn": "自由港同盟",
     "short_cn": "自由港",
-    "identity_cn": "商约与自治",
-    "description_cn": "码头不认王冠，只认潮水和契约。金币效率、低成本阵容、后续清剿魔物会得到他们的信任。",
+    "identity_cn": "港约银权与潮汐商路",
+    "description_cn": "码头不拜王冠，只认潮水与契约。控成本、守商路，商盟会放开军需与渡口。",
     "sort_order": 1,
     "contracts": [
       {

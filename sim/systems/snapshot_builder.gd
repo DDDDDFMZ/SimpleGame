@@ -326,6 +326,9 @@ func build_projectiles() -> Array:
 			"team": p.team,
 			"pos": [p.pos.x, p.pos.y],
 			"target_id": p.target_id,
+			"attack_type": p.attack_type,
+			"source_passive": p.source_passive,
+			"source_id": p.source_id,
 		})
 	return projectile_data
 

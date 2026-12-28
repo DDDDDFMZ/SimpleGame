@@ -23,3 +23,6 @@ tools/gh/
 # Temporary debug scripts
 tests/debug_*.gd
 tests/debug_*.gd.uid
+
+# Raw AI concept art (never commit/bundle raw inputs)
+tools/art_raw/

@@ -20,6 +20,7 @@ func _initialize() -> void:
 	_test_snapshot_caching(data)
 	_test_base_entry_no_oscillation(data)
 	_test_enemy_area_checkpoints(data)
+	_test_narrow_bridge_corner_crossing(data)
 	await _test_hud_button_reuse()
 	await _test_rmb_anchor_drag()
 	if failures == 0:
@@ -401,3 +402,64 @@ func _test_rmb_anchor_drag() -> void:
 
 	scene.queue_free()
 	await process_frame
+
+
+func _test_narrow_bridge_corner_crossing(data: GameData) -> void:
+	var level := {
+		"name": "Bridge Corner Test",
+		"map": "res://data/maps/ledger_causeway.json",
+		"available_guilds": ["iron", "verdant", "arcane"],
+		"waves": [],
+	}
+	var sim := BattleSim.new(109, 20, 1, level, false, {}, data)
+	var enemy_specs := [
+		["swordsman", "enemy_bridge_main", Vector2(845.0, 319.2)],
+		["swordsman", "enemy_bridge_main", Vector2(850.0, 330.0)],
+		["knight", "enemy_bridge_main", Vector2(845.0, 281.0)],
+		["swordsman", "enemy_ridge_flank", Vector2(845.0, 155.5)],
+	]
+	var enemies: Array = []
+	for spec in enemy_specs:
+		sim._spawn_unit(BattleSim.ENEMY, String(spec[1]), String(spec[0]), false, false, 0, true)
+		var e: SimUnit = sim.units[sim.units.size() - 1]
+		e.set_position(spec[2])
+		e.checkpoint_index = 1
+		enemies.append(e)
+
+	# Keep enemies out of combat with player squad by using a separate sim for player crossings
+	for _i in range(260):
+		sim.tick()
+	var stuck_enemies := 0
+	for idx in range(enemies.size()):
+		var e: SimUnit = enemies[idx]
+		if e.alive and e.pos.x >= 720.0:
+			stuck_enemies += 1
+			printerr("DEBUG stuck enemy #%d route=%s pos=%s stuck=%.2f" % [idx, e.route_id, str(e.pos), e.stuck_time])
+	_check(stuck_enemies == 0, "all 4 bridge-corner enemies cross narrow bridges cleanly")
+
+	var psim := BattleSim.new(110, 20, 1, level, false, {}, data)
+	var squad_defs := ["swordsman", "royal_knight", "archer", "catapult"]
+	var squad_ids: Array = []
+	var squad_units: Array = []
+	for i in range(squad_defs.size()):
+		psim._spawn_unit(BattleSim.PLAYER, "north_bridge", String(squad_defs[i]), false, false, 0, true)
+		var u: SimUnit = psim.units[psim.units.size() - 1]
+		u.set_position(Vector2(690.0 - float(i) * 18.0, 300.0 + float((i % 2) * 14 - 7)))
+		squad_ids.append(u.id)
+		squad_units.append(u)
+	psim.queue_move_squad(squad_ids, Vector2(1050.0, 300.0))
+
+	psim._spawn_unit(BattleSim.PLAYER, "north_bridge", "royal_knight", false, false, 0, true)
+	var wide_knight: SimUnit = psim.units[psim.units.size() - 1]
+	wide_knight.set_position(Vector2(720.0, 150.0))
+	psim.queue_move_squad([wide_knight.id], Vector2(900.0, 150.0))
+
+	for _i in range(360):
+		psim.tick()
+	var stuck_squad := 0
+	for u in squad_units:
+		if u.pos.x <= 880.0:
+			stuck_squad += 1
+			printerr("DEBUG stuck squad %s pos=%s stuck=%.2f" % [u.def_id, str(u.pos), u.stuck_time])
+	_check(stuck_squad == 0, "player squad (incl. royal_knight & catapult) crosses 2-cell bridge cleanly")
+	_check(wide_knight.pos.x > 860.0, "wide royal_knight crosses 1-cell north bridge cleanly (x=%.1f)" % wide_knight.pos.x)

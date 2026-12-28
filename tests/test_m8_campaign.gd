@@ -1,11 +1,14 @@
 extends SceneTree
 
 var failures := 0
-var had_save := false
-var original_save := ""
+const TEST_SAVE_PATH := "user://test_m8_campaign_save.json"
+const TEST_BACKUP_DIR := "user://test_m8_campaign_backups"
+const TEST_CORRUPT_DIR := "user://test_m8_campaign_corrupt"
+var _prev_save_service: Node = null
 
 
 func _initialize() -> void:
+	_cleanup_temp()
 	var data := GameData.new()
 	if not data.load_all():
 		printerr("GameData failed to load")
@@ -20,17 +23,19 @@ func _initialize() -> void:
 	_check(data.campaign_edges.size() == 5, "five tree edges")
 	_check((data.campaign_nodes[4]["allowed_patrons"] as Array).has("freeports"), "noble node allows free ports")
 
-	var save_path := "user://save.json"
-	had_save = FileAccess.file_exists(save_path)
-	if had_save:
-		original_save = FileAccess.get_file_as_string(save_path)
-
 	var gs := root.get_node_or_null("GameState")
 	if gs == null:
 		_check(false, "GameState autoload present")
-		_finish(save_path)
+		_finish()
 		return
 	await process_frame
+	var save_script: Script = load("res://autoload/save_service.gd")
+	var isolated_save: Node = save_script.new()
+	isolated_save.name = "IsolatedSaveService"
+	isolated_save.configure_paths(TEST_SAVE_PATH, TEST_BACKUP_DIR, TEST_CORRUPT_DIR)
+	root.add_child(isolated_save)
+	_prev_save_service = gs.save_service_override
+	gs.save_service_override = isolated_save
 	gs.origin_chosen = true
 	gs.factions_unlocked = false
 	gs.selected_patron = ""
@@ -70,22 +75,33 @@ func _initialize() -> void:
 	_check(select_scene.pending_contract_id == 0, "closing the expedition panel cancels")
 	select_scene.queue_free()
 
-	_finish(save_path)
+	_finish()
 
 
-func _finish(save_path: String) -> void:
-	if had_save:
-		var file := FileAccess.open(save_path, FileAccess.WRITE)
-		file.store_string(original_save)
-		file.close()
-	else:
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
+func _finish() -> void:
+	var gs := root.get_node_or_null("GameState")
+	if gs != null:
+		gs.save_service_override = _prev_save_service
+	_cleanup_temp()
 	if failures == 0:
 		print("M8 CAMPAIGN TESTS PASS")
 		quit(0)
 	else:
 		printerr("M8 CAMPAIGN TESTS FAIL: %d" % failures)
 		quit(1)
+
+
+func _cleanup_temp() -> void:
+	if FileAccess.file_exists(TEST_SAVE_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SAVE_PATH))
+	for dir_path in [TEST_BACKUP_DIR, TEST_CORRUPT_DIR]:
+		var abs_dir := ProjectSettings.globalize_path(dir_path)
+		if DirAccess.dir_exists_absolute(abs_dir):
+			var d := DirAccess.open(dir_path)
+			if d != null:
+				for f in d.get_files():
+					DirAccess.remove_absolute(ProjectSettings.globalize_path(dir_path + "/" + f))
+			DirAccess.remove_absolute(abs_dir)
 
 
 func _check(condition: bool, message: String) -> void:
