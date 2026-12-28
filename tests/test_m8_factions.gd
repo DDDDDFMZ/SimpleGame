@@ -11,7 +11,6 @@ func _initialize() -> void:
 		return
 	_check(data.faction_defs.size() == 2, "two factions loaded")
 	_check(data.faction_order.has("crown") and data.faction_order.has("freeports"), "faction order loaded")
-	await _test_patron_panel()
 	await _test_level_select_gate()
 
 	if failures == 0:
@@ -30,19 +29,8 @@ func _check(condition: bool, message: String) -> void:
 		printerr("FAIL: " + message)
 
 
-func _test_patron_panel() -> void:
-	var panel = load("res://ui/patron_panel.tscn").instantiate()
-	root.add_child(panel)
-	await process_frame
-	panel.open(1, "")
-	_check(panel.visible, "patron panel opens")
-	_check(panel.faction_ids.size() == 2, "patron panel lists two factions")
-	panel.close()
-	_check(not panel.visible, "patron panel cancels")
-	panel.queue_free()
-
-
 func _test_level_select_gate() -> void:
+	await process_frame
 	var gs := root.get_node_or_null("GameState")
 	if gs == null:
 		_check(false, "GameState autoload present")

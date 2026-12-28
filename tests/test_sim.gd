@@ -65,7 +65,7 @@ func _test_hud_input() -> void:
 	var hud := BattleHUD.new()
 	hud.size = Vector2(640, 360)
 	root.add_child(hud)
-	hud.snapshot = {
+	hud.update_snapshot({
 		"catalog": [
 			{"id": "swordsman", "name": "剑士", "cost": 30, "pop": 1, "unlocked": true, "requirement": "", "role": "vanguard", "attack_type": "melee", "armor_type": "heavy"},
 		],
@@ -84,42 +84,41 @@ func _test_hud_input() -> void:
 		"world_height": 900.0,
 		"units": [],
 		"map": {"edges": [], "nodes": []},
-	}
-	hud.active_route = 0
-	hud.panel_open = false
+	}, 0)
 
 	var spawned: Array = []
 	hud.spawn_requested.connect(func(def_id: String) -> void: spawned.append(def_id))
-	_click(hud, Vector2(40.0, 330.0))
+	hud.card_buttons[0].emit_signal("pressed")
 	_check(spawned == ["swordsman"], "HUD card click requests spawn")
 
 	var clicks: Array = []
 	hud.minimap_clicked.connect(func(world_pos: Vector2) -> void: clicks.append(world_pos))
-	_click(hud, Vector2(590.0, 40.0))
+	_mm_click(hud.minimap_widget, Vector2(120.0, 34.0))
 	_check(clicks.size() == 1, "HUD minimap click sends world point")
 
 	var selections: Array = []
 	hud.minimap_select.connect(func(rect: Rect2, additive: bool) -> void: selections.append(rect))
-	_press(hud, Vector2(490.0, 30.0))
-	_motion(hud, Vector2(570.0, 60.0))
-	_release(hud, Vector2(570.0, 60.0))
+	_mm_press(hud.minimap_widget, Vector2(20.0, 24.0))
+	_mm_motion(hud.minimap_widget, Vector2(100.0, 54.0))
+	_mm_release(hud.minimap_widget, Vector2(100.0, 54.0))
 	_check(selections.size() == 1 and selections[0].size.x > 0.0, "HUD minimap drag sends world rect")
 
 	var orders: Array = []
 	hud.minimap_order.connect(func(world_pos: Vector2, shift: bool) -> void: orders.append(shift))
-	_right_click(hud, Vector2(590.0, 40.0), true)
+	_mm_right_click(hud.minimap_widget, Vector2(120.0, 34.0), true)
 	_check(orders.size() == 1 and bool(orders[0]), "HUD minimap right click requests rally")
 
-	hud.panel_open = true
+	hud.toggle_panel()
 	var guild_actions: Array = []
 	hud.guild_action_requested.connect(func(guild_id: String) -> void: guild_actions.append(guild_id))
-	_click(hud, Vector2(200.0, 140.0))
+	hud.guild_buttons[0].emit_signal("pressed")
 	_check(guild_actions == ["iron"], "HUD guild row requests guild action")
 
 	var promotions: Array = []
 	hud.promote_requested.connect(func() -> void: promotions.append(true))
-	_click(hud, Vector2(450.0, 94.0))
+	hud.promote_btn.emit_signal("pressed")
 	_check(promotions.size() == 1, "HUD promote button requests promotion")
+	hud.close_panel()
 
 	var zoom: Array = []
 	hud.zoom_requested.connect(func(delta: float) -> void: zoom.append(delta))
@@ -127,7 +126,7 @@ func _test_hud_input() -> void:
 	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
 	wheel.pressed = true
 	wheel.position = Vector2(300.0, 150.0)
-	hud._gui_input(wheel)
+	hud.world_input_layer.gui_input.emit(wheel)
 	_check(zoom.size() == 1 and float(zoom[0]) > 0.0, "HUD wheel requests zoom")
 
 	hud.snapshot["station_order"] = ["swordsman", "archer", "mage"]
@@ -139,9 +138,45 @@ func _test_hud_input() -> void:
 	var order_changes: Array = []
 	hud.station_order_changed.connect(func(order: Array) -> void: order_changes.append(order))
 	hud.open_station_order()
-	_click(hud, hud._station_down_rect(0).get_center())
+	hud.station_down_buttons[0].emit_signal("pressed")
 	_check(order_changes.size() == 1 and String(order_changes[0][0]) == "archer", "station order UI reorders classes")
 	hud.queue_free()
+
+
+func _mm_click(widget: Control, pos: Vector2) -> void:
+	_mm_press(widget, pos)
+	_mm_release(widget, pos)
+
+
+func _mm_press(widget: Control, pos: Vector2) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = true
+	event.position = pos
+	widget._gui_input(event)
+
+
+func _mm_release(widget: Control, pos: Vector2) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = false
+	event.position = pos
+	widget._gui_input(event)
+
+
+func _mm_motion(widget: Control, pos: Vector2) -> void:
+	var event := InputEventMouseMotion.new()
+	event.position = pos
+	widget._gui_input(event)
+
+
+func _mm_right_click(widget: Control, pos: Vector2, shift: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_RIGHT
+	event.pressed = true
+	event.shift_pressed = shift
+	event.position = pos
+	widget._gui_input(event)
 
 
 func _test_camera() -> void:

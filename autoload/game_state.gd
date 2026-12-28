@@ -116,48 +116,70 @@ func _load() -> void:
 	_apply_loaded(loaded)
 
 
+const CURRENT_SAVE_VERSION := 7
+
+
 func _migrate_loaded(loaded: Dictionary) -> Dictionary:
-	var loaded_version := int(loaded.get("version", 1))
-	if loaded_version < 4:
-		var merged := _defaults()
-		for key in merged:
-			if loaded.has(key):
-				merged[key] = loaded[key]
-		merged["version"] = 4
-		loaded = merged
-		loaded_version = 4
-	if loaded_version < 5:
-		var merged_v5 := _defaults()
-		for key in merged_v5:
-			if not loaded.has(key):
-				loaded[key] = merged_v5[key]
-		if not loaded.has("origin_id") or String(loaded.get("origin_id", "")) == "":
-			loaded["origin_id"] = String(merged_v5["origin_id"])
-		# Existing saves keep the current Iron Oath opening; don't prompt.
-		loaded["origin_chosen"] = true
-		loaded["version"] = 5
-		loaded_version = 5
-	if loaded_version < 6:
-		var merged_v6 := _defaults()
-		for key in merged_v6:
-			if not loaded.has(key):
-				loaded[key] = merged_v6[key]
-		# Legacy saves had no faction layer; clearing C3 (endless) unlocks it.
-		loaded["factions_unlocked"] = bool(loaded.get("endless_unlocked", false))
-		loaded["version"] = 6
-		loaded_version = 6
-	if loaded_version < 7:
-		var merged_v7 := _defaults()
-		for key in merged_v7:
-			if not loaded.has(key):
-				loaded[key] = merged_v7[key]
-		var favor: Dictionary = loaded.get("guild_favor", {})
-		for guild_id in favor:
-			favor[guild_id] = mini(_favor_max_points(), int(favor[guild_id]) * 2)
-		loaded["guild_favor"] = favor
-		loaded["hero_level"] = maxi(1, int(loaded.get("hero_level", 1)))
-		loaded["hero_xp"] = maxi(0, int(loaded.get("hero_xp", 0)))
-		loaded["version"] = 7
+	var result := loaded.duplicate(true)
+	var ver := int(result.get("version", 1))
+	while ver < CURRENT_SAVE_VERSION:
+		if ver < 4:
+			result = _migrate_to_v4(result)
+		elif ver == 4:
+			result = _migrate_to_v5(result)
+		elif ver == 5:
+			result = _migrate_to_v6(result)
+		elif ver == 6:
+			result = _migrate_to_v7(result)
+		ver = int(result.get("version", CURRENT_SAVE_VERSION))
+	return result
+
+
+func _migrate_to_v4(loaded: Dictionary) -> Dictionary:
+	var merged := _defaults()
+	for key in merged:
+		if loaded.has(key):
+			merged[key] = loaded[key]
+	merged["version"] = 4
+	return merged
+
+
+func _migrate_to_v5(loaded: Dictionary) -> Dictionary:
+	var merged := _defaults()
+	for key in merged:
+		if not loaded.has(key):
+			loaded[key] = merged[key]
+	if not loaded.has("origin_id") or String(loaded.get("origin_id", "")) == "":
+		loaded["origin_id"] = String(merged["origin_id"])
+	# Existing saves keep the current Iron Oath opening; don't prompt.
+	loaded["origin_chosen"] = true
+	loaded["version"] = 5
+	return loaded
+
+
+func _migrate_to_v6(loaded: Dictionary) -> Dictionary:
+	var merged := _defaults()
+	for key in merged:
+		if not loaded.has(key):
+			loaded[key] = merged[key]
+	# Legacy saves had no faction layer; clearing C3 (endless) unlocks it.
+	loaded["factions_unlocked"] = bool(loaded.get("endless_unlocked", false))
+	loaded["version"] = 6
+	return loaded
+
+
+func _migrate_to_v7(loaded: Dictionary) -> Dictionary:
+	var merged := _defaults()
+	for key in merged:
+		if not loaded.has(key):
+			loaded[key] = merged[key]
+	var favor: Dictionary = loaded.get("guild_favor", {})
+	for guild_id in favor:
+		favor[guild_id] = mini(_favor_max_points(), int(favor[guild_id]) * 2)
+	loaded["guild_favor"] = favor
+	loaded["hero_level"] = maxi(1, int(loaded.get("hero_level", 1)))
+	loaded["hero_xp"] = maxi(0, int(loaded.get("hero_xp", 0)))
+	loaded["version"] = 7
 	return loaded
 
 

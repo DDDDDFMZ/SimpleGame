@@ -31,75 +31,71 @@ const REQUIRED_FACTION_FIELDS := [
 ]
 const REQUIRED_FACTION_RANK_FIELDS := ["trust", "gold", "pop", "support_slots", "text"]
 const REQUIRED_FACTION_CONTRACT_FIELDS := ["id", "text", "gold", "pop", "cost_mult"]
-const REQUIRED_BALANCE := [
-	"base_pop", "pop_per_rank", "promo_kills", "promo_cost",
-	"wave_gold_base", "wave_gold_per_wave", "target_gold",
-	"bounty_ratio", "elite_bounty_ratio", "favor_level_thresholds",
-	"favor_level_hp_damage", "favor_level_cost", "hero_xp_base",
-	"hero_xp_growth", "hero_max_level", "hero_xp_first_base",
-	"hero_xp_per_star", "hero_xp_per_tier", "hero_xp_per_new_star",
-	"endless_budget_base",
-	"endless_budget_per_wave", "endless_budget_quadratic",
-	"road_slot_width", "road_slot_padding", "squad_spacing",
-	"squad_slot_tolerance", "squad_regroup_distance",
-	"assist_radius", "vision_radius", "target_range_mult", "threat_memory",
-	"lateral_speed", "ambush_setup_time", "ambush_detect_radius",
-	"ambush_damage_mult", "ambush_reveal_time", "formation_slot_gap",
-	"formation_row_gap", "formation_edge_margin", "formation_lookahead",
-	"formation_refresh", "formation_slow_floor", "formation_max_frontage",
-	"formation_regroup_distance", "local_avoid_radius", "local_avoid_weight",
-	"stuck_sidestep_time", "stuck_rejoin_time", "base_arrival_padding",
-]
-const NUMERIC_BALANCE := [
-	"base_pop", "pop_per_rank", "wave_gold_base", "wave_gold_per_wave",
-	"target_gold", "bounty_ratio", "elite_bounty_ratio",
-	"favor_level_hp_damage", "favor_level_cost",
-	"hero_xp_base", "hero_xp_growth", "hero_max_level",
-	"hero_xp_first_base", "hero_xp_per_star", "hero_xp_per_tier",
-	"hero_xp_per_new_star",
-	"endless_budget_base", "endless_budget_per_wave", "endless_budget_quadratic",
-	"road_slot_width", "road_slot_padding", "squad_spacing",
-	"squad_slot_tolerance", "squad_regroup_distance",
-	"assist_radius", "vision_radius", "elite_base_damage",
-	"shield_wall_ranged_mult", "armor_pierce_heavy_mult",
-	"siege_master_heavy_mult", "backstab_ranged_mult",
-	"volley_interval_mult", "charge_damage_mult", "splash_ratio",
-	"splash_radius", "threshold_2", "threshold_3",
-	"road_capacity_px_per_unit", "road_capacity_max", "station_spacing",
-	"target_range_mult", "threat_memory", "lateral_speed",
-	"ambush_setup_time", "ambush_detect_radius", "ambush_damage_mult",
-	"ambush_reveal_time", "formation_slot_gap", "formation_row_gap",
-	"formation_edge_margin", "formation_lookahead", "formation_refresh",
-	"formation_slow_floor", "formation_max_frontage",
-	"formation_regroup_distance", "local_avoid_radius", "local_avoid_weight",
-	"stuck_sidestep_time", "stuck_rejoin_time", "base_arrival_padding",
-]
-const ARRAY_BALANCE := ["promo_kills", "promo_cost", "favor_level_thresholds"]
-const KNOWN_BALANCE := [
-	"base_pop", "pop_per_rank", "promo_kills", "promo_cost",
-	"wave_gold_base", "wave_gold_per_wave", "target_gold",
-	"bounty_ratio", "elite_bounty_ratio", "favor_level_thresholds",
-	"favor_level_hp_damage", "favor_level_cost", "hero_xp_base",
-	"hero_xp_growth", "hero_max_level", "hero_xp_first_base",
-	"hero_xp_per_star", "hero_xp_per_tier", "hero_xp_per_new_star",
-	"endless_budget_base",
-	"endless_budget_per_wave", "endless_budget_quadratic",
-	"road_slot_width", "road_slot_padding", "squad_spacing",
-	"squad_slot_tolerance", "squad_regroup_distance",
-	"assist_radius", "vision_radius", "elite_base_damage",
-	"shield_wall_ranged_mult", "armor_pierce_heavy_mult",
-	"siege_master_heavy_mult", "backstab_ranged_mult",
-	"volley_interval_mult", "charge_damage_mult", "splash_ratio",
-	"splash_radius", "threshold_2", "threshold_3",
-	"road_capacity_px_per_unit", "road_capacity_max", "station_spacing",
-	"target_range_mult", "threat_memory", "lateral_speed",
-	"ambush_setup_time", "ambush_detect_radius", "ambush_damage_mult",
-	"ambush_reveal_time", "formation_slot_gap", "formation_row_gap",
-	"formation_edge_margin", "formation_lookahead", "formation_refresh",
-	"formation_slow_floor", "formation_max_frontage",
-	"formation_regroup_distance", "local_avoid_radius", "local_avoid_weight",
-	"stuck_sidestep_time", "stuck_rejoin_time", "base_arrival_padding",
-]
+const BALANCE_SCHEMA := {
+	"base_pop": {"type": "number", "required": true},
+	"pop_per_rank": {"type": "number", "required": true},
+	"promo_kills": {"type": "array", "required": true},
+	"promo_cost": {"type": "array", "required": true},
+	"wave_gold_base": {"type": "number", "required": true},
+	"wave_gold_per_wave": {"type": "number", "required": true},
+	"target_gold": {"type": "number", "required": true},
+	"bounty_ratio": {"type": "number", "required": true},
+	"elite_bounty_ratio": {"type": "number", "required": true},
+	"favor_level_thresholds": {"type": "array", "required": true},
+	"favor_level_hp_damage": {"type": "number", "required": true},
+	"favor_level_cost": {"type": "number", "required": true},
+	"hero_xp_base": {"type": "number", "required": true},
+	"hero_xp_growth": {"type": "number", "required": true},
+	"hero_max_level": {"type": "number", "required": true},
+	"hero_xp_first_base": {"type": "number", "required": true},
+	"hero_xp_per_star": {"type": "number", "required": true},
+	"hero_xp_per_tier": {"type": "number", "required": true},
+	"hero_xp_per_new_star": {"type": "number", "required": true},
+	"endless_budget_base": {"type": "number", "required": true},
+	"endless_budget_per_wave": {"type": "number", "required": true},
+	"endless_budget_quadratic": {"type": "number", "required": true},
+	"road_slot_width": {"type": "number", "required": true},
+	"road_slot_padding": {"type": "number", "required": true},
+	"squad_spacing": {"type": "number", "required": true},
+	"squad_slot_tolerance": {"type": "number", "required": true},
+	"squad_regroup_distance": {"type": "number", "required": true},
+	"assist_radius": {"type": "number", "required": true},
+	"vision_radius": {"type": "number", "required": true},
+	"target_range_mult": {"type": "number", "required": true},
+	"threat_memory": {"type": "number", "required": true},
+	"lateral_speed": {"type": "number", "required": true},
+	"ambush_setup_time": {"type": "number", "required": true},
+	"ambush_detect_radius": {"type": "number", "required": true},
+	"ambush_damage_mult": {"type": "number", "required": true},
+	"ambush_reveal_time": {"type": "number", "required": true},
+	"formation_slot_gap": {"type": "number", "required": true},
+	"formation_row_gap": {"type": "number", "required": true},
+	"formation_edge_margin": {"type": "number", "required": true},
+	"formation_lookahead": {"type": "number", "required": true},
+	"formation_refresh": {"type": "number", "required": true},
+	"formation_slow_floor": {"type": "number", "required": true},
+	"formation_max_frontage": {"type": "number", "required": true},
+	"formation_regroup_distance": {"type": "number", "required": true},
+	"local_avoid_radius": {"type": "number", "required": true},
+	"local_avoid_weight": {"type": "number", "required": true},
+	"stuck_sidestep_time": {"type": "number", "required": true},
+	"stuck_rejoin_time": {"type": "number", "required": true},
+	"base_arrival_padding": {"type": "number", "required": true},
+	"elite_base_damage": {"type": "number", "required": false},
+	"shield_wall_ranged_mult": {"type": "number", "required": false},
+	"armor_pierce_heavy_mult": {"type": "number", "required": false},
+	"siege_master_heavy_mult": {"type": "number", "required": false},
+	"backstab_ranged_mult": {"type": "number", "required": false},
+	"volley_interval_mult": {"type": "number", "required": false},
+	"charge_damage_mult": {"type": "number", "required": false},
+	"splash_ratio": {"type": "number", "required": false},
+	"splash_radius": {"type": "number", "required": false},
+	"threshold_2": {"type": "number", "required": false},
+	"threshold_3": {"type": "number", "required": false},
+	"road_capacity_px_per_unit": {"type": "number", "required": false},
+	"road_capacity_max": {"type": "number", "required": false},
+	"station_spacing": {"type": "number", "required": false},
+}
 
 var units_path: String = UNITS_PATH
 var guilds_path: String = GUILDS_PATH
@@ -854,29 +850,29 @@ func _validate() -> void:
 	for unlock in unlock_guilds:
 		if not campaign_nodes.has(int(unlock.get("after_node", 0))):
 			errors.append("%s: unlock references unknown node %d" % [campaign_path, int(unlock.get("after_node", 0))])
-	for key in REQUIRED_BALANCE:
-		if not balance.has(key):
-			errors.append("%s: missing key %s" % [balance_path, key])
+	for schema_key in BALANCE_SCHEMA:
+		var spec: Dictionary = BALANCE_SCHEMA[schema_key]
+		if bool(spec.get("required", false)) and not balance.has(schema_key):
+			errors.append("%s: missing key %s" % [balance_path, schema_key])
+		if balance.has(schema_key):
+			var field_type := String(spec.get("type", "number"))
+			var val: Variant = balance[schema_key]
+			if field_type == "number":
+				if not (val is int or val is float):
+					errors.append("%s: %s must be numeric" % [balance_path, schema_key])
+			elif field_type == "array":
+				if not (val is Array):
+					errors.append("%s: %s must be an array" % [balance_path, schema_key])
+				elif (val as Array).is_empty():
+					errors.append("%s: %s must not be empty" % [balance_path, schema_key])
+				else:
+					for item in val:
+						if not (item is int or item is float) or int(item) <= 0:
+							errors.append("%s: %s must contain positive numbers" % [balance_path, schema_key])
+							break
 	for key in balance:
-		if not KNOWN_BALANCE.has(String(key)):
+		if not BALANCE_SCHEMA.has(String(key)):
 			errors.append("%s: unknown key %s" % [balance_path, String(key)])
-	for key in NUMERIC_BALANCE:
-		if balance.has(key):
-			var numeric_value: Variant = balance[key]
-			if not (numeric_value is int or numeric_value is float):
-				errors.append("%s: %s must be numeric" % [balance_path, key])
-	for key in ARRAY_BALANCE:
-		if balance.has(key):
-			var array_value: Variant = balance[key]
-			if not (array_value is Array):
-				errors.append("%s: %s must be an array" % [balance_path, key])
-			elif (array_value as Array).is_empty():
-				errors.append("%s: %s must not be empty" % [balance_path, key])
-			else:
-				for item in array_value:
-					if not (item is int or item is float) or int(item) <= 0:
-						errors.append("%s: %s must contain positive numbers" % [balance_path, key])
-						break
 	for attack_type in VALID_ATTACK_TYPES:
 		if not counters.has(attack_type):
 			errors.append("%s: missing attack_type %s" % [counters_path, attack_type])

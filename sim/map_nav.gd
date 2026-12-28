@@ -1,9 +1,9 @@
 class_name MapNav
 extends RefCounted
 
-## Pure grid navigation. The sim owns one MapNav per battle. It provides
-## clearance-aware A*, walkability queries, and cached spawn routes. No
-## SceneTree/NavigationServer dependency.
+## Dual-track pure grid navigation (no SceneTree/NavigationServer dependency):
+## 1. Player squads: Godot C++ AStarGrid2D with clearance-aware weights + smoothing.
+## 2. Enemies/base push: cached Dijkstra FlowField per target base set for O(1) steering.
 
 const CARDINALS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 const DIAGONALS := [Vector2i(1, 1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(-1, -1)]
@@ -18,6 +18,8 @@ var walkable: PackedByteArray = PackedByteArray()
 var cost: PackedFloat32Array = PackedFloat32Array()
 var clearance: PackedFloat32Array = PackedFloat32Array()
 var route_cache: Dictionary = {}
+var flow_cache: Dictionary = {}
+var _astar_cache: Dictionary = {}
 var path_call_count: int = 0
 var last_path_cells: int = 0
 
@@ -31,6 +33,13 @@ func _init(p_map: MapData, p_defs: RefCounted = null) -> void:
 	_build()
 
 
+func rebuild_dynamic() -> void:
+	route_cache.clear()
+	flow_cache.clear()
+	_astar_cache.clear()
+	_build()
+
+
 func _build() -> void:
 	var total := cols * rows
 	walkable.resize(total)
@@ -39,8 +48,9 @@ func _build() -> void:
 	for y in range(rows):
 		for x in range(cols):
 			var idx := y * cols + x
-			var ch := map.cell_char(Vector2i(x, y))
-			var is_walkable: bool = defs.is_walkable_char(ch)
+			var cell := Vector2i(x, y)
+			var ch := map.cell_char(cell)
+			var is_walkable: bool = defs.is_walkable_char(ch) and not map.is_dynamic_blocked(cell)
 			walkable[idx] = 1 if is_walkable else 0
 			cost[idx] = defs.nav_cost(ch) if is_walkable else 999.0
 			clearance[idx] = 0.0
@@ -95,9 +105,32 @@ func _build_clearance() -> void:
 				dist[nidx] = nd
 				queue.append(nidx)
 	for i in range(total):
-		# A blocked-cell center is one half cell from the actual edge; the
-		# subtraction keeps a one-cell bridge at roughly its real half width.
+		# Keeps a one-cell bridge at roughly its real half width.
 		clearance[i] = maxf(0.0, (dist[i] - 0.5) * cell_size)
+
+
+func _get_astar_grid(radius: float, clearance_weight: float) -> AStarGrid2D:
+	var key := "%.1f:%.2f" % [radius, clearance_weight]
+	if _astar_cache.has(key):
+		return _astar_cache[key]
+	var grid := AStarGrid2D.new()
+	grid.region = Rect2i(0, 0, cols, rows)
+	grid.cell_size = Vector2(cell_size, cell_size)
+	grid.offset = Vector2(cell_size * 0.5, cell_size * 0.5)
+	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	grid.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	grid.update()
+	for y in range(rows):
+		for x in range(cols):
+			var idx := y * cols + x
+			var cell := Vector2i(x, y)
+			if walkable[idx] == 0 or clearance[idx] + 0.01 < radius * 0.6:
+				grid.set_point_solid(cell, true)
+			else:
+				var penalty := maxf(0.0, 24.0 - clearance[idx]) * clearance_weight
+				grid.set_point_weight_scale(cell, maxf(0.1, cost[idx] + penalty))
+	_astar_cache[key] = grid
+	return grid
 
 
 func is_walkable_cell(cell: Vector2i) -> bool:
@@ -135,6 +168,12 @@ func speed_mult_at(pos: Vector2) -> float:
 
 func damage_mult_at(pos: Vector2) -> float:
 	return float(defs.damage_mult(terrain_char_at(pos)))
+
+
+func elevation_advantage(attacker_pos: Vector2, target_pos: Vector2) -> float:
+	if map.elevation_at_world(attacker_pos) > map.elevation_at_world(target_pos):
+		return maxf(1.0, damage_mult_at(attacker_pos))
+	return 1.0
 
 
 func concealment_at(pos: Vector2) -> bool:
@@ -186,35 +225,55 @@ func find_path(from_world: Vector2, to_world: Vector2, radius: float = 6.0, clea
 	if start == goal:
 		last_path_cells = 1
 		return PackedVector2Array([start_pos, goal_pos])
+	start.x = clampi(start.x, 0, cols - 1)
+	start.y = clampi(start.y, 0, rows - 1)
+	goal.x = clampi(goal.x, 0, cols - 1)
+	goal.y = clampi(goal.y, 0, rows - 1)
+
+	var grid := _get_astar_grid(radius, clearance_weight)
+	var id_path: Array[Vector2i] = grid.get_id_path(start, goal)
+	if id_path.is_empty():
+		last_path_cells = 0
+		return PackedVector2Array()
+	last_path_cells = id_path.size()
+	var points := PackedVector2Array()
+	for cell in id_path:
+		points.append(cell_center(cell))
+	points[0] = start_pos
+	points[points.size() - 1] = goal_pos
+	return _smooth(points, radius)
+
+
+func get_flow_field(target_key: String, goal_positions: Array) -> Dictionary:
+	if flow_cache.has(target_key):
+		return flow_cache[target_key]
 	var total := cols * rows
-	var g := PackedFloat32Array()
-	g.resize(total)
-	for i in range(total):
-		g[i] = INF
-	var came := PackedInt32Array()
-	came.resize(total)
-	for i in range(total):
-		came[i] = -1
-	var closed := PackedByteArray()
-	closed.resize(total)
+	var integration := PackedFloat32Array()
+	integration.resize(total)
+	integration.fill(INF)
+	var vectors := PackedVector2Array()
+	vectors.resize(total)
+	vectors.fill(Vector2.ZERO)
+
 	var heap_cells: Array = []
-	var heap_prio: Array = []
-	var start_idx := start.y * cols + start.x
-	var goal_idx := goal.y * cols + goal.x
-	g[start_idx] = 0.0
-	_heap_push(heap_cells, heap_prio, start_idx, _heuristic(start, goal))
-	var found := false
-	while not heap_cells.is_empty():
-		var current := _heap_pop(heap_cells, heap_prio)
-		if closed[current] != 0:
+	var heap_prios: Array = []
+	for raw_pos in goal_positions:
+		var pos: Vector2 = snap_to_walkable(Vector2(raw_pos), 6.0)
+		var cell := map.world_to_cell(pos)
+		if cell.x < 0 or cell.y < 0 or cell.x >= cols or cell.y >= rows:
 			continue
-		closed[current] = 1
-		if current == goal_idx:
-			found = true
-			break
+		var idx := cell.y * cols + cell.x
+		if integration[idx] > 0.0:
+			integration[idx] = 0.0
+			_heap_push(heap_cells, heap_prios, idx, 0.0)
+
+	while not heap_cells.is_empty():
+		var current := _heap_pop(heap_cells, heap_prios)
+		var cur_cost := integration[current]
 		var cx := current % cols
 		var cy := int(current / cols)
-		for offset_value in CARDINALS + DIAGONALS:
+		var cur_cell := Vector2i(cx, cy)
+		for offset_value in CARDINALS:
 			var offset: Vector2i = offset_value
 			var nx := cx + offset.x
 			var ny := cy + offset.y
@@ -223,40 +282,49 @@ func find_path(from_world: Vector2, to_world: Vector2, radius: float = 6.0, clea
 			var nidx := ny * cols + nx
 			if walkable[nidx] == 0:
 				continue
-			var diagonal := offset.x != 0 and offset.y != 0
-			if diagonal and (not is_walkable_cell(Vector2i(cx + offset.x, cy)) or not is_walkable_cell(Vector2i(cx, cy + offset.y))):
+			if not map.can_step_elevation(cur_cell, Vector2i(nx, ny)):
 				continue
-			var cell_clearance := clearance[nidx]
-			if cell_clearance + 0.01 < radius * 0.6:
+			var penalty := maxf(0.0, 20.0 - clearance[nidx]) * 0.08
+			var nc := cur_cost + cost[nidx] + penalty
+			if nc + 0.001 < integration[nidx]:
+				integration[nidx] = nc
+				_heap_push(heap_cells, heap_prios, nidx, nc)
+
+	for y in range(rows):
+		for x in range(cols):
+			var idx := y * cols + x
+			if walkable[idx] == 0 or integration[idx] == INF or integration[idx] <= 0.0:
 				continue
-			var step_cost := cost[nidx] * (SQRT2 if diagonal else 1.0)
-			# Penalize low-clearance cells so the group prefers open ground,
-			# while still allowing a bridge when it is the only connection.
-			var penalty := maxf(0.0, 24.0 - cell_clearance) * clearance_weight
-			var ng := g[current] + step_cost + penalty
-			if ng + 0.0001 < g[nidx]:
-				g[nidx] = ng
-				came[nidx] = current
-				var h := _heuristic(Vector2i(nx, ny), goal)
-				_heap_push(heap_cells, heap_prio, nidx, ng + h)
-	if not found:
-		last_path_cells = 0
-		return PackedVector2Array()
-	var cells: Array[Vector2i] = []
-	var cur := goal_idx
-	while cur != -1:
-		cells.append(Vector2i(cur % cols, int(cur / cols)))
-		if cur == start_idx:
-			break
-		cur = came[cur]
-	cells.reverse()
-	last_path_cells = cells.size()
-	var points := PackedVector2Array()
-	for cell in cells:
-		points.append(cell_center(cell))
-	points[0] = start_pos
-	points[points.size() - 1] = goal_pos
-	return _smooth(points, radius)
+			var best_val := integration[idx]
+			var best_dir := Vector2.ZERO
+			for offset_value in CARDINALS + DIAGONALS:
+				var offset: Vector2i = offset_value
+				var nx := x + offset.x
+				var ny := y + offset.y
+				if nx < 0 or ny < 0 or nx >= cols or ny >= rows:
+					continue
+				var diagonal := offset.x != 0 and offset.y != 0
+				if diagonal and (not is_walkable_cell(Vector2i(x + offset.x, y)) or not is_walkable_cell(Vector2i(x, y + offset.y))):
+					continue
+				var nidx := ny * cols + nx
+				if integration[nidx] < best_val:
+					best_val = integration[nidx]
+					best_dir = Vector2(float(offset.x), float(offset.y)).normalized()
+			vectors[idx] = best_dir
+
+	var field := {"integration": integration, "vectors": vectors}
+	flow_cache[target_key] = field
+	return field
+
+
+func sample_flow_direction(field: Dictionary, world_pos: Vector2) -> Vector2:
+	var vectors: PackedVector2Array = field.get("vectors", PackedVector2Array())
+	if vectors.is_empty():
+		return Vector2.ZERO
+	var cell := map.world_to_cell(world_pos)
+	if cell.x < 0 or cell.y < 0 or cell.x >= cols or cell.y >= rows:
+		return Vector2.ZERO
+	return vectors[cell.y * cols + cell.x]
 
 
 func _smooth(points: PackedVector2Array, radius: float) -> PackedVector2Array:
@@ -292,12 +360,6 @@ func _line_clear(a: Vector2, b: Vector2, radius: float) -> bool:
 		if not is_circle_walkable(a.lerp(b, t), radius):
 			return false
 	return true
-
-
-func _heuristic(a: Vector2i, b: Vector2i) -> float:
-	var dx := absi(a.x - b.x)
-	var dy := absi(a.y - b.y)
-	return float(maxi(dx, dy)) + (SQRT2 - 1.0) * float(mini(dx, dy))
 
 
 func _heap_push(cells: Array, prios: Array, idx: int, prio: float) -> void:

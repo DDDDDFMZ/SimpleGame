@@ -19,6 +19,7 @@ const MAX_ROAD_WIDTH := 200.0
 const MIN_NODE_GAP := 20.0
 const LEGACY_BASE_RADIUS := 30.0
 const TerrainDefsScript := preload("res://sim/terrain_defs.gd")
+const LegacyMapConverterScript := preload("res://sim/legacy_map_converter.gd")
 
 var version: int = 3
 var source_version: int = 3
@@ -29,8 +30,27 @@ var world_width: float = DEFAULT_WORLD_WIDTH
 var world_height: float = DEFAULT_WORLD_HEIGHT
 var cell_size: float = DEFAULT_CELL_SIZE
 
+const GROUND_OPEN := 0
+const GROUND_ROAD := 1
+const GROUND_SWAMP := 2
+const GROUND_WATER := 3
+const GROUND_BRIDGE := 4
+
+const COVER_NONE := 0
+const COVER_GRASS := 1
+const COVER_FOREST := 2
+const COVER_DENSE_FOREST := 3
+const COVER_ROCK := 4
+
 var terrain_rows: Array = []
 var terrain_defs: RefCounted
+var ground_cells: PackedByteArray = PackedByteArray()
+var elevation_cells: PackedByteArray = PackedByteArray()
+var ramp_cells: PackedByteArray = PackedByteArray()
+var cover_cells: PackedByteArray = PackedByteArray()
+var dynamic_blocked: PackedByteArray = PackedByteArray()
+var splines: Array = []
+var regions: Array = []
 var bases: Array = []
 var spawns: Array = []
 var props: Array = []
@@ -101,6 +121,7 @@ func reset_defaults() -> void:
 		{"id": "enemy_south", "team": 1, "base": "e_base", "pos": Vector2(1380, 560), "rally": Vector2(1240, 560), "has_rally": true, "name": "Enemy South", "name_cn": "敌方南线"},
 	]
 	_rebuild_indexes()
+	_compile_layers_from_terrain_rows()
 	_validate_v3()
 
 
@@ -148,19 +169,19 @@ func apply_dict(source: Dictionary) -> void:
 		terrain_defs = TerrainDefsScript.new()
 	for terrain_error in terrain_defs.errors:
 		errors.append(String(terrain_error))
-	if source_version >= 3 or source.has("terrain"):
+	if source_version >= 4 or source.has("grid"):
+		_parse_v4(source)
+	elif source_version >= 3 or source.has("terrain"):
 		_parse_v3(source)
+		_compile_layers_from_terrain_rows()
 	else:
-		if source.has("nodes") or source.has("edges"):
-			_parse_graph(source)
-			_validate_graph()
-		else:
-			_compile_legacy(source)
-			_validate_graph()
-		_refresh_bases_from_nodes()
-		_compile_graph_to_grid()
+		var converted: Dictionary = LegacyMapConverterScript.compile_to_v3(source, world_width, world_height, cell_size)
+		for err in converted.get("errors", []):
+			errors.append(String(err))
+		_parse_v3(converted.get("dict", {}))
 		version = 3
-		_rebuild_indexes()
+		_compile_layers_from_terrain_rows()
+	_rasterize_splines()
 	_validate_v3()
 
 
@@ -175,7 +196,14 @@ func _clear_all() -> void:
 	bases.clear()
 	spawns.clear()
 	props.clear()
+	splines.clear()
+	regions.clear()
 	terrain_rows.clear()
+	ground_cells = PackedByteArray()
+	elevation_cells = PackedByteArray()
+	ramp_cells = PackedByteArray()
+	cover_cells = PackedByteArray()
+	dynamic_blocked = PackedByteArray()
 	errors.clear()
 
 
@@ -257,6 +285,259 @@ func _parse_v3(source: Dictionary) -> void:
 	_ensure_spawn_rallies()
 
 
+func _parse_v4(source: Dictionary) -> void:
+	version = 4
+	var grid: Dictionary = source.get("grid", {})
+	var cols := _cols()
+	var rows_count := _rows()
+	var total := cols * rows_count
+	ground_cells.resize(total)
+	elevation_cells.resize(total)
+	ramp_cells.resize(total)
+	cover_cells.resize(total)
+	dynamic_blocked.resize(total)
+	ground_cells.fill(GROUND_OPEN)
+	elevation_cells.fill(0)
+	ramp_cells.fill(0)
+	cover_cells.fill(COVER_NONE)
+	dynamic_blocked.fill(0)
+
+	var ground_rows: Array = grid.get("ground", [])
+	var elev_rows: Array = grid.get("elevation", [])
+	var cover_rows: Array = grid.get("cover", [])
+	terrain_rows.clear()
+	for y in range(rows_count):
+		var g_row := String(ground_rows[y]) if y < ground_rows.size() else ",".repeat(cols)
+		var e_row := String(elev_rows[y]) if y < elev_rows.size() else "0".repeat(cols)
+		var c_row := String(cover_rows[y]) if y < cover_rows.size() else ".".repeat(cols)
+		var combined := ""
+		for x in range(cols):
+			var idx := y * cols + x
+			var g_ch := g_row.substr(x, 1) if x < g_row.length() else ","
+			var e_ch := e_row.substr(x, 1) if x < e_row.length() else "0"
+			var c_ch := c_row.substr(x, 1) if x < c_row.length() else "."
+			match g_ch:
+				".": ground_cells[idx] = GROUND_ROAD
+				"s": ground_cells[idx] = GROUND_SWAMP
+				"~": ground_cells[idx] = GROUND_WATER
+				"b": ground_cells[idx] = GROUND_BRIDGE
+				_: ground_cells[idx] = GROUND_OPEN
+			if e_ch == "r" or e_ch == "R":
+				ramp_cells[idx] = 1
+				elevation_cells[idx] = 0
+			else:
+				elevation_cells[idx] = clampi(int(e_ch), 0, 2) if e_ch.is_valid_int() else 0
+			match c_ch:
+				"g": cover_cells[idx] = COVER_GRASS
+				"f": cover_cells[idx] = COVER_FOREST
+				"#": cover_cells[idx] = COVER_DENSE_FOREST
+				"r": cover_cells[idx] = COVER_ROCK
+				_: cover_cells[idx] = COVER_NONE
+			combined += _composite_char(idx)
+		terrain_rows.append(combined)
+
+	var raw_splines: Variant = source.get("splines", [])
+	if raw_splines is Array:
+		for raw in raw_splines:
+			if typeof(raw) != TYPE_DICTIONARY:
+				continue
+			var pts: Array = []
+			for pt in raw.get("points", []):
+				pts.append(_read_pos_value(pt))
+			splines.append({
+				"id": String(raw.get("id", "spline_%d" % splines.size())),
+				"type": String(raw.get("type", "road")),
+				"width": maxf(8.0, float(raw.get("width", 40.0))),
+				"points": pts,
+			})
+	var raw_regions: Variant = source.get("regions", [])
+	if raw_regions is Array:
+		for raw in raw_regions:
+			if typeof(raw) != TYPE_DICTIONARY:
+				continue
+			var rect_arr: Array = raw.get("rect", [0, 0, 1, 1])
+			var rect := Rect2i(
+				int(rect_arr[0]) if rect_arr.size() > 0 else 0,
+				int(rect_arr[1]) if rect_arr.size() > 1 else 0,
+				int(rect_arr[2]) if rect_arr.size() > 2 else 1,
+				int(rect_arr[3]) if rect_arr.size() > 3 else 1
+			)
+			var tags: Array = []
+			for t in raw.get("tags", []):
+				tags.append(String(t))
+			regions.append({
+				"id": String(raw.get("id", "region_%d" % regions.size())),
+				"rect": rect,
+				"tags": tags,
+			})
+	var entity_source := source.duplicate(false)
+	entity_source["terrain"] = {"rows": terrain_rows}
+	_parse_entities(entity_source)
+
+
+func _parse_entities(source: Dictionary) -> void:
+	var raw_bases: Variant = source.get("bases", [])
+	if raw_bases is Array:
+		for raw in raw_bases:
+			if typeof(raw) != TYPE_DICTIONARY:
+				errors.append("基地不是对象")
+				continue
+			var d: Dictionary = raw
+			var base_id := String(d.get("id", "")).strip_edges()
+			if base_id == "":
+				errors.append("基地缺少 id")
+				continue
+			var team := int(d.get("team", -1))
+			bases.append({
+				"id": base_id,
+				"team": team,
+				"pos": _read_pos(d),
+				"radius": clampf(float(d.get("radius", LEGACY_BASE_RADIUS)), MIN_BASE_RADIUS, MAX_BASE_RADIUS),
+				"hp": int(d.get("hp", 0)),
+				"name": String(d.get("name", base_id)),
+				"name_cn": String(d.get("name_cn", d.get("name", base_id))),
+			})
+	var raw_spawns: Variant = source.get("spawns", [])
+	if raw_spawns is Array:
+		for raw in raw_spawns:
+			if typeof(raw) != TYPE_DICTIONARY:
+				errors.append("出生口不是对象")
+				continue
+			var d: Dictionary = raw
+			var spawn_id := String(d.get("id", "")).strip_edges()
+			if spawn_id == "":
+				errors.append("出生口缺少 id")
+				continue
+			if spawn_by_id.has(spawn_id):
+				errors.append("重复出生口 id：%s" % spawn_id)
+				continue
+			var team := int(d.get("team", -1))
+			var base_id := String(d.get("base", ""))
+			if base_id == "":
+				base_id = _default_base_id(team)
+			var spawn := {
+				"id": spawn_id,
+				"team": team,
+				"base": base_id,
+				"pos": _read_pos(d),
+				"has_rally": d.has("rally"),
+				"rally": _read_pos_value(d.get("rally", Vector2.ZERO)),
+				"name": String(d.get("name", spawn_id)),
+				"name_cn": String(d.get("name_cn", d.get("name", spawn_id))),
+			}
+			spawns.append(spawn)
+			spawn_by_id[spawn_id] = spawn
+	var raw_props: Variant = source.get("props", [])
+	if raw_props is Array:
+		for raw in raw_props:
+			if typeof(raw) != TYPE_DICTIONARY:
+				errors.append("props 不是对象")
+				continue
+			var d: Dictionary = raw
+			props.append({
+				"id": String(d.get("id", "prop_%d" % props.size())),
+				"type": String(d.get("type", d.get("kind", "rock"))),
+				"pos": _read_pos(d),
+				"radius": maxf(1.0, float(d.get("radius", 10.0))),
+				"blocking": bool(d.get("blocking", false)),
+			})
+	_rebuild_indexes()
+	_ensure_spawn_rallies()
+
+
+func _compile_layers_from_terrain_rows() -> void:
+	var cols := _cols()
+	var rows_count := _rows()
+	var total := cols * rows_count
+	ground_cells.resize(total)
+	elevation_cells.resize(total)
+	ramp_cells.resize(total)
+	cover_cells.resize(total)
+	dynamic_blocked.resize(total)
+	ground_cells.fill(GROUND_OPEN)
+	elevation_cells.fill(0)
+	ramp_cells.fill(0)
+	cover_cells.fill(COVER_NONE)
+	dynamic_blocked.fill(0)
+	for y in range(mini(rows_count, terrain_rows.size())):
+		var row := String(terrain_rows[y])
+		for x in range(mini(cols, row.length())):
+			var idx := y * cols + x
+			var ch := row.substr(x, 1)
+			match ch:
+				".": ground_cells[idx] = GROUND_ROAD
+				"s": ground_cells[idx] = GROUND_SWAMP
+				"~": ground_cells[idx] = GROUND_WATER
+				"b": ground_cells[idx] = GROUND_BRIDGE
+				"h": elevation_cells[idx] = 1
+				"g": cover_cells[idx] = COVER_GRASS
+				"f": cover_cells[idx] = COVER_FOREST
+				"#": cover_cells[idx] = COVER_DENSE_FOREST
+				"r": cover_cells[idx] = COVER_ROCK
+				_: ground_cells[idx] = GROUND_OPEN
+
+
+func _composite_char(idx: int) -> String:
+	var c := cover_cells[idx]
+	if c == COVER_DENSE_FOREST:
+		return "#"
+	if c == COVER_ROCK:
+		return "r"
+	var g := ground_cells[idx]
+	if g == GROUND_BRIDGE:
+		return "b"
+	if g == GROUND_WATER:
+		return "~"
+	if g == GROUND_ROAD:
+		return "."
+	if g == GROUND_SWAMP:
+		return "s"
+	if c == COVER_FOREST:
+		return "f"
+	if c == COVER_GRASS:
+		return "g"
+	if elevation_cells[idx] > 0:
+		return "h"
+	return ","
+
+
+func _rasterize_splines() -> void:
+	if splines.is_empty():
+		return
+	var cols := _cols()
+	var rows_count := _rows()
+	for spline in splines:
+		var kind := String(spline.get("type", "road"))
+		var half_w := float(spline.get("width", 40.0)) * 0.5
+		var pts: Array = spline.get("points", [])
+		for i in range(1, pts.size()):
+			var a: Vector2 = pts[i - 1]
+			var b: Vector2 = pts[i]
+			var min_x := maxi(0, int(floor((minf(a.x, b.x) - half_w) / cell_size)))
+			var max_x := mini(cols - 1, int(ceil((maxf(a.x, b.x) + half_w) / cell_size)))
+			var min_y := maxi(0, int(floor((minf(a.y, b.y) - half_w) / cell_size)))
+			var max_y := mini(rows_count - 1, int(ceil((maxf(a.y, b.y) + half_w) / cell_size)))
+			for y in range(min_y, max_y + 1):
+				for x in range(min_x, max_x + 1):
+					var p := cell_center(Vector2i(x, y))
+					var ab := b - a
+					var denom := ab.length_squared()
+					var t := 0.0 if denom <= 0.0001 else clampf((p - a).dot(ab) / denom, 0.0, 1.0)
+					if p.distance_to(a + ab * t) > half_w:
+						continue
+					var idx := y * cols + x
+					if kind == "road":
+						ground_cells[idx] = GROUND_ROAD
+						if cover_cells[idx] == COVER_DENSE_FOREST or cover_cells[idx] == COVER_ROCK:
+							cover_cells[idx] = COVER_NONE
+					elif kind == "river" and ground_cells[idx] != GROUND_BRIDGE:
+						ground_cells[idx] = GROUND_WATER
+					if y < terrain_rows.size():
+						var row := String(terrain_rows[y])
+						if x < row.length():
+							terrain_rows[y] = row.substr(0, x) + _composite_char(idx) + row.substr(x + 1)
+
+
 func _read_pos(d: Dictionary) -> Vector2:
 	if d.has("pos"):
 		return _read_pos_value(d["pos"])
@@ -290,241 +571,12 @@ func _ensure_spawn_rallies() -> void:
 		spawn["has_rally"] = true
 
 
-# --- legacy v2 graph parsing and compilation --------------------------------
-
-func _parse_graph(source: Dictionary) -> void:
-	var raw_nodes: Variant = source.get("nodes", [])
-	if raw_nodes is Array:
-		for raw in raw_nodes:
-			if typeof(raw) != TYPE_DICTIONARY:
-				errors.append("节点不是对象")
-				continue
-			var d: Dictionary = raw
-			var node_id := String(d.get("id", "")).strip_edges()
-			if node_id == "":
-				errors.append("节点缺少 id")
-				continue
-			if node_by_id.has(node_id):
-				errors.append("重复节点 id：%s" % node_id)
-				continue
-			var node_type := String(d.get("type", "waypoint"))
-			if node_type != "base" and node_type != "junction" and node_type != "waypoint":
-				errors.append("节点 %s 类型无效：%s" % [node_id, node_type])
-				node_type = "waypoint"
-			var node := {
-				"id": node_id,
-				"type": node_type,
-				"team": int(d.get("team", -1)) if node_type == "base" else -1,
-				"pos": _read_pos(d),
-				"name": String(d.get("name", node_id)),
-				"name_cn": String(d.get("name_cn", d.get("name", node_id))),
-			}
-			nodes.append(node)
-			node_by_id[node_id] = node
-	var raw_edges: Variant = source.get("edges", [])
-	if raw_edges is Array:
-		for raw in raw_edges:
-			if typeof(raw) != TYPE_DICTIONARY:
-				errors.append("边不是对象")
-				continue
-			var d: Dictionary = raw
-			var edge_id := String(d.get("id", "")).strip_edges()
-			if edge_id == "":
-				errors.append("边缺少 id")
-				continue
-			if edge_by_id.has(edge_id):
-				errors.append("重复边 id：%s" % edge_id)
-				continue
-			var from_node := String(d.get("from", ""))
-			var to_node := String(d.get("to", ""))
-			if not node_by_id.has(from_node) or not node_by_id.has(to_node):
-				errors.append("边 %s 端点不存在" % edge_id)
-				continue
-			var points: Array = []
-			var raw_points: Variant = d.get("polyline", [])
-			if raw_points is Array and raw_points.size() >= 2:
-				for point_value in raw_points:
-					points.append(_read_pos_value(point_value))
-			else:
-				points = [
-					node_by_id[from_node].get("pos", Vector2.ZERO),
-					node_by_id[to_node].get("pos", Vector2.ZERO),
-				]
-			if points.size() < 2:
-				errors.append("边 %s 缺少路径点" % edge_id)
-				continue
-			edges.append({
-				"id": edge_id,
-				"from": from_node,
-				"to": to_node,
-				"width": clampf(float(d.get("width", 80.0)), MIN_ROAD_WIDTH, MAX_ROAD_WIDTH),
-				"capacity_override": int(d.get("capacity", 0)),
-				"name": String(d.get("name", edge_id)),
-				"name_cn": String(d.get("name_cn", d.get("name", edge_id))),
-				"points": points,
-				"length": _polyline_length(points),
-			})
-			edge_by_id[edge_id] = edges[edges.size() - 1]
-	var raw_spawns: Variant = source.get("spawns", [])
-	if raw_spawns is Array:
-		for raw in raw_spawns:
-			if typeof(raw) != TYPE_DICTIONARY:
-				continue
-			var d: Dictionary = raw
-			var spawn_id := String(d.get("id", "")).strip_edges()
-			if spawn_id == "" or spawn_by_id.has(spawn_id):
-				errors.append("出生口 id 无效或重复：%s" % spawn_id)
-				continue
-			var spawn := {
-				"id": spawn_id,
-				"team": int(d.get("team", 0)),
-				"base": String(d.get("base", "")),
-				"entry": String(d.get("entry", d.get("lane", ""))),
-				"name": String(d.get("name", spawn_id)),
-				"name_cn": String(d.get("name_cn", d.get("name", spawn_id))),
-			}
-			spawns.append(spawn)
-			spawn_by_id[spawn_id] = spawn
-	_auto_spawn_if_needed()
-	_rebuild_indexes()
-
-
-func _auto_spawn_if_needed() -> void:
-	if not spawns.is_empty():
-		return
-	_rebuild_indexes()
-	for team in [0, 1]:
-		var base_node: Dictionary = base_node_by_team.get(team, {})
-		if base_node.is_empty():
-			continue
-		var base_id := String(base_node.get("id", ""))
-		for edge in edges:
-			if String(edge.get("from", "")) != base_id and String(edge.get("to", "")) != base_id:
-				continue
-			var spawn_id := "%s_%s" % ["player" if team == 0 else "enemy", String(edge.get("id", ""))]
-			if spawn_by_id.has(spawn_id):
-				continue
-			var spawn := {
-				"id": spawn_id,
-				"team": team,
-				"base": base_id,
-				"entry": String(edge.get("id", "")),
-				"name": String(edge.get("name", spawn_id)),
-				"name_cn": String(edge.get("name_cn", edge.get("name", spawn_id))),
-			}
-			spawns.append(spawn)
-			spawn_by_id[spawn_id] = spawn
-
-
-func _compile_legacy(source: Dictionary) -> void:
-	var raw_bases: Variant = source.get("bases", [])
-	var base0 := Vector2(80.0, world_height * 0.5)
-	var base1 := Vector2(1520.0, world_height * 0.5)
-	if raw_bases is Array:
-		for raw in raw_bases:
-			if typeof(raw) != TYPE_DICTIONARY:
-				continue
-			var d: Dictionary = raw
-			var team := int(d.get("team", -1))
-			if team == 0:
-				base0 = Vector2(float(d.get("x", base0.x)), world_height * 0.5)
-			elif team == 1:
-				base1 = Vector2(float(d.get("x", base1.x)), world_height * 0.5)
-	_add_node("p_base", "base", 0, base0, "冒险者营地")
-	_add_node("e_base", "base", 1, base1, "敌方营地")
-	var raw_routes: Variant = source.get("routes", [])
-	if not (raw_routes is Array) or raw_routes.is_empty():
-		_parse_legacy_route(0, 110.0, 80.0)
-	else:
-		for i in range(mini(4, raw_routes.size())):
-			var route: Dictionary = raw_routes[i]
-			var y := float(route.get("y", 110.0 + i * 100.0))
-			var width := 80.0
-			var segments: Array = route.get("segments", [])
-			if not segments.is_empty():
-				width = float(segments[0].get("width", 80.0))
-				for segment in segments:
-					width = minf(width, float(segment.get("width", width)))
-			_parse_legacy_route(i, y, width)
-
-
-func _parse_legacy_route(index: int, lane_y: float, width: float) -> void:
-	var base0: Vector2 = node_by_id["p_base"]["pos"]
-	var base1: Vector2 = node_by_id["e_base"]["pos"]
-	var p_lane := "p_lane%d" % index
-	var e_lane := "e_lane%d" % index
-	var lane_name := "第%d路" % (index + 1)
-	_add_node(p_lane, "waypoint", -1, Vector2(base0.x + 12.0, lane_y), "我方%d路" % (index + 1))
-	_add_node(e_lane, "waypoint", -1, Vector2(base1.x - 12.0, lane_y), "敌方%d路" % (index + 1))
-	_add_edge("lane_in_%d" % index, "p_base", p_lane, width, lane_name)
-	_add_edge("lane_%d" % index, p_lane, e_lane, width, lane_name)
-	_add_edge("lane_out_%d" % index, e_lane, "e_base", width, lane_name)
-	_add_spawn("north" if index == 0 else "lane_%d" % index, 0, "p_base", "lane_in_%d" % index, lane_name)
-	_add_spawn("enemy_north" if index == 0 else "enemy_lane_%d" % index, 1, "e_base", "lane_out_%d" % index, "敌方" + lane_name)
-	_rebuild_indexes()
-
-
-func _add_node(node_id: String, node_type: String, team: int, pos: Vector2, display_name: String) -> void:
-	var node := {
-		"id": node_id,
-		"type": node_type,
-		"team": team,
-		"pos": pos,
-		"name": display_name,
-		"name_cn": display_name,
-	}
-	nodes.append(node)
-	node_by_id[node_id] = node
-
-
-func _add_edge(edge_id: String, from_node: String, to_node: String, width: float, display_name: String, points: Array = []) -> void:
-	var points_out: Array = []
-	if points.is_empty():
-		points_out = [
-			node_by_id[from_node].get("pos", Vector2.ZERO),
-			node_by_id[to_node].get("pos", Vector2.ZERO),
-		]
-	else:
-		points_out = points.duplicate()
-	edges.append({
-		"id": edge_id,
-		"from": from_node,
-		"to": to_node,
-		"width": width,
-		"name": display_name,
-		"name_cn": display_name,
-		"points": points_out,
-		"length": _polyline_length(points_out),
-	})
-	edge_by_id[edge_id] = edges[edges.size() - 1]
-
-
-func _add_spawn(spawn_id: String, team: int, base_id: String, entry: String, display_name: String) -> void:
-	var spawn := {
-		"id": spawn_id,
-		"team": team,
-		"base": base_id,
-		"entry": entry,
-		"name": display_name,
-		"name_cn": display_name,
-	}
-	spawns.append(spawn)
-	spawn_by_id[spawn_id] = spawn
-
+# --- indexing ----------------------------------------------------------------
 
 func _rebuild_indexes() -> void:
 	base_by_team.clear()
 	base_node_by_team.clear()
-	node_by_id.clear()
-	edge_by_id.clear()
 	spawn_by_id.clear()
-	for node in nodes:
-		node_by_id[String(node.get("id", ""))] = node
-		if String(node.get("type", "")) == "base":
-			base_node_by_team[int(node.get("team", -1))] = node
-	for edge in edges:
-		edge_by_id[String(edge.get("id", ""))] = edge
-		edge["length"] = _polyline_length(edge.get("points", []))
 	for base in bases:
 		var team := int(base.get("team", -1))
 		base_by_team[team] = base
@@ -538,154 +590,6 @@ func _rebuild_indexes() -> void:
 		}
 	for spawn in spawns:
 		spawn_by_id[String(spawn.get("id", ""))] = spawn
-
-
-func _refresh_bases_from_nodes() -> void:
-	bases.clear()
-	for team in [0, 1]:
-		var node: Dictionary = base_node_by_team.get(team, {})
-		if node.is_empty():
-			continue
-		var pos: Vector2 = node.get("pos", Vector2.ZERO)
-		bases.append({
-			"id": String(node.get("id", "")),
-			"team": team,
-			"pos": pos,
-			"radius": LEGACY_BASE_RADIUS,
-			"name": String(node.get("name", "")),
-			"name_cn": String(node.get("name_cn", "")),
-		})
-	_rebuild_indexes()
-
-
-func _compile_graph_to_grid() -> void:
-	terrain_rows.clear()
-	var cols := _cols()
-	var rows_count := _rows()
-	var blocked := "#"
-	var road := "."
-	for y in range(rows_count):
-		terrain_rows.append(blocked.repeat(cols))
-	for base in bases:
-		var pos: Vector2 = base.get("pos", Vector2.ZERO)
-		var radius := float(base.get("radius", LEGACY_BASE_RADIUS))
-		_rasterize_disk(pos, radius + cell_size * 0.35, road)
-	for edge in edges:
-		var points: Array = edge.get("points", [])
-		var width := float(edge.get("width", 80.0))
-		for i in range(1, points.size()):
-			_rasterize_segment(Vector2(points[i - 1]), Vector2(points[i]), width * 0.5 + cell_size * 0.35, road)
-	for spawn in spawns:
-		var base_id := String(spawn.get("base", ""))
-		var entry := String(spawn.get("entry", ""))
-		var base_pos: Vector2 = base_by_team.get(int(spawn.get("team", 0)), {}).get("pos", Vector2.ZERO)
-		var pos := base_pos
-		var rally := base_pos
-		var edge: Dictionary = edge_by_id.get(entry, {})
-		if not edge.is_empty():
-			var entry_len := float(edge.get("length", 0.0))
-			var spawn_dist := minf(entry_len * 0.5, LEGACY_BASE_RADIUS + 18.0)
-			var rally_dist := minf(entry_len, LEGACY_BASE_RADIUS + 82.0)
-			pos = _point_on_edge_from(edge, base_id, spawn_dist)
-			rally = _point_on_edge_from(edge, base_id, rally_dist)
-		spawn["pos"] = pos
-		spawn["rally"] = rally
-		spawn["has_rally"] = true
-	# Rebuild v3 indexes after legacy compilation.
-	for base in bases:
-		base["pos"] = _read_pos_value(base.get("pos", Vector2.ZERO))
-	_rebuild_indexes()
-
-
-func _point_on_edge_from(edge: Dictionary, from_node: String, distance: float) -> Vector2:
-	var points: Array = edge.get("points", [])
-	if points.size() < 2:
-		return Vector2.ZERO
-	var reverse := String(edge.get("to", "")) == from_node
-	var remaining := maxf(0.0, distance)
-	var count := points.size()
-	for step in range(count - 1):
-		var i := (count - 1 - step) if reverse else step
-		var j := i - 1 if reverse else i + 1
-		var a: Vector2 = points[i]
-		var b: Vector2 = points[j]
-		var seg := a.distance_to(b)
-		if seg >= remaining and seg > 0.001:
-			return a.lerp(b, remaining / seg)
-		remaining -= seg
-	return Vector2(points[0] if reverse else points[count - 1])
-
-
-func _rasterize_disk(center: Vector2, radius: float, ch: String) -> void:
-	var min_x := maxi(0, int(floor((center.x - radius) / cell_size)))
-	var max_x := mini(_cols() - 1, int(ceil((center.x + radius) / cell_size)))
-	var min_y := maxi(0, int(floor((center.y - radius) / cell_size)))
-	var max_y := mini(_rows() - 1, int(ceil((center.y + radius) / cell_size)))
-	for y in range(min_y, max_y + 1):
-		for x in range(min_x, max_x + 1):
-			if cell_center(Vector2i(x, y)).distance_to(center) <= radius:
-				_set_cell(x, y, ch)
-
-
-func _rasterize_segment(a: Vector2, b: Vector2, radius: float, ch: String) -> void:
-	var min_x := maxi(0, int(floor((minf(a.x, b.x) - radius) / cell_size)))
-	var max_x := mini(_cols() - 1, int(ceil((maxf(a.x, b.x) + radius) / cell_size)))
-	var min_y := maxi(0, int(floor((minf(a.y, b.y) - radius) / cell_size)))
-	var max_y := mini(_rows() - 1, int(ceil((maxf(a.y, b.y) + radius) / cell_size)))
-	for y in range(min_y, max_y + 1):
-		for x in range(min_x, max_x + 1):
-			var p := cell_center(Vector2i(x, y))
-			if _point_segment_distance(p, a, b) <= radius:
-				_set_cell(x, y, ch)
-
-
-func _point_segment_distance(p: Vector2, a: Vector2, b: Vector2) -> float:
-	var ab := b - a
-	var denom := ab.length_squared()
-	if denom <= 0.0001:
-		return p.distance_to(a)
-	var t := clampf((p - a).dot(ab) / denom, 0.0, 1.0)
-	return p.distance_to(a + ab * t)
-
-
-func _set_cell(x: int, y: int, ch: String) -> void:
-	if x < 0 or y < 0 or y >= terrain_rows.size():
-		return
-	var row := String(terrain_rows[y])
-	if x < 0 or x >= row.length():
-		return
-	terrain_rows[y] = row.substr(0, x) + ch + row.substr(x + 1)
-
-
-func _polyline_length(points: Array) -> float:
-	var length := 0.0
-	for i in range(1, points.size()):
-		length += Vector2(points[i - 1]).distance_to(Vector2(points[i]))
-	return maxf(0.001, length)
-
-
-func _validate_graph() -> void:
-	if node_by_id.size() < 2:
-		errors.append("地图至少需要两个基地节点")
-	for team in [0, 1]:
-		if not base_node_by_team.has(team):
-			errors.append("缺少 team=%d 的基地节点" % team)
-	for node in nodes:
-		var pos: Vector2 = node.get("pos", Vector2.ZERO)
-		if pos.x < 0.0 or pos.y < 0.0 or pos.x > world_width or pos.y > world_height:
-			errors.append("节点 %s 超出世界边界" % String(node.get("id", "")))
-	for edge in edges:
-		if String(edge.get("from", "")) not in node_by_id or String(edge.get("to", "")) not in node_by_id:
-			errors.append("边 %s 端点不存在" % String(edge.get("id", "")))
-		if float(edge.get("length", 0.0)) < MIN_NODE_GAP:
-			errors.append("边 %s 太短" % String(edge.get("id", "")))
-	for spawn in spawns:
-		var entry := String(spawn.get("entry", ""))
-		var base_id := String(spawn.get("base", ""))
-		if not edge_by_id.has(entry):
-			errors.append("出生口 %s 的 entry 边不存在" % String(spawn.get("id", "")))
-		elif String(edge_by_id[entry].get("from", "")) != base_id and String(edge_by_id[entry].get("to", "")) != base_id:
-			errors.append("出生口 %s 的 entry 不连接基地" % String(spawn.get("id", "")))
 
 
 # --- v3 validation -----------------------------------------------------------
@@ -718,7 +622,7 @@ func _validate_v3() -> void:
 		if team != 0 and team != 1:
 			errors.append("基地 %s team 无效" % base_id)
 			continue
-		if seen_teams.has(team):
+		if seen_teams.has(team) and version < 4:
 			errors.append("同一阵营只能有一个基地")
 		seen_teams[team] = true
 		var pos: Vector2 = base.get("pos", Vector2.ZERO)
@@ -745,8 +649,12 @@ func _validate_v3() -> void:
 			continue
 		counts[team] = int(counts.get(team, 0)) + 1
 		var base_id := String(spawn.get("base", ""))
-		var base: Dictionary = base_by_team.get(team, {})
-		if base.is_empty() or base_id != String(base.get("id", "")):
+		var base_match := false
+		for candidate in bases:
+			if String(candidate.get("id", "")) == base_id and int(candidate.get("team", -1)) == team:
+				base_match = true
+				break
+		if not base_match:
 			errors.append("出生口 %s 的 base 与基地不匹配" % spawn_id)
 		var pos: Vector2 = spawn.get("pos", Vector2.ZERO)
 		if pos.x < 0.0 or pos.y < 0.0 or pos.x >= world_width or pos.y >= world_height:
@@ -856,6 +764,76 @@ func terrain_char_at_world(pos: Vector2) -> String:
 
 func terrain_def_at_world(pos: Vector2) -> Dictionary:
 	return terrain_defs.def_for_char(terrain_char_at_world(pos))
+
+
+func ground_at_cell(cell: Vector2i) -> int:
+	if not _cell_in_bounds(cell) or ground_cells.is_empty():
+		return GROUND_OPEN
+	return int(ground_cells[cell.y * _cols() + cell.x])
+
+
+func elevation_at_cell(cell: Vector2i) -> int:
+	if not _cell_in_bounds(cell) or elevation_cells.is_empty():
+		return 0
+	return int(elevation_cells[cell.y * _cols() + cell.x])
+
+
+func elevation_at_world(pos: Vector2) -> int:
+	return elevation_at_cell(world_to_cell(pos))
+
+
+func is_ramp_cell(cell: Vector2i) -> bool:
+	if not _cell_in_bounds(cell) or ramp_cells.is_empty():
+		return false
+	return ramp_cells[cell.y * _cols() + cell.x] != 0
+
+
+func cover_at_cell(cell: Vector2i) -> int:
+	if not _cell_in_bounds(cell) or cover_cells.is_empty():
+		return COVER_NONE
+	return int(cover_cells[cell.y * _cols() + cell.x])
+
+
+func can_step_elevation(from_cell: Vector2i, to_cell: Vector2i) -> bool:
+	if version < 4:
+		return true
+	var ea := elevation_at_cell(from_cell)
+	var eb := elevation_at_cell(to_cell)
+	if ea == eb:
+		return true
+	return is_ramp_cell(from_cell) or is_ramp_cell(to_cell)
+
+
+func set_dynamic_blocked(cell: Vector2i, blocked: bool) -> void:
+	if not _cell_in_bounds(cell) or dynamic_blocked.is_empty():
+		return
+	dynamic_blocked[cell.y * _cols() + cell.x] = 1 if blocked else 0
+
+
+func is_dynamic_blocked(cell: Vector2i) -> bool:
+	if not _cell_in_bounds(cell) or dynamic_blocked.is_empty():
+		return false
+	return dynamic_blocked[cell.y * _cols() + cell.x] != 0
+
+
+func region_tags_at_world(pos: Vector2) -> Array:
+	var cell := world_to_cell(pos)
+	var out: Array = []
+	for region in regions:
+		var rect: Rect2i = region.get("rect", Rect2i())
+		if rect.has_point(cell):
+			for tag in region.get("tags", []):
+				if not out.has(String(tag)):
+					out.append(String(tag))
+	return out
+
+
+func bases_for_team(team: int) -> Array:
+	var result: Array = []
+	for b in bases:
+		if int(b.get("team", -1)) == team:
+			result.append(b)
+	return result
 
 
 # --- runtime accessors -------------------------------------------------------
@@ -1025,6 +1003,66 @@ func to_dict() -> Dictionary:
 			"radius": float(prop.get("radius", 10.0)),
 			"blocking": bool(prop.get("blocking", false)),
 		})
+	if version >= 4:
+		var g_out: Array = []
+		var e_out: Array = []
+		var c_out: Array = []
+		var cols := _cols()
+		var rows_count := _rows()
+		for y in range(rows_count):
+			var gs := ""
+			var es := ""
+			var cs := ""
+			for x in range(cols):
+				var idx := y * cols + x
+				match ground_cells[idx]:
+					GROUND_ROAD: gs += "."
+					GROUND_SWAMP: gs += "s"
+					GROUND_WATER: gs += "~"
+					GROUND_BRIDGE: gs += "b"
+					_: gs += ","
+				es += "r" if ramp_cells[idx] != 0 else str(elevation_cells[idx])
+				match cover_cells[idx]:
+					COVER_GRASS: cs += "g"
+					COVER_FOREST: cs += "f"
+					COVER_DENSE_FOREST: cs += "#"
+					COVER_ROCK: cs += "r"
+					_: cs += "."
+			g_out.append(gs)
+			e_out.append(es)
+			c_out.append(cs)
+		var splines_out: Array = []
+		for spline in splines:
+			var pts_out: Array = []
+			for pt in spline.get("points", []):
+				pts_out.append([pt.x, pt.y])
+			splines_out.append({
+				"id": String(spline.get("id", "")),
+				"type": String(spline.get("type", "road")),
+				"width": float(spline.get("width", 40.0)),
+				"points": pts_out,
+			})
+		var regions_out: Array = []
+		for region in regions:
+			var rect: Rect2i = region.get("rect", Rect2i())
+			regions_out.append({
+				"id": String(region.get("id", "")),
+				"rect": [rect.position.x, rect.position.y, rect.size.x, rect.size.y],
+				"tags": (region.get("tags", []) as Array).duplicate(),
+			})
+		return {
+			"version": 4,
+			"id": id,
+			"name": name,
+			"name_cn": name_cn,
+			"world": {"width": world_width, "height": world_height, "cell": cell_size},
+			"grid": {"ground": g_out, "elevation": e_out, "cover": c_out},
+			"splines": splines_out,
+			"regions": regions_out,
+			"bases": bases_out,
+			"spawns": spawns_out,
+			"props": props_out,
+		}
 	return {
 		"version": 3,
 		"id": id,
@@ -1071,8 +1109,20 @@ func to_snapshot() -> Dictionary:
 			"radius": float(prop.get("radius", 10.0)),
 			"blocking": bool(prop.get("blocking", false)),
 		})
+	var splines_snap: Array = []
+	for spline in splines:
+		var pts_snap: Array = []
+		for pt in spline.get("points", []):
+			pts_snap.append([pt.x, pt.y])
+		splines_snap.append({
+			"id": String(spline.get("id", "")),
+			"type": String(spline.get("type", "road")),
+			"width": float(spline.get("width", 40.0)),
+			"points": pts_snap,
+		})
 	return {
 		"id": id,
+		"version": version,
 		"name": name,
 		"name_cn": name_cn,
 		"world_width": world_width,
@@ -1082,6 +1132,9 @@ func to_snapshot() -> Dictionary:
 		"grid_rows": _rows(),
 		"terrain_rows": terrain_rows.duplicate(),
 		"terrain_defs": terrain_defs.as_array(),
+		"elevation_cells": elevation_cells.duplicate(),
+		"ramp_cells": ramp_cells.duplicate(),
+		"splines": splines_snap,
 		"bases": bases_out,
 		"spawns": spawns_out,
 		"props": props_out,

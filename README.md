@@ -4,32 +4,25 @@
 
 ## 当前状态
 
-M8.6（源码 0.8.8）：v3 网格地形 + 整组寻路编队 + 全关卡出征面板 + 网格地图编辑器（存档仍 v7，设置 v2）；不生成试玩包。
+M8.6+ 架构重构（源码 0.8.9）：保留全部 M8.6 玩法与向后兼容性（存档 v7、设置 v2、v1/v2/v3 地图），完成分层网格地图、模块化模拟层、可替换渲染层与原生 `Control` UI 重构。
 
-- v3 地形地图：80×45 格（cell=20），道路/草丛/沼泽/高地/林地/密林/水域/岩壁/桥/小道具；两张现有地图迁移，v1/v2 旧图内存栅格化
-- 整组寻路：一个选择=一个组，共享一条 A* 大路径；单位局部避让小障碍/静止友军；卡住时短程 rejoin；1 格桥全组可通过
-- 自动编队：前排近战/重甲，后排按射程/甲型；第一排无后排硬约束；窄路收成纵队，宽路展开矩形/近似方阵；移动中成阵，组头可减速但不停，速度上限=最低单位
-- 自动/自定义编队可在出征面板或设置切换；自定义允许远程第一排；后续才做局内队形切换
-- 地形战斗：草丛双方停驻隐蔽+首次伏击 ×1.35；沼泽速度 ×0.65；高地对非高地伤害 ×1.10；均不涉及 2.5D 遮挡
-- 地图编辑器：地形调色板、左右键绘制、滚轮缩放、中键平移、拖动基地/出生口、`P` 道具、F5/F8/F9/Tab
-- 所有委托节点 + 无尽先打开统一出征面板：节点 1/2/3/5 只确认固定发布方/地图/波次/起始金；节点 4 选王冠/自由港 + 商约 + 支援；无尽为确认形态
-- 结果“下一关”回到关卡选择并自动打开下一节点准备；重试/暂停重开沿用当前配置
-- 5 节点委托树 + 发布方加权人情 + 英雄经验 + 旧职/免费 T0/灰鸦老兵；存档 v7
-- 8 职业、3 协会；协会 cap/T3；节点 2 后开放其他协会/势力；王冠=秩序、自由港=繁荣
-- 派系支援：R1 1 位、R2+ 2 位，每型每场 1 个，开局预选或战斗内 `T` 补召；不进 8 卡/图鉴/站位/无尽池
-- 自由港三商约：起始金 +20 / 招募费用 -8% / 兵力上限 +1；只对当前委托生效
-- 相机 2D 平移/缩放 0.5–1.5×；地形小地图与相机框同步；框选锚点可在任意地形
-- 索敌：全兵种仅在自身射程 120% 内获取目标；隐蔽单位需进入潜伏探测半径；不再无限追击
-- 远程支援/近战反击：附近友军受击时共享攻击者，仅在自身射程内开火，不改变路线/不无限追击
-- 移动优先：右键移动期间单位边移动边攻击射程内目标；到达后保持阵列并恢复自动战斗
-- 统一设置（`O`）：默认缩放、窗口缩放/全屏、站位顺序、编队模式；独立 `user://settings.json` v2
-- 数值唯一来源为 `data/*.json`（含 `terrain.json`）；CSV 已移除；validator 严格校验地图/地形/波次
-- 暂停菜单：继续/指南/备份进度/设置/重开确认/返回确认；主档+轮换备份+恢复+新档
-- 全中文 HUD/卡牌/协会/结算/指南/关卡选择/出征面板/地图编辑器
-- 自动试玩（M8.6，所有出生口，节点 4 选王冠，未用支援/商约）：铁誓 12/28/2/10/13、绿荫 11/24/13/14/10、星环 10/15/11/10/9（节点 1-5 基地剩余）；三者完成 5 节点；无尽 24/23/22 波。真人待验证
-- 占位程序化纹理美术；音频驱动 Dummy（无 WASAPI 报错）；玩家地图库/多基地/2.5D/英雄上场留后续
+- 分层网格与曲线扩展（v4 地图）：支持 `ground` / `elevation`+`ramp` / `cover` / `regions` 分层与可选 `splines` 样条（同时兼容 v1/v2/v3 地图），`MapRenderer` 基于 `TileMapLayer` + `Line2D` 可替换渲染，配套 `tools/bake_tilemap_to_json.gd`
+- 双轨寻路与整组编队：`AStarGrid2D`（玩家整组大路径）+ 缓存 Dijkstra `FlowField`（敌军/推线），高地优势判定，64px `SpatialGrid` 空间哈希；保留自动/自定义编队与窄桥纵队/宽地展开
+- 模块化 `BattleSim`：`sim/models/` 类型化模型 + `sim/systems/` 五个零 SceneTree 子系统（经济/波次/编队/战斗/快照），支持 `UnitModifier`、多基地胜负、`BattleEvent` 结构化事件队列与低频快照脏标记缓存
+- 表现层与输入：`InputMap` 动作绑定（含显式 `keycode`）、随机战斗种子（可覆写）、`SIM_CODES` 结构化消息码、单位与投射物 60Hz+ 帧间插值
+- 原生 `Control` UI：`ui/theme/app_theme.gd` 全局主题、`view/minimap_widget.gd` 独立小地图组件；关卡选择、出身、设置、出征、战斗 HUD 与地图编辑器均迁移至原生控件布局
+- 基础设施加固：`SaveService` 原子写入（临时文件+校验+备份轮换）、`GameState` 分版本迁移链、`MapPalette` LRU 缓存上限、`GameData` 统一 schema 校验
 
 ## 运行
+
+直接运行根目录导出的独立程序（不纳入 Git）：
+
+```bash
+.\SimpleGame.exe
+.\SimpleGame.exe --map-editor
+```
+
+从源码运行：
 
 ```bash
 "D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --path .
@@ -89,6 +82,7 @@ M8.6（源码 0.8.8）：v3 网格地形 + 整组寻路编队 + 全关卡出征�
 "D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m8_movement.gd
 "D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m8_terrain.gd
 "D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m8_prep.gd
+"D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_m9_architecture.gd
 "D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/test_flow.gd
 "D:/Godot_v4.7/Godot_v4.7-stable_win64.exe" --headless --path . --script tests/autoplay.gd -- --origin=iron_veteran
 ```
@@ -120,11 +114,17 @@ data/campaign.json     5 节点委托树/发布方/协会解锁
 data/levels/           5 委托 + 无尽
 main/level_select.*    关卡选择/存档备份/设置入口
 main/map_editor.*      调试网格地图编辑器
-sim/                   纯逻辑模拟层 + GameData/MapData/MapNav/Formation
+sim/                   纯逻辑模拟层 + GameData/MapData/MapNav/Formation/SpatialGrid
+sim/models/            类型化模型（BaseState/SquadState/UnitModifier/BattleEvent/BattleCommand）
+sim/systems/           五个零 SceneTree 子系统（经济/波次/编队/战斗/快照）
+tools/                 data 校验与 bake_tilemap_to_json.gd
+ui/theme/              全局 AppTheme 字体与配色主题
 ui/settings_panel.*    共享设置模态
 ui/expedition_panel.*  出征准备面板
-ui/ui_text.gd          攻/甲/职业/被动中文标签
+ui/ui_text.gd          攻/甲/职业/被动/SIM_CODES 中文标签
 view/                  HUD/2D 地图/相机/单位
+view/map_renderer.gd   可替换 TileMapLayer + Line2D 地图渲染器
+view/minimap_widget.gd 独立地形小地图组件
 scenes/battle.tscn     战斗场景
 tests/                 数据/图/路径/编队/设置/存档/暂停/试玩/截图
 Docs/                  完整 GDD

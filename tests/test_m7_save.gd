@@ -39,6 +39,14 @@ func _initialize() -> void:
 	_check(not new_data.is_empty(), "new game data writes a backup and primary")
 	_check(FileAccess.file_exists(save_path), "new game primary exists")
 
+	var gs := root.get_node_or_null("GameState")
+	if gs != null:
+		var migrated: Dictionary = gs._migrate_loaded({"version": 4, "unlocked_contracts": [1, 2], "stars": {"1": 3}, "guild_favor": {"iron": 3}, "endless_unlocked": true})
+		_check(int(migrated.get("version", 0)) == 7, "v4 migrates cleanly to v7")
+		_check(bool(migrated.get("origin_chosen", false)), "v4 migration preserves origin_chosen=true")
+		_check(bool(migrated.get("factions_unlocked", false)), "v4->v6 migration unlocks factions when endless unlocked")
+		_check(int(migrated.get("guild_favor", {}).get("iron", 0)) == 6, "v6->v7 migration doubles favor points")
+
 	_cleanup(save_path, backup_dir)
 	if failures == 0:
 		print("M7 SAVE TESTS PASS")

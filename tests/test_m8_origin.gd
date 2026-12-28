@@ -85,6 +85,14 @@ func _test_patron_bonus(data: GameData, level: Dictionary) -> void:
 	_check(sim.patron_id == "crown", "patron id reaches simulation")
 	_check(int(sim.gold) == int(level.get("starting_gold", 200)) + 10, "patron gold bonus applies")
 	_check(sim.pop_max == 10, "patron pop bonus applies (base 8 + origin T0 1 + patron 1)")
+	sim.queue_guild_action("iron")
+	sim.tick()
+	_check(sim.pop_max == 13, "patron pop bonus survives guild upgrade recompute")
+	sim.fame = 5
+	sim.gold = 200.0
+	sim.queue_promote()
+	sim.tick()
+	_check(sim.pop_max == 15, "patron pop bonus survives promotion recompute")
 
 
 func _test_legacy_profile(data: GameData, level: Dictionary) -> void:

@@ -1,42 +1,28 @@
 class_name SimUnit
 extends RefCounted
 
+const UnitModifierScript := preload("res://sim/models/unit_modifier.gd")
+
 var id: int
 var team: int
 var def_id: String
 var def: Dictionary
 var pos: Vector2 = Vector2.ZERO
+var prev_pos: Vector2 = Vector2.ZERO
 var x: float = 0.0
 var y: float = 0.0
 
-var node_id: String = ""
-var edge_id: String = ""
-var edge_s: float = 0.0
-var edge_dir: int = 1
-var lateral: float = 0.0
-var edge_slot: int = -1
-var lateral_target: float = 0.0
 var cluster_id: int = -1
 var cluster_detect_range: float = 0.0
-var path: Array = []
-var path_index: int = 0
-var goal_node: String = ""
 var goal_dirty: bool = true
-var forced_entry: String = ""
 var route_id: String = ""
 var station_rank: int = 0
 var station_slot: int = -1
 var squad_id: int = -1
 var squad_rank: int = -1
 var squad_state: String = ""
-var squad_wait: bool = false
 var move_priority: bool = false
 var move_speed_cap: float = INF
-var waiting: bool = false
-var wait_node: String = ""
-var wait_edge: String = ""
-var wait_path_index: int = 0
-var wait_time: float = 0.0
 
 var hp: float
 var max_hp: float
@@ -47,6 +33,8 @@ var speed: float
 var attack_type: String
 var armor_type: String
 var passive: String
+var abilities: Array[String] = []
+var modifiers: Array = []
 var projectile_speed: float
 var aggro_range: float
 var body_width: float = 14.0
@@ -66,8 +54,6 @@ var is_target: bool = false
 var spawn_wave: int = 0
 var manual_order: bool = false
 var target_point: Vector2 = Vector2.ZERO
-var target_edge_id: String = ""
-var target_edge_s: float = -1.0
 var hold_position: bool = false
 var at_base: bool = false
 var combat_cooldown: float = 0.0
@@ -101,6 +87,7 @@ func _init(p_id: int, p_team: int, p_def_id: String, p_def: Dictionary, p_pos: V
 	def_id = p_def_id
 	def = p_def
 	pos = p_pos
+	prev_pos = p_pos
 	x = p_pos.x
 	y = p_pos.y
 	is_elite = p_elite
@@ -117,6 +104,17 @@ func _init(p_id: int, p_team: int, p_def_id: String, p_def: Dictionary, p_pos: V
 	attack_type = String(def.get("attack_type", "melee"))
 	armor_type = String(def.get("armor_type", "light"))
 	passive = String(def.get("passive", ""))
+	abilities.clear()
+	var raw_abilities: Variant = def.get("abilities", [])
+	if raw_abilities is Array and not (raw_abilities as Array).is_empty():
+		for ab in raw_abilities:
+			var ab_id := String(ab)
+			if ab_id != "" and not abilities.has(ab_id):
+				abilities.append(ab_id)
+		if passive == "" and not abilities.is_empty():
+			passive = abilities[0]
+	elif passive != "":
+		abilities.append(passive)
 	projectile_speed = float(def.get("projectile_speed", 0.0))
 	aggro_range = maxf(110.0, attack_range + 30.0)
 	body_width = float(def.get("body_width", 14.0))
@@ -130,3 +128,30 @@ func set_position(new_pos: Vector2) -> void:
 	pos = new_pos
 	x = new_pos.x
 	y = new_pos.y
+
+
+func has_ability(ability_id: String) -> bool:
+	return abilities.has(ability_id) or passive == ability_id
+
+
+func add_modifier(mod: RefCounted) -> void:
+	if mod != null:
+		modifiers.append(mod)
+
+
+func remove_modifiers_by_source(source_name: String) -> void:
+	var kept: Array = []
+	for mod in modifiers:
+		if String(mod.source) != source_name:
+			kept.append(mod)
+	modifiers = kept
+
+
+func prune_modifiers(now: float) -> void:
+	if modifiers.is_empty():
+		return
+	var kept: Array = []
+	for mod in modifiers:
+		if not mod.is_expired(now):
+			kept.append(mod)
+	modifiers = kept

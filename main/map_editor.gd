@@ -1,15 +1,15 @@
 extends Control
 
+const AppThemeScript := preload("res://ui/theme/app_theme.gd")
+const TerrainDefsScript := preload("res://sim/terrain_defs.gd")
+const MapRendererScript := preload("res://view/map_renderer.gd")
+
 const VIEW_W := 640.0
 const VIEW_H := 360.0
 const TOP_H := 32.0
 const WORLD_RECT := Rect2(0.0, TOP_H, 446.0, VIEW_H - TOP_H)
 const PANEL_RECT := Rect2(448.0, TOP_H, 192.0, VIEW_H - TOP_H)
-const TerrainDefsScript := preload("res://sim/terrain_defs.gd")
-const PALETTE_COLS := 2
-const PALETTE_ROW_H := 18.0
 
-var font: Font
 var map: MapData
 var terrain_defs: RefCounted
 var map_paths: Array = []
@@ -28,18 +28,179 @@ var drag_marker: Dictionary = {}
 var last_paint_cell: Vector2i = Vector2i(-999, -999)
 var message: String = ""
 
+var _canvas_host: Control
+var _map_renderer: Node2D
+var _overlay: _MarkerOverlay
+var _map_title_lbl: Label
+var _status_lbl: Label
+var _errors_box: VBoxContainer
+var _levels_lbl: Label
+var _brush_lbl: Label
+var _palette_buttons: Dictionary = {}
+
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	var system_font := SystemFont.new()
-	system_font.font_names = PackedStringArray(["Microsoft YaHei", "Noto Sans CJK SC", "SimHei"])
-	font = system_font
+	theme = AppThemeScript.get_theme()
 	terrain_defs = TerrainDefsScript.new()
 	palette = terrain_defs.as_array()
+	_build_ui()
 	_scan_maps()
 	if not map_paths.is_empty():
 		_load_map(String(map_paths[0]))
-	queue_redraw()
+
+
+func _build_ui() -> void:
+	var bg := ColorRect.new()
+	bg.color = AppThemeScript.BG_DARK
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(bg)
+
+	# World viewport clipping container hosting MapRenderer (TileMapLayer) + marker overlay
+	_canvas_host = Control.new()
+	_canvas_host.position = WORLD_RECT.position
+	_canvas_host.size = WORLD_RECT.size
+	_canvas_host.clip_contents = true
+	_canvas_host.mouse_filter = Control.MOUSE_FILTER_STOP
+	_canvas_host.gui_input.connect(_on_canvas_gui_input)
+	add_child(_canvas_host)
+
+	_map_renderer = MapRendererScript.new()
+	_map_renderer.name = "EditorMapRenderer"
+	_canvas_host.add_child(_map_renderer)
+
+	_overlay = _MarkerOverlay.new()
+	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overlay.editor = self
+	_canvas_host.add_child(_overlay)
+
+	# Top bar
+	var header := PanelContainer.new()
+	header.position = Vector2(0.0, 0.0)
+	header.size = Vector2(VIEW_W, TOP_H)
+	header.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(AppThemeScript.BG_HEADER, AppThemeScript.BORDER_MUTED, 1, 0))
+	add_child(header)
+	var hrow := HBoxContainer.new()
+	hrow.add_theme_constant_override("separation", 8)
+	header.add_child(hrow)
+	var title := Label.new()
+	title.text = "地图编辑器（调试）"
+	title.add_theme_font_size_override("font_size", 11)
+	title.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
+	hrow.add_child(title)
+	var hint := Label.new()
+	hint.text = "左画 · 右擦 · 中拖平移 · 滚轮缩放 · 拖动基地/出生口"
+	hint.add_theme_color_override("font_color", AppThemeScript.TEXT_MUTED)
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hrow.add_child(hint)
+	_map_title_lbl = Label.new()
+	_map_title_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_BLUE)
+	hrow.add_child(_map_title_lbl)
+
+	# Right tool panel
+	var panel := PanelContainer.new()
+	panel.position = PANEL_RECT.position
+	panel.size = PANEL_RECT.size
+	panel.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(AppThemeScript.BG_PANEL, AppThemeScript.BORDER_MUTED, 1, 0))
+	add_child(panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 4)
+	panel.add_child(vbox)
+
+	var pal_lbl := Label.new()
+	pal_lbl.text = "地形调色板"
+	pal_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
+	vbox.add_child(pal_lbl)
+
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 3)
+	grid.add_theme_constant_override("v_separation", 3)
+	vbox.add_child(grid)
+	for entry in palette:
+		var ch := String(entry.get("char", "."))
+		var btn := Button.new()
+		btn.text = "%s [%s]" % [String(entry.get("name_cn", ch)), ch]
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size = Vector2(0.0, 18.0)
+		btn.pressed.connect(func() -> void:
+			selected_terrain = ch
+			_refresh_palette()
+		)
+		grid.add_child(btn)
+		_palette_buttons[ch] = btn
+
+	var brow := HBoxContainer.new()
+	brow.add_theme_constant_override("separation", 4)
+	vbox.add_child(brow)
+	_brush_lbl = Label.new()
+	_brush_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	brow.add_child(_brush_lbl)
+	var b_dec := Button.new()
+	b_dec.text = "-"
+	b_dec.custom_minimum_size = Vector2(22.0, 18.0)
+	b_dec.pressed.connect(func() -> void:
+		brush_size = maxi(1, brush_size - 1)
+		_refresh_status()
+	)
+	brow.add_child(b_dec)
+	var b_inc := Button.new()
+	b_inc.text = "+"
+	b_inc.custom_minimum_size = Vector2(22.0, 18.0)
+	b_inc.pressed.connect(func() -> void:
+		brush_size = mini(5, brush_size + 1)
+		_refresh_status()
+	)
+	brow.add_child(b_inc)
+
+	var actions := GridContainer.new()
+	actions.columns = 2
+	actions.add_theme_constant_override("h_separation", 4)
+	actions.add_theme_constant_override("v_separation", 3)
+	vbox.add_child(actions)
+	for pair in [
+		["保存 [F5]", _save_map],
+		["校验 [F8]", _validate_map],
+		["重载 [F9]", func() -> void: _load_map(map.source_path) if map != null else null],
+		["切图 [Tab]", _next_map],
+	]:
+		var btn := Button.new()
+		btn.text = pair[0]
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size = Vector2(0.0, 20.0)
+		btn.pressed.connect(pair[1])
+		actions.add_child(btn)
+
+	_status_lbl = Label.new()
+	_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_ACCENT)
+	vbox.add_child(_status_lbl)
+
+	var err_lbl := Label.new()
+	err_lbl.text = "校验结果"
+	err_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
+	vbox.add_child(err_lbl)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(scroll)
+	_errors_box = VBoxContainer.new()
+	_errors_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_errors_box)
+
+	_levels_lbl = Label.new()
+	_levels_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_levels_lbl.add_theme_font_size_override("font_size", 7)
+	_levels_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_MUTED)
+	vbox.add_child(_levels_lbl)
+
+	var back_btn := Button.new()
+	back_btn.text = "返回委托 [Esc]"
+	back_btn.custom_minimum_size = Vector2(0.0, 20.0)
+	back_btn.pressed.connect(func() -> void: get_tree().change_scene_to_file("res://main/level_select.tscn"))
+	vbox.add_child(back_btn)
 
 
 func _scan_maps() -> void:
@@ -65,9 +226,19 @@ func _load_map(path: String) -> void:
 	view_center = Vector2(map.world_width, map.world_height) * 0.5
 	validation_errors.clear()
 	_find_levels()
+	_map_renderer.load_map(map.to_snapshot())
+	_sync_camera_transform()
 	_validate_map()
 	message = ""
-	queue_redraw()
+	_refresh_palette()
+	_refresh_status()
+
+
+func _next_map() -> void:
+	if map_paths.is_empty():
+		return
+	map_index = (map_index + 1) % map_paths.size()
+	_load_map(String(map_paths[map_index]))
 
 
 func _find_levels() -> void:
@@ -85,333 +256,217 @@ func _find_levels() -> void:
 		levels.append({"contract": 0, "endless": true, "name": "无尽悬赏"})
 
 
-func _world_to_screen(world: Vector2) -> Vector2:
-	var center := WORLD_RECT.position + WORLD_RECT.size * 0.5
-	return center + (world - view_center) * _view_scale()
-
-
-func _screen_to_world(screen: Vector2) -> Vector2:
-	var center := WORLD_RECT.position + WORLD_RECT.size * 0.5
-	return view_center + (screen - center) / _view_scale()
-
-
 func _view_scale() -> float:
-	var fit := minf(WORLD_RECT.size.x / maxf(1.0, map.world_width), WORLD_RECT.size.y / maxf(1.0, map.world_height))
-	return fit * view_zoom
-
-
-func _cell_rect(cell: Vector2i) -> Rect2:
-	var top_left := _world_to_screen(Vector2(cell.x * map.cell_size, cell.y * map.cell_size))
-	var size := map.cell_size * _view_scale()
-	return Rect2(top_left, Vector2(size, size))
-
-
-func _draw() -> void:
-	if font == null:
-		return
-	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color("#15121E"))
-	draw_rect(Rect2(0, 0, VIEW_W, TOP_H), Color("#0C0A12"))
-	draw_string(font, Vector2(8, 20), "地图编辑器（调试）", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, Color("#E8D5A9"))
-	draw_string(font, Vector2(172, 20), "地形画布 · 基地/出生口拖动 · 右键擦除 · 中键平移 · 滚轮缩放", HORIZONTAL_ALIGNMENT_LEFT, 450.0, 8, Color("#8A8498"))
-	if map != null:
-		draw_string(font, Vector2(454, 20), "%s [Tab]" % map.name_cn, HORIZONTAL_ALIGNMENT_LEFT, 178.0, 8, Color("#6FA8DC"))
-	_draw_world()
-	_draw_panel()
-
-
-func _draw_world() -> void:
-	draw_rect(WORLD_RECT, Color("#1E1A2B"))
-	draw_rect(WORLD_RECT, Color("#3E3A4A"), false, 1.0)
 	if map == null:
+		return 1.0
+	return minf(WORLD_RECT.size.x / maxf(1.0, map.world_width), WORLD_RECT.size.y / maxf(1.0, map.world_height)) * view_zoom
+
+
+func _sync_camera_transform() -> void:
+	if _map_renderer == null or map == null:
 		return
-	var scale_value := _view_scale()
-	var cols: int = String(map.terrain_rows[0]).length() if not map.terrain_rows.is_empty() else 0
-	var rows := map.terrain_rows.size()
-	for y in range(rows):
-		for x in range(cols):
-			var rect := _cell_rect(Vector2i(x, y))
-			if not WORLD_RECT.intersects(rect):
-				continue
-			var ch := String(map.terrain_rows[y]).substr(x, 1)
-			var entry: Dictionary = terrain_defs.def_for_char(ch)
-			draw_rect(rect, Color(String(entry.get("color", "#333333"))))
-			if view_zoom >= 1.6 and scale_value >= 7.0:
-				draw_rect(rect, Color(0, 0, 0, 0.18), false, 1.0)
-	for prop in map.props:
-		var pos := _world_to_screen(prop.get("pos", Vector2.ZERO))
-		if WORLD_RECT.has_point(pos):
-			draw_circle(pos, maxf(2.0, float(prop.get("radius", 8.0)) * scale_value), Color("#777064"))
-	for base in map.bases:
-		var pos := _world_to_screen(base.get("pos", Vector2.ZERO))
-		var team := int(base.get("team", -1))
-		var color := Color("#6FA8DC") if team == 0 else Color("#E06666")
-		draw_circle(pos, maxf(4.0, float(base.get("radius", 30.0)) * scale_value), Color(color, 0.35))
-		draw_circle(pos, maxf(4.0, float(base.get("radius", 30.0)) * scale_value), color, false, 2.0)
-		draw_string(font, pos + Vector2(-24, -8), String(base.get("name_cn", "")), HORIZONTAL_ALIGNMENT_LEFT, 80.0, 7, color)
-	for spawn in map.spawns:
-		var pos := _world_to_screen(spawn.get("pos", Vector2.ZERO))
-		var color := Color("#6FA8DC") if int(spawn.get("team", 0)) == 0 else Color("#E06666")
-		draw_colored_polygon(PackedVector2Array([pos + Vector2(0, -6), pos + Vector2(5, 4), pos + Vector2(-5, 4)]), color)
-		var rally := _world_to_screen(spawn.get("rally", spawn.get("pos", Vector2.ZERO)))
-		draw_line(pos, rally, Color(color, 0.5), 1.0)
-		draw_circle(rally, 3.0, color, false, 1.0)
-	draw_rect(WORLD_RECT, Color("#3E3A4A"), false, 1.0)
+	var sc := _view_scale()
+	var center := WORLD_RECT.size * 0.5
+	_map_renderer.scale = Vector2(sc, sc)
+	_map_renderer.position = center - view_center * sc
+	_overlay.queue_redraw()
 
 
-func _draw_panel() -> void:
-	draw_rect(PANEL_RECT, Color("#0C0A12"))
-	draw_line(Vector2(PANEL_RECT.position.x, PANEL_RECT.position.y), Vector2(PANEL_RECT.position.x, PANEL_RECT.end.y), Color("#3E3A4A"), 1.0)
-	if map == null:
-		return
-	var x := PANEL_RECT.position.x + 8.0
-	draw_string(font, Vector2(x, 48), "地形调色板", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, Color("#D9A441"))
-	for i in range(palette.size()):
-		var entry: Dictionary = palette[i]
-		var col := i % PALETTE_COLS
-		var row := int(i / PALETTE_COLS)
-		var rect := Rect2(x + col * 90.0, 56.0 + row * PALETTE_ROW_H, 86.0, 16.0)
-		var selected := String(entry.get("char", "")) == selected_terrain
-		draw_rect(rect, Color("#2E2A3D") if selected else Color("#1A1724"))
-		draw_rect(rect, Color("#E8D5A9") if selected else Color("#4A4658"), false, 1.0 if not selected else 2.0)
-		draw_rect(Rect2(rect.position + Vector2(4, 4), Vector2(8, 8)), Color(String(entry.get("color", "#333333"))))
-		draw_string(font, rect.position + Vector2(16, 12), "%s %s" % [String(entry.get("char", "")), String(entry.get("name_cn", ""))], HORIZONTAL_ALIGNMENT_LEFT, 68.0, 7, Color("#E8D5A9"))
-	draw_string(font, Vector2(x, 172), "笔刷 [ ]：%d   地形：%s" % [brush_size, String(terrain_defs.name_for_char(selected_terrain))], HORIZONTAL_ALIGNMENT_LEFT, 178.0, 7, Color("#B8B0C8"))
-	draw_string(font, Vector2(x, 188), "F5 保存  F8 校验  F9 重载  Tab 切图  Esc 返回", HORIZONTAL_ALIGNMENT_LEFT, 178.0, 7, Color("#8A8498"))
-	draw_string(font, Vector2(x, 204), "左键画 / 拖基地或出生口；右键擦除；中键平移", HORIZONTAL_ALIGNMENT_LEFT, 178.0, 7, Color("#8A8498"))
-	draw_string(font, Vector2(x, 218), "选中：%s" % _selection_text(), HORIZONTAL_ALIGNMENT_LEFT, 178.0, 7, Color("#D9A441"))
-	draw_string(font, Vector2(x, 236), "基地：%d  出生口：%d  道具：%d" % [map.bases.size(), map.spawns.size(), map.props.size()], HORIZONTAL_ALIGNMENT_LEFT, 178.0, 7, Color("#B8B0C8"))
-	if levels.is_empty():
-		draw_string(font, Vector2(x, 252), "引用：无", HORIZONTAL_ALIGNMENT_LEFT, 178.0, 7, Color("#8A8498"))
-	else:
-		var names: Array = []
-		for level in levels:
-			names.append("无尽" if bool(level.get("endless", false)) else "节点%d" % int(level.get("contract", 0)))
-		draw_string(font, Vector2(x, 252), "引用：%s" % "、".join(PackedStringArray(names)), HORIZONTAL_ALIGNMENT_LEFT, 178.0, 7, Color("#8A8498"))
-	var error_count := validation_errors.size()
-	draw_string(font, Vector2(x, 272), "校验：%s" % ("通过" if error_count == 0 else "%d 个错误" % error_count), HORIZONTAL_ALIGNMENT_LEFT, 178.0, 8, Color("#8FD3C7") if error_count == 0 else Color("#E06666"))
-	for i in range(mini(error_count, 3)):
-		draw_string(font, Vector2(x, 286 + i * 11), String(validation_errors[i]), HORIZONTAL_ALIGNMENT_LEFT, 178.0, 6, Color("#E06666"))
-	if message != "":
-		draw_string(font, Vector2(x, 326), message, HORIZONTAL_ALIGNMENT_LEFT, 178.0, 7, Color("#D9A441"))
+func _world_to_local(world: Vector2) -> Vector2:
+	return WORLD_RECT.size * 0.5 + (world - view_center) * _view_scale()
 
 
-func _selection_text() -> String:
-	if drag_marker.is_empty():
-		return "无"
-	return "%s: %s" % [String(drag_marker.get("kind", "")), String(drag_marker.get("id", ""))]
-
-
-func _gui_input(event: InputEvent) -> void:
-	if map == null:
-		return
-	if event is InputEventMouseButton:
-		var pos: Vector2 = event.position
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			if WORLD_RECT.has_point(pos):
-				var before := _screen_to_world(pos)
-				view_zoom = clampf(view_zoom * (1.15 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 0.87), 0.5, 4.0)
-				var after := _screen_to_world(pos)
-				view_center += before - after
-				queue_redraw()
-			accept_event()
-			return
-		if event.button_index == MOUSE_BUTTON_MIDDLE:
-			panning = event.pressed
-			accept_event()
-			return
-		if not WORLD_RECT.has_point(pos):
-			if event.pressed and _palette_click(pos):
-				accept_event()
-			return
-		if event.button_index == MOUSE_BUTTON_LEFT:
-			if event.pressed:
-				var marker := _marker_at(pos)
-				if not marker.is_empty():
-					drag_marker = marker
-					painting = false
-				else:
-					drag_marker = {}
-					painting = true
-					erasing = false
-					_paint_at(pos, selected_terrain)
-			else:
-				painting = false
-				last_paint_cell = Vector2i(-999, -999)
-			accept_event()
-		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			if event.pressed:
-				painting = true
-				erasing = true
-				_paint_at(pos, ",")
-			else:
-				painting = false
-			accept_event()
-	elif event is InputEventMouseMotion:
-		var pos: Vector2 = event.position
-		if panning:
-			view_center -= event.relative / _view_scale()
-			queue_redraw()
-		elif not drag_marker.is_empty() and (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
-			_drag_marker_to(pos)
-		elif painting and WORLD_RECT.has_point(pos):
-			_paint_at(pos, "," if erasing else selected_terrain)
-		accept_event()
-
-
-func _palette_click(pos: Vector2) -> bool:
-	for i in range(palette.size()):
-		var col := i % PALETTE_COLS
-		var row := int(i / PALETTE_COLS)
-		var rect := Rect2(PANEL_RECT.position.x + 8.0 + col * 90.0, 56.0 + row * PALETTE_ROW_H, 86.0, 16.0)
-		if rect.has_point(pos):
-			selected_terrain = String((palette[i] as Dictionary).get("char", "."))
-			queue_redraw()
-			return true
-	return false
-
-
-func _paint_at(screen: Vector2, ch: String) -> void:
-	var cell := _screen_to_cell(screen)
-	if not _cell_in_bounds(cell):
-		return
-	if cell == last_paint_cell:
-		return
-	last_paint_cell = cell
-	for yy in range(cell.y - brush_size + 1, cell.y + 1):
-		for xx in range(cell.x - brush_size + 1, cell.x + 1):
-			_set_cell(Vector2i(xx, yy), ch)
-	validation_errors.clear()
-	queue_redraw()
-
-
-func _drag_marker_to(screen: Vector2) -> void:
-	var world := _screen_to_world(screen)
-	world.x = clampf(world.x, 0.0, map.world_width)
-	world.y = clampf(world.y, 0.0, map.world_height)
-	var kind := String(drag_marker.get("kind", ""))
-	var id := String(drag_marker.get("id", ""))
-	if kind == "base":
-		var base := map.base_by_id(id)
-		if not base.is_empty():
-			base["pos"] = world
-	elif kind == "spawn":
-		var spawn: Dictionary = map.spawn_by_id.get(id, {})
-		if not spawn.is_empty():
-			var delta: Vector2 = world - spawn.get("pos", Vector2.ZERO)
-			spawn["pos"] = world
-			spawn["rally"] = spawn.get("rally", world) + delta
-	queue_redraw()
-
-
-func _marker_at(screen: Vector2) -> Dictionary:
-	for base in map.bases:
-		if _world_to_screen(base.get("pos", Vector2.ZERO)).distance_to(screen) <= 10.0:
-			return {"kind": "base", "id": String(base.get("id", ""))}
-	for spawn in map.spawns:
-		if _world_to_screen(spawn.get("pos", Vector2.ZERO)).distance_to(screen) <= 9.0:
-			return {"kind": "spawn", "id": String(spawn.get("id", ""))}
-	return {}
-
-
-func _screen_to_cell(screen: Vector2) -> Vector2i:
-	var world := _screen_to_world(screen)
-	return Vector2i(int(floor(world.x / map.cell_size)), int(floor(world.y / map.cell_size)))
-
-
-func _cell_in_bounds(cell: Vector2i) -> bool:
-	return cell.x >= 0 and cell.y >= 0 and cell.y < map.terrain_rows.size() and cell.x < String(map.terrain_rows[cell.y]).length()
+func _local_to_world(local: Vector2) -> Vector2:
+	return view_center + (local - WORLD_RECT.size * 0.5) / maxf(0.01, _view_scale())
 
 
 func _set_cell(cell: Vector2i, ch: String) -> void:
-	if not _cell_in_bounds(cell):
+	if map == null or cell.y < 0 or cell.y >= map.terrain_rows.size():
 		return
 	var row := String(map.terrain_rows[cell.y])
+	if cell.x < 0 or cell.x >= row.length():
+		return
 	map.terrain_rows[cell.y] = row.substr(0, cell.x) + ch + row.substr(cell.x + 1)
+	if _map_renderer != null:
+		_map_renderer.set_cell_char(cell, ch)
 
 
-func _input(event: InputEvent) -> void:
-	if not (event is InputEventKey) or not event.pressed or event.echo:
+func _paint_at(world: Vector2, ch: String) -> void:
+	if map == null:
 		return
-	match event.keycode:
-		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0:
-			var index := 9 if event.keycode == KEY_0 else int(event.keycode - KEY_1)
-			if index < palette.size():
-				selected_terrain = String((palette[index] as Dictionary).get("char", "."))
-				queue_redraw()
-			get_viewport().set_input_as_handled()
-		KEY_BRACKETLEFT:
-			brush_size = maxi(1, brush_size - 1)
-			queue_redraw()
-		KEY_BRACKETRIGHT:
-			brush_size = mini(8, brush_size + 1)
-			queue_redraw()
-		KEY_F5:
-			_save_map()
-		KEY_F8:
-			_validate_map()
-			message = "校验通过" if validation_errors.is_empty() else "校验失败"
-			queue_redraw()
-		KEY_F9:
-			_load_map(map.source_path)
-		KEY_TAB:
-			if not map_paths.is_empty():
-				map_index = posmod(map_index + 1, map_paths.size())
-				_load_map(String(map_paths[map_index]))
-		KEY_ESCAPE:
-			get_tree().change_scene_to_file("res://main/level_select.tscn")
-		KEY_P:
-			_toggle_prop_at_mouse()
-	if get_viewport().is_input_handled():
+	var center := map.world_to_cell(world)
+	if center == last_paint_cell:
 		return
+	last_paint_cell = center
+	var r := brush_size - 1
+	for dy in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			_set_cell(Vector2i(center.x + dx, center.y + dy), ch)
 
 
-func _toggle_prop_at_mouse() -> void:
-	var screen := get_viewport().get_mouse_position()
-	var cell := _screen_to_cell(screen)
-	if not _cell_in_bounds(cell):
-		return
-	var center := Vector2((cell.x + 0.5) * map.cell_size, (cell.y + 0.5) * map.cell_size)
-	for i in range(map.props.size()):
-		if (map.props[i] as Dictionary).get("pos", Vector2.ZERO).distance_to(center) < map.cell_size:
-			map.props.remove_at(i)
-			queue_redraw()
-			return
-	map.props.append({"id": "prop_%d" % map.props.size(), "type": "rock", "pos": center, "radius": 8.0, "blocking": false})
-	queue_redraw()
-
-
-func _validate_map() -> bool:
+func _validate_map() -> void:
 	validation_errors.clear()
 	if map == null:
-		validation_errors.append("没有地图")
-		return false
+		return
 	var copy := MapData.new()
 	copy.set_terrain_defs(terrain_defs)
 	copy.apply_dict(map.to_dict())
-	for e in copy.errors:
-		validation_errors.append(String(e))
-	return validation_errors.is_empty()
+	validation_errors = copy.errors.duplicate()
+	_refresh_errors()
 
 
 func _save_map() -> void:
-	if not _validate_map():
-		message = "校验失败，未保存"
-		queue_redraw()
+	if map == null or map.source_path == "":
+		message = "无保存路径"
+		_refresh_status()
 		return
-	var text := JSON.stringify(map.to_dict(), "\t") + "\n"
-	var target := map.source_path
-	var file := FileAccess.open(target, FileAccess.WRITE)
-	if file == null:
-		var dir := DirAccess.open("user://")
-		if dir != null and not dir.dir_exists("maps"):
-			dir.make_dir("maps")
-		target = "user://maps/%s" % map.source_path.get_file()
-		file = FileAccess.open(target, FileAccess.WRITE)
-	if file == null:
-		message = "无法写入"
-		queue_redraw()
+	_validate_map()
+	if not validation_errors.is_empty():
+		message = "校验未通过，未保存"
+		_refresh_status()
 		return
-	file.store_string(text)
+	var file := FileAccess.open(map.source_path, FileAccess.WRITE)
+	if file == null:
+		message = "无法写入文件"
+		_refresh_status()
+		return
+	file.store_string(JSON.stringify(map.to_dict(), "\t"))
 	file.close()
-	message = "已保存：%s" % target
-	queue_redraw()
+	message = "已保存：" + map.source_path.get_file()
+	_refresh_status()
+
+
+func _refresh_palette() -> void:
+	for ch in _palette_buttons:
+		var btn: Button = _palette_buttons[ch]
+		btn.add_theme_stylebox_override("normal", AppThemeScript.make_button_style(
+			AppThemeScript.BG_BUTTON_ACTIVE if ch == selected_terrain else AppThemeScript.BG_BUTTON,
+			AppThemeScript.BORDER_GOLD if ch == selected_terrain else AppThemeScript.BORDER_MUTED,
+			2 if ch == selected_terrain else 1
+		))
+
+
+func _refresh_status() -> void:
+	if _map_title_lbl != null and map != null:
+		_map_title_lbl.text = "%s [Tab]" % map.name_cn
+	if _brush_lbl != null:
+		_brush_lbl.text = "画笔：%d 格" % brush_size
+	if _status_lbl != null:
+		_status_lbl.text = message
+	if _levels_lbl != null:
+		var names: Array = []
+		for entry in levels:
+			names.append(String(entry.get("name", "")))
+		_levels_lbl.text = "关联关卡：" + ("、".join(PackedStringArray(names)) if not names.is_empty() else "无")
+
+
+func _refresh_errors() -> void:
+	if _errors_box == null:
+		return
+	for c in _errors_box.get_children():
+		c.queue_free()
+	if validation_errors.is_empty():
+		var ok := Label.new()
+		ok.text = "✓ 地图校验通过"
+		ok.add_theme_color_override("font_color", AppThemeScript.TEXT_ACCENT)
+		_errors_box.add_child(ok)
+	else:
+		for err in validation_errors:
+			var l := Label.new()
+			l.text = "• " + String(err)
+			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			l.add_theme_color_override("font_color", AppThemeScript.TEXT_RED)
+			_errors_box.add_child(l)
+
+
+func _on_canvas_gui_input(event: InputEvent) -> void:
+	if map == null:
+		return
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
+			view_zoom = clampf(view_zoom + 0.15, 0.5, 4.0)
+			_sync_camera_transform()
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
+			view_zoom = clampf(view_zoom - 0.15, 0.5, 4.0)
+			_sync_camera_transform()
+		elif event.button_index == MOUSE_BUTTON_MIDDLE:
+			panning = event.pressed
+		elif event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				var world := _local_to_world(event.position)
+				var marker := _hit_marker(world)
+				if not marker.is_empty():
+					drag_marker = marker
+				else:
+					painting = true
+					last_paint_cell = Vector2i(-999, -999)
+					_paint_at(world, selected_terrain)
+			else:
+				painting = false
+				drag_marker = {}
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			erasing = event.pressed
+			if erasing:
+				last_paint_cell = Vector2i(-999, -999)
+				_paint_at(_local_to_world(event.position), ",")
+	elif event is InputEventMouseMotion:
+		if panning:
+			view_center -= event.relative / maxf(0.01, _view_scale())
+			_sync_camera_transform()
+		elif not drag_marker.is_empty():
+			var wp := _local_to_world(event.position)
+			wp.x = clampf(wp.x, 10.0, map.world_width - 10.0)
+			wp.y = clampf(wp.y, 10.0, map.world_height - 10.0)
+			var obj: Dictionary = drag_marker["ref"]
+			obj[String(drag_marker["field"])] = wp
+			_overlay.queue_redraw()
+		elif painting:
+			_paint_at(_local_to_world(event.position), selected_terrain)
+		elif erasing:
+			_paint_at(_local_to_world(event.position), ",")
+
+
+func _hit_marker(world: Vector2) -> Dictionary:
+	for b in map.bases:
+		if world.distance_to(b.get("pos", Vector2.ZERO)) <= maxf(18.0, float(b.get("radius", 24.0))):
+			return {"ref": b, "field": "pos"}
+	for s in map.spawns:
+		if world.distance_to(s.get("pos", Vector2.ZERO)) <= 16.0:
+			return {"ref": s, "field": "pos"}
+		if world.distance_to(s.get("rally", Vector2.ZERO)) <= 14.0:
+			return {"ref": s, "field": "rally"}
+	return {}
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	match event.keycode:
+		KEY_F5: _save_map()
+		KEY_F8: _validate_map()
+		KEY_F9:
+			if map != null:
+				_load_map(map.source_path)
+		KEY_TAB: _next_map()
+		KEY_ESCAPE:
+			get_tree().change_scene_to_file("res://main/level_select.tscn")
+
+
+class _MarkerOverlay extends Control:
+	var editor: Control
+	func _draw() -> void:
+		if editor == null or editor.map == null:
+			return
+		var sc: float = editor._view_scale()
+		for base in editor.map.bases:
+			var p: Vector2 = editor._world_to_local(base.get("pos", Vector2.ZERO))
+			var col := Color("#6FA8DC") if int(base.get("team", 0)) == 0 else Color("#E06666")
+			draw_circle(p, float(base.get("radius", 24.0)) * sc, Color(col, 0.35))
+			draw_circle(p, float(base.get("radius", 24.0)) * sc, col, false, 1.5)
+		for spawn in editor.map.spawns:
+			var p: Vector2 = editor._world_to_local(spawn.get("pos", Vector2.ZERO))
+			var r: Vector2 = editor._world_to_local(spawn.get("rally", Vector2.ZERO))
+			var col := Color("#6FA8DC") if int(spawn.get("team", 0)) == 0 else Color("#E06666")
+			draw_line(p, r, Color(col, 0.5), 1.0)
+			draw_circle(p, 4.0, col)
+			draw_circle(r, 3.0, Color("#D9A441"), false, 1.0)

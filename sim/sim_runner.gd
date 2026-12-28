@@ -18,6 +18,13 @@ func setup(p_sim: BattleSim) -> void:
 	paused = false
 
 
+func interpolation_alpha() -> float:
+	if sim == null or paused or sim.is_finished():
+		return 1.0
+	var step := 1.0 / TICK_HZ
+	return clampf(_accumulator / step, 0.0, 1.0)
+
+
 func _physics_process(delta: float) -> void:
 	if sim == null or paused:
 		return

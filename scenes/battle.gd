@@ -2,7 +2,8 @@ extends Node2D
 
 enum PauseMode { NONE, MENU, GUIDE, RESULT }
 
-const SEED := 12345
+var battle_seed_override: int = -1
+var _rng := RandomNumberGenerator.new()
 
 @onready var runner: SimRunner = $SimRunner
 @onready var view: BattleView = $BattleView
@@ -64,7 +65,11 @@ func _reset_and_start() -> void:
 	selected_ids.clear()
 	result_recorded = false
 	pause_mode = PauseMode.NONE
-	sim = BattleSim.new(SEED, 20, 1, level_data, true, GameState.profile(), GameState.game_data)
+	var run_seed := battle_seed_override
+	if run_seed < 0:
+		_rng.randomize()
+		run_seed = int(_rng.randi())
+	sim = BattleSim.new(run_seed, 20, 1, level_data, true, GameState.profile(), GameState.game_data)
 	runner.setup(sim)
 	runner.paused = false
 	view.reset_view()
@@ -87,13 +92,13 @@ func _process(delta: float) -> void:
 	if pause_mode != PauseMode.NONE or sim == null or sim.is_finished():
 		return
 	var pan := Vector2.ZERO
-	if Input.is_key_pressed(KEY_A):
+	if Input.is_action_pressed("cam_left"):
 		pan.x -= 1.0
-	if Input.is_key_pressed(KEY_D):
+	if Input.is_action_pressed("cam_right"):
 		pan.x += 1.0
-	if Input.is_key_pressed(KEY_W):
+	if Input.is_action_pressed("cam_up"):
 		pan.y -= 1.0
-	if Input.is_key_pressed(KEY_S):
+	if Input.is_action_pressed("cam_down"):
 		pan.y += 1.0
 	if pan != Vector2.ZERO:
 		follow_camera = false
@@ -439,67 +444,67 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.keycode == KEY_LEFT or event.keycode == KEY_RIGHT:
 			hud.change_guide_page(-1 if event.keycode == KEY_LEFT else 1)
 			return
-		if event.keycode == KEY_F1 or event.keycode == KEY_ESCAPE or event.keycode == KEY_SPACE:
+		if event.is_action_pressed("toggle_guide") or event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause_menu"):
 			_set_pause_mode(guide_return_mode)
 			return
 		return
 	if pause_mode == PauseMode.MENU:
-		if event.keycode == KEY_ESCAPE or event.keycode == KEY_SPACE:
+		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause_menu"):
 			_set_pause_mode(PauseMode.NONE)
-		elif event.keycode == KEY_F1:
+		elif event.is_action_pressed("toggle_guide"):
 			guide_return_mode = PauseMode.MENU
 			_set_pause_mode(PauseMode.GUIDE)
 		return
 	if pause_mode == PauseMode.RESULT:
 		return
 
-	match event.keycode:
-		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8:
-			var index: int = event.keycode - KEY_1
-			_spawn_by_index(index, event.alt_pressed)
-		KEY_Q:
-			_set_route(active_route - 1)
-		KEY_E:
-			_set_route(active_route + 1)
-		KEY_B:
-			hud.toggle_panel()
-		KEY_T:
-			hud.toggle_charter()
-		KEY_H:
-			if not selected_ids.is_empty():
-				sim.queue_hold_squad(selected_ids)
-		KEY_R:
-			if event.ctrl_pressed:
-				_set_pause_mode(PauseMode.MENU)
-			elif not selected_ids.is_empty():
-				sim.queue_return_squad(selected_ids)
-		KEY_F:
-			follow_camera = not follow_camera
-			if follow_camera and sim != null:
-				camera.focus_route(sim.get_snapshot(), active_route)
-			hud.set_camera(camera.camera_pos(), camera.zoom_level, follow_camera)
-		KEY_F1:
-			guide_return_mode = PauseMode.NONE
-			_set_pause_mode(PauseMode.GUIDE)
-		KEY_F2:
-			hud.toggle_checklist()
-		KEY_HOME:
-			follow_camera = false
-			camera.focus_base(BattleSim.PLAYER, sim.get_snapshot())
-			hud.set_camera(camera.camera_pos(), camera.zoom_level, follow_camera)
-		KEY_MINUS:
-			camera.zoom_by(-CameraRig.ZOOM_STEP)
-			hud.set_camera(camera.camera_pos(), camera.zoom_level, follow_camera)
-		KEY_EQUAL:
-			camera.zoom_by(CameraRig.ZOOM_STEP)
-			hud.set_camera(camera.camera_pos(), camera.zoom_level, follow_camera)
-		KEY_SPACE:
-			if sim != null and not sim.is_finished():
-				_set_pause_mode(PauseMode.MENU)
-		KEY_ESCAPE:
-			if hud.charter_open:
-				hud.close_charter()
-			elif not hud.panel_open:
-				_set_pause_mode(PauseMode.MENU)
-			else:
-				hud.close_panel()
+	for i in range(8):
+		if event.is_action_pressed("recruit_%d" % (i + 1)):
+			_spawn_by_index(i, event.alt_pressed)
+			return
+	if event.is_action_pressed("route_prev"):
+		_set_route(active_route - 1)
+	elif event.is_action_pressed("route_next"):
+		_set_route(active_route + 1)
+	elif event.is_action_pressed("panel_guild"):
+		hud.toggle_panel()
+	elif event.is_action_pressed("panel_support"):
+		hud.toggle_charter()
+	elif event.is_action_pressed("order_hold"):
+		if not selected_ids.is_empty():
+			sim.queue_hold_squad(selected_ids)
+	elif event.is_action_pressed("order_return"):
+		if event.ctrl_pressed:
+			_set_pause_mode(PauseMode.MENU)
+		elif not selected_ids.is_empty():
+			sim.queue_return_squad(selected_ids)
+	elif event.is_action_pressed("cam_follow"):
+		follow_camera = not follow_camera
+		if follow_camera and sim != null:
+			camera.focus_route(sim.get_snapshot(), active_route)
+		hud.set_camera(camera.camera_pos(), camera.zoom_level, follow_camera)
+	elif event.is_action_pressed("toggle_guide"):
+		guide_return_mode = PauseMode.NONE
+		_set_pause_mode(PauseMode.GUIDE)
+	elif event.is_action_pressed("toggle_checklist"):
+		hud.toggle_checklist()
+	elif event.is_action_pressed("cam_home"):
+		follow_camera = false
+		camera.focus_base(BattleSim.PLAYER, sim.get_snapshot())
+		hud.set_camera(camera.camera_pos(), camera.zoom_level, follow_camera)
+	elif event.is_action_pressed("cam_zoom_out"):
+		camera.zoom_by(-CameraRig.ZOOM_STEP)
+		hud.set_camera(camera.camera_pos(), camera.zoom_level, follow_camera)
+	elif event.is_action_pressed("cam_zoom_in"):
+		camera.zoom_by(CameraRig.ZOOM_STEP)
+		hud.set_camera(camera.camera_pos(), camera.zoom_level, follow_camera)
+	elif event.is_action_pressed("pause_menu"):
+		if sim != null and not sim.is_finished():
+			_set_pause_mode(PauseMode.MENU)
+	elif event.is_action_pressed("ui_cancel"):
+		if hud.charter_open:
+			hud.close_charter()
+		elif not hud.panel_open:
+			_set_pause_mode(PauseMode.MENU)
+		else:
+			hud.close_panel()

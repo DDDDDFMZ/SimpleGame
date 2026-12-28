@@ -5,6 +5,7 @@ var failures := 0
 
 func _initialize() -> void:
 	_test_map_data()
+	_test_palette_lru()
 	_test_sim_map_geometry()
 	_test_selection_groups()
 	await _test_map_editor_scene()
@@ -47,6 +48,15 @@ func _test_map_data() -> void:
 	var broken := MapData.new()
 	broken.apply_dict(broken_dict)
 	_check(not broken.errors.is_empty(), "terrain validation catches invalid characters")
+
+
+func _test_palette_lru() -> void:
+	var palette := preload("res://view/map_palette.gd")
+	palette.clear_cache()
+	for i in range(12):
+		palette.texture({"id": "lru_%d" % i, "terrain_rows": [".".repeat(4)]})
+	_check(palette._cache.size() <= palette.MAX_CACHE_ENTRIES, "MapPalette LRU caps texture cache size")
+	palette.clear_cache()
 
 
 func _test_sim_map_geometry() -> void:
@@ -105,8 +115,8 @@ func _test_selection_groups() -> void:
 	var picked: Array = []
 	hud.selection_changed.connect(func(ids: Array) -> void: picked.append(ids))
 	hud.selection_tab = 0
-	var row := hud._selection_row_rect(0)
-	hud._handle_ui_click(row.get_center())
+	hud.set_selection([1, 2, 3])
+	hud.selection_row_buttons[0].emit_signal("pressed")
 	_check(picked.size() == 1 and picked[0].size() == 2, "clicking a group emits its unit ids")
 	hud.selection_tab = 2
 	hud.queue_free()

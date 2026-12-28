@@ -1,26 +1,10 @@
 extends Control
 
+const AppThemeScript := preload("res://ui/theme/app_theme.gd")
+
 signal confirmed(patron_id: String, term_id: String, support_ids: Array)
 signal closed
 
-const PANEL_RECT := Rect2(20.0, 14.0, 600.0, 332.0)
-const LEFT_X := 34.0
-const RIGHT_X := 326.0
-const ROW_W := 260.0
-const PATRON_Y := 136.0
-const PATRON_H := 30.0
-const PATRON_GAP := 4.0
-const CONTRACT_Y := 222.0
-const CONTRACT_H := 24.0
-const CONTRACT_GAP := 3.0
-const SUPPORT_Y := 136.0
-const SUPPORT_H := 32.0
-const SUPPORT_GAP := 4.0
-const MODE_RECT := Rect2(452.0, 98.0, 150.0, 22.0)
-const CONFIRM_RECT := Rect2(326.0, 318.0, 120.0, 22.0)
-const CANCEL_RECT := Rect2(456.0, 318.0, 120.0, 22.0)
-
-var font: Font
 var contract_id: int = 0
 var info: Dictionary = {}
 var is_endless: bool = false
@@ -33,14 +17,105 @@ var selected_term: String = ""
 var selected_support: Array = []
 var support_slots: int = 0
 
+var _title_lbl: Label
+var _meta_lbl: Label
+var _brief_lbl: Label
+var _mode_btn: Button
+var _left_box: VBoxContainer
+var _right_box: VBoxContainer
+var _confirm_btn: Button
+
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
-	var system_font := SystemFont.new()
-	system_font.font_names = PackedStringArray(["Microsoft YaHei", "Noto Sans CJK SC", "SimHei"])
-	font = system_font
-	queue_redraw()
+	theme = AppThemeScript.get_theme()
+	_build_ui()
+
+
+func _build_ui() -> void:
+	var dim := ColorRect.new()
+	dim.color = Color(0.0, 0.0, 0.0, 0.72)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(dim)
+
+	var panel := PanelContainer.new()
+	panel.position = Vector2(20.0, 14.0)
+	panel.size = Vector2(600.0, 332.0)
+	panel.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(AppThemeScript.BG_DARK, AppThemeScript.BORDER_GOLD, 2))
+	add_child(panel)
+
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_theme_constant_override("margin_right", 12)
+	margin.add_theme_constant_override("margin_top", 8)
+	margin.add_theme_constant_override("margin_bottom", 8)
+	panel.add_child(margin)
+
+	var root_box := VBoxContainer.new()
+	root_box.add_theme_constant_override("separation", 6)
+	margin.add_child(root_box)
+
+	var head := HBoxContainer.new()
+	root_box.add_child(head)
+	var head_info := VBoxContainer.new()
+	head_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(head_info)
+
+	_title_lbl = Label.new()
+	_title_lbl.add_theme_font_size_override("font_size", 14)
+	_title_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
+	head_info.add_child(_title_lbl)
+
+	_meta_lbl = Label.new()
+	_meta_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_ACCENT)
+	head_info.add_child(_meta_lbl)
+
+	_mode_btn = Button.new()
+	_mode_btn.custom_minimum_size = Vector2(150.0, 22.0)
+	_mode_btn.pressed.connect(func() -> void:
+		var mode := "custom" if GameState.formation_mode() == "auto" else "auto"
+		GameState.set_formation_mode(mode)
+		_refresh_header()
+	)
+	head.add_child(_mode_btn)
+
+	_brief_lbl = Label.new()
+	_brief_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_brief_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_BODY)
+	root_box.add_child(_brief_lbl)
+
+	var cols := HBoxContainer.new()
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cols.add_theme_constant_override("separation", 12)
+	root_box.add_child(cols)
+
+	_left_box = VBoxContainer.new()
+	_left_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_left_box.add_theme_constant_override("separation", 4)
+	cols.add_child(_left_box)
+
+	_right_box = VBoxContainer.new()
+	_right_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_right_box.add_theme_constant_override("separation", 4)
+	cols.add_child(_right_box)
+
+	var footer := HBoxContainer.new()
+	footer.alignment = BoxContainer.ALIGNMENT_END
+	footer.add_theme_constant_override("separation", 8)
+	root_box.add_child(footer)
+
+	_confirm_btn = Button.new()
+	_confirm_btn.text = "确认出征"
+	_confirm_btn.custom_minimum_size = Vector2(120.0, 24.0)
+	_confirm_btn.pressed.connect(_confirm)
+	footer.add_child(_confirm_btn)
+
+	var cancel_btn := Button.new()
+	cancel_btn.text = "取消"
+	cancel_btn.custom_minimum_size = Vector2(120.0, 24.0)
+	cancel_btn.pressed.connect(close)
+	footer.add_child(cancel_btn)
 
 
 func open(p_contract_id: int, current_patron: String = "", current_term: String = "", current_support: Array = []) -> void:
@@ -58,7 +133,6 @@ func open(p_contract_id: int, current_patron: String = "", current_term: String 
 	selected_support = current_support.duplicate()
 	_refresh_options()
 	visible = true
-	queue_redraw()
 
 
 func open_endless(current_support: Array = []) -> void:
@@ -72,7 +146,6 @@ func open_endless(current_support: Array = []) -> void:
 	selected_support = current_support.duplicate()
 	_refresh_options()
 	visible = true
-	queue_redraw()
 
 
 func close() -> void:
@@ -80,7 +153,6 @@ func close() -> void:
 		return
 	visible = false
 	closed.emit()
-	queue_redraw()
 
 
 func _refresh_options() -> void:
@@ -115,212 +187,135 @@ func _refresh_options() -> void:
 				filtered.append(def_id)
 				break
 	selected_support = filtered.slice(0, support_slots)
+	_refresh_header()
+	_rebuild_columns()
 
 
-func _gui_input(event: InputEvent) -> void:
-	if not visible or not (event is InputEventMouseButton) or not event.pressed:
+func _refresh_header() -> void:
+	if _title_lbl == null:
 		return
-	if event.button_index != MOUSE_BUTTON_LEFT:
+	_title_lbl.text = String(info.get("title", "出征准备"))
+	var waves_text := "无尽" if is_endless else ("%d 波" % int(info.get("waves", 0)))
+	_meta_lbl.text = "地图：%s · 波次：%s · 起始金 %d · 基地 %d" % [
+		String(info.get("map_name", "")), waves_text, int(info.get("starting_gold", 0)), int(info.get("base_hp", 20))
+	]
+	_brief_lbl.text = String(info.get("brief", ""))
+	_mode_btn.text = "编队：自动" if GameState.formation_mode() == "auto" else "编队：自定义"
+
+
+func _rebuild_columns() -> void:
+	if _left_box == null or _right_box == null:
 		return
-	var pos: Vector2 = event.position
-	if MODE_RECT.has_point(pos):
-		var mode := "custom" if SettingsService.formation_mode() == "auto" else "auto"
-		SettingsService.set_formation_mode(mode)
-		queue_redraw()
-		accept_event()
-		return
+	for c in _left_box.get_children():
+		c.queue_free()
+	for c in _right_box.get_children():
+		c.queue_free()
+
 	if not is_choice:
-		if CONFIRM_RECT.has_point(pos):
-			_confirm()
-		elif CANCEL_RECT.has_point(pos):
-			close()
-		accept_event()
+		var lbl := Label.new()
+		lbl.text = "固定委托方：%s" % _issuer_label()
+		lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
+		_left_box.add_child(lbl)
+		var hint := Label.new()
+		hint.text = "本委托无需选择势力或商约，确认即可出征。"
+		hint.add_theme_color_override("font_color", AppThemeScript.TEXT_MUTED)
+		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_right_box.add_child(hint)
 		return
-	for i in range(faction_ids.size()):
-		if _patron_rect(i).has_point(pos):
-			selected_patron = String(faction_ids[i])
+
+	var p_hdr := Label.new()
+	p_hdr.text = "委托方"
+	p_hdr.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
+	_left_box.add_child(p_hdr)
+	for fid in faction_ids:
+		var fid_str := String(fid)
+		var rank := GameState.faction_rank(fid_str)
+		var btn := Button.new()
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.custom_minimum_size = Vector2(0.0, 28.0)
+		btn.text = "%s  R%d  (信任 %d)" % [GameState.faction_name(fid_str), rank, GameState.faction_trust_points(fid_str)]
+		if fid_str == selected_patron:
+			btn.add_theme_stylebox_override("normal", AppThemeScript.make_button_style(AppThemeScript.BG_BUTTON_ACTIVE, AppThemeScript.BORDER_GOLD, 2))
+		btn.pressed.connect(func() -> void:
+			selected_patron = fid_str
+			selected_support.clear()
 			_refresh_options()
-			queue_redraw()
-			accept_event()
-			return
-	for i in range(contracts.size()):
-		if _contract_rect(i).has_point(pos):
-			selected_term = String((contracts[i] as Dictionary).get("id", ""))
-			queue_redraw()
-			accept_event()
-			return
-	for i in range(support_units.size()):
-		if _support_rect(i).has_point(pos):
-			var def_id := String((support_units[i] as Dictionary).get("id", ""))
-			if selected_support.has(def_id):
-				selected_support.erase(def_id)
-			elif selected_support.size() < support_slots:
-				selected_support.append(def_id)
-			queue_redraw()
-			accept_event()
-			return
-	if CONFIRM_RECT.has_point(pos):
-		_confirm()
-		accept_event()
-		return
-	if CANCEL_RECT.has_point(pos):
-		close()
-		accept_event()
+		)
+		_left_box.add_child(btn)
+
+	if selected_patron == "freeports" and not contracts.is_empty():
+		var c_hdr := Label.new()
+		c_hdr.text = "自由港商约（仅本场生效）"
+		c_hdr.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
+		_left_box.add_child(c_hdr)
+		for contract in contracts:
+			var tid := String(contract.get("id", ""))
+			var cbtn := Button.new()
+			cbtn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			cbtn.custom_minimum_size = Vector2(0.0, 24.0)
+			cbtn.text = String(contract.get("text", tid))
+			if tid == selected_term:
+				cbtn.add_theme_stylebox_override("normal", AppThemeScript.make_button_style(AppThemeScript.BG_BUTTON_ACTIVE, AppThemeScript.BORDER_GOLD, 2))
+			cbtn.pressed.connect(func() -> void:
+				selected_term = tid
+				_rebuild_columns()
+			)
+			_left_box.add_child(cbtn)
+
+	var s_hdr := Label.new()
+	s_hdr.text = "开局派系支援（已选 %d/%d）" % [selected_support.size(), support_slots]
+	s_hdr.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
+	_right_box.add_child(s_hdr)
+	if support_units.is_empty():
+		var none := Label.new()
+		none.text = "当前信任等级暂无可用支援单位（R1 解锁）"
+		none.add_theme_color_override("font_color", AppThemeScript.TEXT_MUTED)
+		none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_right_box.add_child(none)
+	else:
+		for unit in support_units:
+			var uid := String(unit.get("id", ""))
+			var picked := selected_support.has(uid)
+			var cb := CheckButton.new()
+			cb.text = "%s (%d金/%d人)" % [String(unit.get("display_name_cn", uid)), int(unit.get("cost", 0)), int(unit.get("pop", 1))]
+			cb.button_pressed = picked
+			cb.toggled.connect(func(on: bool) -> void:
+				if on:
+					if not selected_support.has(uid) and selected_support.size() < support_slots:
+						selected_support.append(uid)
+				else:
+					selected_support.erase(uid)
+				_rebuild_columns()
+			)
+			_right_box.add_child(cb)
 
 
-func _input(event: InputEvent) -> void:
-	if not visible or not (event is InputEventKey) or not event.pressed or event.echo:
-		return
-	if event.keycode == KEY_ESCAPE:
-		close()
-		get_viewport().set_input_as_handled()
-	elif event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
-		_confirm()
-		get_viewport().set_input_as_handled()
+func _issuer_label() -> String:
+	if is_endless:
+		return "无尽悬赏"
+	var itype := String(info.get("issuer_type", "neutral"))
+	var iid := String(info.get("issuer_id", ""))
+	if itype == "origin_guild":
+		return GameState.guild_name(GameState.origin_guild_id())
+	if itype == "other_guild":
+		return GameState.guild_name(GameState.other_guild_id())
+	if itype == "guild":
+		return GameState.guild_name(iid)
+	return "冒险者协会"
 
 
 func _confirm() -> void:
-	if is_choice:
-		if selected_patron == "":
-			return
-		if selected_patron == "freeports" and selected_term == "":
-			return
 	visible = false
 	confirmed.emit(selected_patron, selected_term, selected_support.duplicate())
-	queue_redraw()
 
 
-func _patron_rect(index: int) -> Rect2:
-	return Rect2(LEFT_X, PATRON_Y + index * (PATRON_H + PATRON_GAP), ROW_W, PATRON_H)
-
-
-func _contract_rect(index: int) -> Rect2:
-	return Rect2(LEFT_X, CONTRACT_Y + index * (CONTRACT_H + CONTRACT_GAP), ROW_W, CONTRACT_H)
-
-
-func _support_rect(index: int) -> Rect2:
-	return Rect2(RIGHT_X, SUPPORT_Y + index * (SUPPORT_H + SUPPORT_GAP), ROW_W, SUPPORT_H)
-
-
-func _draw() -> void:
+func _input(event: InputEvent) -> void:
 	if not visible:
 		return
-	draw_rect(Rect2(0.0, 0.0, 640.0, 360.0), Color(0.02, 0.02, 0.04, 0.78))
-	draw_rect(PANEL_RECT, Color("#15121E"))
-	draw_rect(PANEL_RECT, Color("#4A4658"), false, 1.0)
-	var title := "无尽出征" if is_endless else "出征准备"
-	draw_string(font, Vector2(PANEL_RECT.position.x + 14.0, PANEL_RECT.position.y + 22.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 16, Color("#E8D5A9"))
-	draw_string(font, Vector2(PANEL_RECT.position.x + 116.0, PANEL_RECT.position.y + 22.0), String(info.get("title", "委托")), HORIZONTAL_ALIGNMENT_LEFT, 430.0, 9, Color("#B8B0C8"))
-	var brief := String(info.get("brief", ""))
-	draw_multiline_string(font, Vector2(LEFT_X, PANEL_RECT.position.y + 42.0), brief, HORIZONTAL_ALIGNMENT_LEFT, 540.0, 8, 2, Color("#B8B0C8"))
-	draw_string(font, Vector2(LEFT_X, PANEL_RECT.position.y + 66.0), "发布：%s · 地图：%s · 波次：%d" % [_issuer_text(), String(info.get("map_name", "地图")), int(info.get("waves", 0))], HORIZONTAL_ALIGNMENT_LEFT, 540.0, 8, Color("#8FD3C7"))
-	draw_string(font, Vector2(LEFT_X, PANEL_RECT.position.y + 80.0), "起始金：%d · 津贴：%.1f/秒 · 基地：%d" % [int(info.get("starting_gold", 0)), float(info.get("stipend", 0.0)), int(info.get("base_hp", 20))], HORIZONTAL_ALIGNMENT_LEFT, 540.0, 8, Color("#B8B0C8"))
-	var mode := "自动编队" if SettingsService.formation_mode() == "auto" else "自定义编队"
-	draw_string(font, Vector2(LEFT_X, PANEL_RECT.position.y + 108.0), "编队规则", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#B8B0C8"))
-	draw_rect(MODE_RECT, Color("#252232"))
-	draw_rect(MODE_RECT, Color("#4A4658"), false, 1.0)
-	_center_text_in(mode, MODE_RECT, 8, Color("#6FA8DC"))
-
-	if is_choice:
-		_draw_choice()
-	else:
-		draw_rect(Rect2(LEFT_X, 136.0, 540.0, 154.0), Color("#1A1724"))
-		draw_rect(Rect2(LEFT_X, 136.0, 540.0, 154.0), Color("#4A4658"), false, 1.0)
-		draw_string(font, Vector2(LEFT_X + 14.0, 164.0), "本委托发布方由剧情指定", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, Color("#D9A441"))
-		draw_string(font, Vector2(LEFT_X + 14.0, 184.0), "发布方：%s" % _issuer_text(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, Color("#E8D5A9"))
-		draw_string(font, Vector2(LEFT_X + 14.0, 204.0), "无需选择委托方、商约或支援单位；确认后直接出征。", HORIZONTAL_ALIGNMENT_LEFT, 500.0, 8, Color("#B8B0C8"))
-		draw_string(font, Vector2(LEFT_X + 14.0, 224.0), "地图：%s · 波次：%d · 起始金：%d" % [String(info.get("map_name", "地图")), int(info.get("waves", 0)), int(info.get("starting_gold", 0))], HORIZONTAL_ALIGNMENT_LEFT, 500.0, 8, Color("#8FD3C7"))
-
-	draw_rect(CONFIRM_RECT, Color("#3A3150"))
-	draw_rect(CONFIRM_RECT, Color("#E8D5A9"), false, 1.0)
-	_center_text_in("确认出征", CONFIRM_RECT, 9, Color("#E8D5A9"))
-	draw_rect(CANCEL_RECT, Color("#252232"))
-	draw_rect(CANCEL_RECT, Color("#4A4658"), false, 1.0)
-	_center_text_in("取消", CANCEL_RECT, 9, Color("#B8B0C8"))
-
-
-func _draw_choice() -> void:
-	draw_string(font, Vector2(LEFT_X, 130.0), "委托方（剧情指定的多方委托）", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, Color("#D9A441"))
-	for i in range(faction_ids.size()):
-		var faction_id := String(faction_ids[i])
-		var rect := _patron_rect(i)
-		var selected := faction_id == selected_patron
-		draw_rect(rect, Color("#2E2A3D") if selected else Color("#252232"))
-		draw_rect(rect, Color("#E8D5A9") if selected else Color("#4A4658"), false, 1.0 if not selected else 2.0)
-		draw_string(font, rect.position + Vector2(8.0, 13.0), GameState.faction_name(faction_id), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color("#E8D5A9"))
-		var bonus := GameState.faction_bonus(faction_id)
-		var slots := int(bonus.get("support_slots", 0)) if not bonus.is_empty() else 0
-		draw_string(font, rect.position + Vector2(8.0, 25.0), "R%d · 支援位 %d · %s" % [GameState.faction_rank(faction_id), slots, _faction_bonus_text(bonus)], HORIZONTAL_ALIGNMENT_LEFT, ROW_W - 16.0, 7, Color("#8FD3C7"))
-	draw_string(font, Vector2(LEFT_X, 208.0), "商约", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, Color("#D9A441"))
-	if selected_patron == "freeports":
-		for i in range(contracts.size()):
-			var contract: Dictionary = contracts[i]
-			var rect := _contract_rect(i)
-			var selected := String(contract.get("id", "")) == selected_term
-			draw_rect(rect, Color("#2E2A3D") if selected else Color("#252232"))
-			draw_rect(rect, Color("#E8D5A9") if selected else Color("#4A4658"), false, 1.0 if not selected else 2.0)
-			draw_string(font, rect.position + Vector2(8.0, 16.0), String(contract.get("text", contract.get("id", ""))), HORIZONTAL_ALIGNMENT_LEFT, ROW_W - 16.0, 8, Color("#E8D5A9"))
-	elif selected_patron != "":
-		draw_string(font, Vector2(LEFT_X, 224.0), "该委托方没有商约", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#8A8498"))
-
-	draw_string(font, Vector2(RIGHT_X, 130.0), "支援单位（开局部署）", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, Color("#D9A441"))
-	draw_string(font, Vector2(RIGHT_X + 168.0, 130.0), "%d/%d" % [selected_support.size(), support_slots], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#8FD3C7"))
-	if support_units.is_empty():
-		draw_string(font, Vector2(RIGHT_X, 158.0), "需委托方 R1 后解锁支援", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#8A8498"))
-	else:
-		for i in range(support_units.size()):
-			var unit: Dictionary = support_units[i]
-			var def_id := String(unit.get("id", ""))
-			var rect := _support_rect(i)
-			var selected := selected_support.has(def_id)
-			draw_rect(rect, Color("#2E2A3D") if selected else Color("#252232"))
-			draw_rect(rect, Color("#E8D5A9") if selected else Color("#4A4658"), false, 1.0 if not selected else 2.0)
-			draw_string(font, rect.position + Vector2(8.0, 14.0), String(unit.get("display_name_cn", def_id)), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, Color("#E8D5A9"))
-			draw_string(font, rect.position + Vector2(8.0, 26.0), "%d金 / %d兵 · %s" % [int(unit.get("cost", 0)), int(unit.get("pop", 1)), UIText.role_label(String(unit.get("role", "")))], HORIZONTAL_ALIGNMENT_LEFT, ROW_W - 16.0, 7, Color("#B8B0C8"))
-			draw_string(font, rect.position + Vector2(rect.size.x - 42.0, 20.0), "已选" if selected else "可选", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 7, Color("#8FD3C7") if selected else Color("#8A8498"))
-		var total_gold := 0
-		var total_pop := 0
-		for value in selected_support:
-			for unit in support_units:
-				if String(unit.get("id", "")) == String(value):
-					total_gold += int(unit.get("cost", 0))
-					total_pop += int(unit.get("pop", 1))
-					break
-		draw_string(font, Vector2(RIGHT_X, 240.0), "已选：%d 金 / %d 人口" % [total_gold, total_pop], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#B8B0C8"))
-	draw_string(font, Vector2(RIGHT_X, 258.0), "支援在开局生成；死亡不返还支援位。", HORIZONTAL_ALIGNMENT_LEFT, 270.0, 7, Color("#6B6B6B"))
-
-
-func _issuer_text() -> String:
-	var issuer_type := String(info.get("issuer_type", "neutral"))
-	if issuer_type == "faction":
-		var names: Array = []
-		for faction_id in faction_ids:
-			names.append(GameState.faction_name(String(faction_id)))
-		if not names.is_empty():
-			return "/".join(PackedStringArray(names))
-		return "贵族/国家"
-	if issuer_type == "origin_guild":
-		return GameState.guild_name(GameState.origin_guild_id())
-	if issuer_type == "other_guild":
-		return GameState.guild_name(GameState.other_guild_id())
-	if issuer_type == "guild":
-		return GameState.guild_name(String(info.get("issuer_id", "")))
-	if is_endless:
-		return "无派系（无尽悬赏）"
-	return "无派系"
-
-
-func _faction_bonus_text(bonus: Dictionary) -> String:
-	if bonus.is_empty():
-		return "无加成"
-	var parts: Array = []
-	if int(bonus.get("gold", 0)) > 0:
-		parts.append("起始金 +%d" % int(bonus.get("gold", 0)))
-	if int(bonus.get("pop", 0)) > 0:
-		parts.append("兵力 +%d" % int(bonus.get("pop", 0)))
-	return "、".join(PackedStringArray(parts)) if not parts.is_empty() else "无加成"
-
-
-func _center_text_in(text: String, rect: Rect2, size: int, color: Color) -> void:
-	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, size).x
-	draw_string(font, Vector2(rect.position.x + (rect.size.x - width) * 0.5, rect.position.y + rect.size.y * 0.5 + 3.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, size, color)
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_ESCAPE:
+			close()
+			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
+			_confirm()
+			get_viewport().set_input_as_handled()

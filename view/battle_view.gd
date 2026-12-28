@@ -1,13 +1,17 @@
 class_name BattleView
 extends Node2D
 
-const MapPaletteScript := preload("res://view/map_palette.gd")
+const AppThemeScript := preload("res://ui/theme/app_theme.gd")
+const MapRendererScript := preload("res://view/map_renderer.gd")
 
 const VIEW_W := 640.0
 const VIEW_H := 360.0
 
 var runner: SimRunner
+var map_renderer: Node2D
 var unit_views: Dictionary = {}
+var projectile_prev: Dictionary = {}
+var projectile_curr: Dictionary = {}
 var last_snapshot: Dictionary = {}
 var active_route: int = 0
 var selected_ids: Array = []
@@ -18,9 +22,21 @@ var font: Font
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	var system_font := SystemFont.new()
-	system_font.font_names = PackedStringArray(["Microsoft YaHei", "Noto Sans CJK SC", "SimHei"])
-	font = system_font
+	font = AppThemeScript.get_font()
+	map_renderer = MapRendererScript.new()
+	map_renderer.name = "MapRenderer"
+	map_renderer.z_index = -10
+	add_child(map_renderer)
+
+
+func _process(_delta: float) -> void:
+	if runner == null or runner.paused:
+		return
+	var alpha: float = runner.interpolation_alpha()
+	for id in unit_views:
+		unit_views[id].apply_interpolation(alpha)
+	if not projectile_curr.is_empty():
+		queue_redraw()
 
 
 func setup(p_runner: SimRunner) -> void:
@@ -51,6 +67,10 @@ func reset_view() -> void:
 	for view in unit_views.values():
 		view.queue_free()
 	unit_views.clear()
+	projectile_prev.clear()
+	projectile_curr.clear()
+	if map_renderer != null:
+		map_renderer.clear_map()
 	last_snapshot = {}
 	drag_active = false
 	drag_world_rect = Rect2()
@@ -59,8 +79,30 @@ func reset_view() -> void:
 
 func _on_ticked(snapshot: Dictionary) -> void:
 	last_snapshot = snapshot
+	if map_renderer != null:
+		map_renderer.load_map(snapshot.get("map", {}))
 	_sync_units(snapshot.get("units", []))
+	_sync_projectiles(snapshot.get("projectiles", []))
 	queue_redraw()
+
+
+func _sync_projectiles(proj_list: Array) -> void:
+	var seen := {}
+	for p in proj_list:
+		var id := int(p.get("id", -1))
+		if id < 0:
+			continue
+		seen[id] = true
+		var pt := _point(p.get("pos", []))
+		if projectile_curr.has(id):
+			projectile_prev[id] = projectile_curr[id]
+		else:
+			projectile_prev[id] = pt
+		projectile_curr[id] = pt
+	for id in projectile_curr.keys():
+		if not seen.has(id):
+			projectile_curr.erase(id)
+			projectile_prev.erase(id)
 
 
 func _sync_units(units_data: Array) -> void:
@@ -88,10 +130,6 @@ func _draw() -> void:
 	var map: Dictionary = last_snapshot.get("map", {})
 	var world_w := float(last_snapshot.get("world_width", map.get("world_width", 1600.0)))
 	var world_h := float(last_snapshot.get("world_height", map.get("world_height", 900.0)))
-	draw_rect(Rect2(0.0, 0.0, world_w, world_h), Color("#151A18"))
-	var tex: Texture2D = MapPaletteScript.texture(map)
-	if tex != null:
-		draw_texture_rect(tex, Rect2(0.0, 0.0, world_w, world_h), false)
 	draw_rect(Rect2(0.0, 0.0, world_w, world_h), Color("#3E4A4E"), false, 2.0)
 
 	for prop in map.get("props", []):
@@ -132,27 +170,18 @@ func _draw() -> void:
 			draw_arc(target, 8.0, 0.0, TAU, 18, Color("#8FD3C7"), 1.0)
 			draw_line(target + Vector2(-4, 0), target + Vector2(4, 0), Color("#8FD3C7"), 1.0)
 
+	var alpha := runner.interpolation_alpha() if runner != null else 1.0
 	for p in last_snapshot.get("projectiles", []):
-		var pos := _point(p.get("pos", []))
+		var id := int(p.get("id", -1))
+		var curr_p: Vector2 = projectile_curr.get(id, _point(p.get("pos", [])))
+		var prev_p: Vector2 = projectile_prev.get(id, curr_p)
+		var pos := prev_p.lerp(curr_p, alpha)
 		var color := Color("#D9A441") if int(p.get("team", 0)) == 0 else Color("#E06666")
 		draw_circle(pos, 3.0, color)
 
 	if drag_active:
 		draw_rect(drag_world_rect, Color(0.42, 0.66, 0.89, 0.14))
 		draw_rect(drag_world_rect, Color("#6FA8DC"), false, 1.0)
-
-func _draw_grid(world_w: float, world_h: float) -> void:
-	for x in range(0, int(world_w) + 1, 100):
-		draw_line(Vector2(x, 0), Vector2(x, world_h), Color(0.2, 0.24, 0.25, 0.35), 1.0)
-	for y in range(0, int(world_h) + 1, 100):
-		draw_line(Vector2(0, y), Vector2(world_w, y), Color(0.2, 0.24, 0.25, 0.35), 1.0)
-
-
-func _route_paths() -> Array:
-	var result: Array = []
-	for route in last_snapshot.get("routes", []):
-		result.append(route.get("path", []))
-	return result
 
 
 func _point(value: Variant) -> Vector2:
@@ -161,11 +190,3 @@ func _point(value: Variant) -> Vector2:
 	if value is Array and value.size() >= 2:
 		return Vector2(float(value[0]), float(value[1]))
 	return Vector2.ZERO
-
-
-func _points(values: Variant) -> Array:
-	var result: Array = []
-	if values is Array:
-		for value in values:
-			result.append(_point(value))
-	return result

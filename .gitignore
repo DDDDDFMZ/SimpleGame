@@ -7,6 +7,8 @@ export/
 # Builds
 build/
 dist/
+*.exe
+*.pck
 
 # OS/editor
 .DS_Store

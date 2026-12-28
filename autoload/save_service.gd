@@ -40,23 +40,9 @@ func save_game(data: Dictionary, make_backup: bool = true) -> bool:
 	var payload := data.duplicate(true)
 	payload["version"] = SAVE_VERSION
 	payload["saved_at"] = int(Time.get_unix_time_from_system())
-	var temp_path := save_path + ".tmp"
-	var file := FileAccess.open(temp_path, FileAccess.WRITE)
-	if file == null:
-		push_error("Cannot write save file")
-		return false
-	file.store_string(JSON.stringify(payload, "\t"))
-	file.close()
-	var readback := _read_json(temp_path)
-	if readback.is_empty():
-		push_error("Save readback failed")
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_path))
-		return false
 	if make_backup and FileAccess.file_exists(save_path):
 		backup_current("auto")
-	var error := DirAccess.rename_absolute(ProjectSettings.globalize_path(temp_path), ProjectSettings.globalize_path(save_path))
-	if error != OK:
-		push_error("Cannot replace save file: %s" % error_string(error))
+	if not _atomic_write_json(save_path, payload):
 		return false
 	last_status = "ok"
 	return true
@@ -180,14 +166,43 @@ func _read_json(path: String) -> Dictionary:
 
 
 func _write_primary(data: Dictionary) -> bool:
-	var temp_path := save_path + ".tmp"
+	return _atomic_write_json(save_path, data)
+
+
+func _atomic_write_json(target_path: String, data: Dictionary) -> bool:
+	var temp_path := target_path + ".tmp"
+	var global_temp := ProjectSettings.globalize_path(temp_path)
+	var global_target := ProjectSettings.globalize_path(target_path)
 	var file := FileAccess.open(temp_path, FileAccess.WRITE)
 	if file == null:
+		push_error("Cannot write file: %s" % target_path)
 		return false
 	file.store_string(JSON.stringify(data, "\t"))
 	file.close()
-	var error := DirAccess.rename_absolute(ProjectSettings.globalize_path(temp_path), ProjectSettings.globalize_path(save_path))
-	return error == OK
+	var readback := _read_json(temp_path)
+	if readback.is_empty():
+		push_error("Readback verification failed: %s" % target_path)
+		DirAccess.remove_absolute(global_temp)
+		return false
+	var error := DirAccess.rename_absolute(global_temp, global_target)
+	if error != OK and FileAccess.file_exists(target_path):
+		# Windows rename_absolute can fail when destination exists; swap via .bak safely.
+		var bak_path := target_path + ".bak"
+		var global_bak := ProjectSettings.globalize_path(bak_path)
+		if FileAccess.file_exists(bak_path):
+			DirAccess.remove_absolute(global_bak)
+		if DirAccess.rename_absolute(global_target, global_bak) == OK:
+			error = DirAccess.rename_absolute(global_temp, global_target)
+			if error == OK:
+				DirAccess.remove_absolute(global_bak)
+			else:
+				DirAccess.rename_absolute(global_bak, global_target)
+	if error != OK:
+		push_error("Cannot replace file %s: %s" % [target_path, error_string(error)])
+		if FileAccess.file_exists(temp_path):
+			DirAccess.remove_absolute(global_temp)
+		return false
+	return true
 
 
 func _quarantine_corrupt() -> void:

@@ -32,14 +32,14 @@ func _test_unlimited_path_and_rows() -> void:
 	_check(slots.size() == 12, "each unit receives one formation slot")
 	_check(int(squad.get("rows", 0)) >= 2, "overflow units form additional rows")
 	_check(int(squad.get("cols", 0)) >= 1, "formation exposes a positive column count")
-	var waiting := 0
 	var used_slots := {}
+	var queued := 0
 	for u in sim.units:
-		if u.waiting:
-			waiting += 1
+		if u.state == "queue":
+			queued += 1
 		if u.slot_index >= 0:
 			used_slots[u.slot_index] = true
-	_check(waiting == 0, "grid groups do not use the old node queue")
+	_check(queued == 0, "grid groups do not use the old node queue")
 	_check(used_slots.size() == 12, "formation slots are unique inside the group")
 
 

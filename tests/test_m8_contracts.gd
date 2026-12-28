@@ -15,7 +15,6 @@ func _initialize() -> void:
 	_test_gold_contract(data, level)
 	_test_supply_contract(data, level)
 	_test_dock_contract(data, level)
-	await _test_contract_panel(data)
 	await _test_level_select_flow()
 
 	if failures == 0:
@@ -63,20 +62,14 @@ func _test_supply_contract(data: GameData, level: Dictionary) -> void:
 func _test_dock_contract(data: GameData, level: Dictionary) -> void:
 	var sim := BattleSim.new(23, 20, 1, level, true, _profile("dock", {"gold": 0, "pop": 1, "cost_mult": 1.0}), data)
 	_check(sim.pop_max == 10, "free ports dock contract adds one pop cap")
-
-
-func _test_contract_panel(data: GameData) -> void:
-	var panel = load("res://ui/contract_panel.tscn").instantiate()
-	root.add_child(panel)
-	await process_frame
-	panel.open("")
-	_check(panel.visible, "contract panel opens")
-	_check(panel.contracts.size() == 3, "contract panel lists three terms")
-	panel.close()
-	panel.queue_free()
+	var pop_before := sim.pop_max
+	sim.queue_guild_action("iron")
+	sim.tick()
+	_check(sim.pop_max >= pop_before + 3, "dock pop bonus survives guild upgrade recompute")
 
 
 func _test_level_select_flow() -> void:
+	await process_frame
 	var gs := root.get_node_or_null("GameState")
 	if gs == null:
 		_check(false, "GameState autoload present")

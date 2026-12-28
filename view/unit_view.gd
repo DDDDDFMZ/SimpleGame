@@ -3,18 +3,34 @@ extends Node2D
 
 var data: Dictionary = {}
 var selected: bool = false
+var prev_pos: Vector2 = Vector2.ZERO
+var curr_pos: Vector2 = Vector2.ZERO
+var _has_pos: bool = false
 
 
 func update_data(p_data: Dictionary) -> void:
 	data = p_data
+	var new_pos := Vector2.ZERO
 	var pos_value: Variant = data.get("pos", [0.0, 0.0])
 	if pos_value is Array and pos_value.size() >= 2:
-		position = Vector2(float(pos_value[0]), float(pos_value[1]))
+		new_pos = Vector2(float(pos_value[0]), float(pos_value[1]))
 	else:
-		position = Vector2(float(data.get("x", 0.0)), float(data.get("y", 0.0)))
-	if bool(data.get("waiting", false)):
-		position += Vector2(0.0, -8.0)
+		new_pos = Vector2(float(data.get("x", 0.0)), float(data.get("y", 0.0)))
+	if not _has_pos:
+		prev_pos = new_pos
+		curr_pos = new_pos
+		_has_pos = true
+	else:
+		prev_pos = curr_pos
+		curr_pos = new_pos
+	position = curr_pos
 	queue_redraw()
+
+
+func apply_interpolation(alpha: float) -> void:
+	if not _has_pos:
+		return
+	position = prev_pos.lerp(curr_pos, clampf(alpha, 0.0, 1.0))
 
 
 func set_selected(value: bool) -> void:
@@ -48,8 +64,6 @@ func _draw() -> void:
 		]), Color("#F0C75E"))
 	if selected:
 		draw_arc(Vector2(0.0, 0.0), maxf(body_w, body_h) * 0.5 + 3.0, 0.0, TAU, 16, Color("#D9A441"), 1.5)
-	if bool(data.get("waiting", false)):
-		draw_arc(Vector2(0.0, 0.0), maxf(body_w, body_h) * 0.5 + 2.0, 0.0, TAU, 12, Color("#8A8498"), 1.0)
 	if concealed:
 		draw_colored_polygon(PackedVector2Array([
 			Vector2(0.0, -body_h * 0.5 - 10.0), Vector2(5.0, -body_h * 0.5 - 5.0),

@@ -1,0 +1,572 @@
+class_name SquadController
+extends RefCounted
+
+## Manages player squad formations (AStarGrid2D group path + slot layout + rejoin)
+## and enemy/unit steering (FlowField for base-pushing + SpatialGrid local avoidance).
+
+const FormationLayoutScript := preload("res://sim/formation_layout.gd")
+const SquadStateScript := preload("res://sim/models/squad_state.gd")
+
+var _sim_ref: WeakRef
+var sim: RefCounted:
+	get:
+		return _sim_ref.get_ref() as RefCounted if _sim_ref != null else null
+var states: Dictionary = {}
+var next_squad_id: int = 1
+
+
+func _init(p_sim: RefCounted) -> void:
+	_sim_ref = weakref(p_sim)
+
+
+func clear() -> void:
+	states.clear()
+	sim.squads.clear()
+	next_squad_id = 1
+
+
+func sync_mirror() -> void:
+	sim.squads.clear()
+	for squad_id in states:
+		sim.squads[squad_id] = states[squad_id].to_dict()
+
+
+func mark_all_reflow_dirty() -> void:
+	for squad_id in states:
+		states[squad_id].reflow_dirty = true
+	sync_mirror()
+
+
+func apply_rally(route_id: String, world_pos: Vector2) -> void:
+	var spawn_data: Dictionary = sim.map_data.spawn(route_id)
+	if spawn_data.is_empty() or int(spawn_data.get("team", -1)) != sim.PLAYER:
+		return
+	var rally_pos: Vector2 = sim.map_nav.snap_to_walkable(world_pos, 6.0)
+	sim.rallies[route_id] = {"pos": rally_pos, "custom": true}
+	sim.route_paths[route_id] = sim.map_nav.find_path(spawn_data.get("pos", Vector2.ZERO), rally_pos, 6.0)
+	for u in sim.units:
+		if not u.alive or u.team != sim.PLAYER or u.route_id != route_id:
+			continue
+		if u.manual_order or u.hold_position or u.squad_id >= 0:
+			continue
+		u.goal_pos = rally_pos
+		u.has_goal = true
+		u.nav_path = sim.map_nav.find_path(u.pos, rally_pos, 6.0)
+		u.nav_index = 0
+		u.goal_dirty = false
+		u.manual_order = false
+		u.hold_position = false
+
+
+func apply_move_squad(unit_ids: Array, world_pos: Vector2) -> void:
+	var members: Array = []
+	for id in unit_ids:
+		var u: SimUnit = sim._unit_by_id(int(id))
+		if u == null or not u.alive or u.team != sim.PLAYER:
+			continue
+		clear_unit_squad(u)
+		members.append(u)
+	if members.is_empty():
+		return
+	var target_pos: Vector2 = sim.map_nav.snap_to_walkable(world_pos, 6.0)
+	var start := Vector2.ZERO
+	for u in members:
+		start += u.pos
+	start /= float(members.size())
+	var start_pos: Vector2 = sim.map_nav.snap_to_walkable(start, 6.0)
+	if start_pos.distance_to(start) > 0.1:
+		start_pos = sim.map_nav.snap_to_walkable(members[0].pos, 6.0)
+	var max_body := 12.0
+	for u in members:
+		max_body = maxf(max_body, u.body_width)
+	var path: PackedVector2Array = sim.map_nav.find_path(start_pos, target_pos, max_body * 0.5, 0.2)
+	if path.size() < 2 and start_pos.distance_to(target_pos) > 2.0:
+		sim._error_code("ERR_UNREACHABLE", [], "无法抵达目标")
+		return
+	if path.is_empty():
+		path = PackedVector2Array([start_pos, target_pos])
+	var squad_id := next_squad_id
+	next_squad_id += 1
+	var sq := SquadStateScript.new()
+	sq.id = squad_id
+	sq.spacing = sim.station_spacing
+	sq.path = path
+	sq.path_length = sim.map_nav.path_length(path)
+	sq.anchor_s = 0.0
+	sq.anchor_pos = path[0]
+	sq.forward = sim.map_nav.heading_at(path, 0.0)
+	sq.target_pos = target_pos
+	sq.state = "forming"
+	sq.arrived = false
+	sq.move_priority = true
+	sq.reflow_dirty = true
+	states[squad_id] = sq
+
+	var speed_cap := INF
+	for i in range(members.size()):
+		var u: SimUnit = members[i]
+		speed_cap = minf(speed_cap, u.speed)
+		u.squad_id = squad_id
+		u.squad_rank = i
+		u.squad_state = "forming"
+		u.move_priority = true
+		u.manual_order = true
+		u.hold_position = false
+		u.at_base = false
+		u.group_arrived = false
+		u.nav_path = PackedVector2Array()
+		u.nav_index = 0
+		u.has_goal = true
+		u.goal_pos = target_pos
+		u.goal_dirty = false
+		sq.member_ids.append(u.id)
+	sq.speed_cap = speed_cap
+	_reflow_squad(sq, true)
+	for u in members:
+		u.move_speed_cap = sq.speed_cap
+		u.squad_state = "forming"
+	sync_mirror()
+
+
+func apply_hold_squad(unit_ids: Array) -> void:
+	for id in unit_ids:
+		var u: SimUnit = sim._unit_by_id(int(id))
+		if u == null or not u.alive or u.team != sim.PLAYER:
+			continue
+		clear_unit_squad(u)
+		u.manual_order = true
+		u.hold_position = true
+		u.move_priority = false
+		u.at_base = false
+		u.has_goal = false
+		u.goal_pos = Vector2.ZERO
+		u.nav_path = PackedVector2Array()
+		u.nav_index = 0
+		u.goal_dirty = false
+		u.state = "hold"
+	sync_mirror()
+
+
+func apply_return_squad(unit_ids: Array) -> void:
+	for id in unit_ids:
+		var u: SimUnit = sim._unit_by_id(int(id))
+		if u == null or not u.alive or u.team != sim.PLAYER:
+			continue
+		clear_unit_squad(u)
+		u.manual_order = false
+		u.hold_position = false
+		u.move_priority = false
+		u.at_base = false
+		u.goal_dirty = false
+		var rally: Dictionary = sim.rallies.get(u.route_id, {})
+		var rally_pos := Vector2(rally.get("pos", sim.map_data.base_pos(sim.PLAYER)))
+		u.goal_pos = rally_pos
+		u.has_goal = true
+		u.nav_path = sim.map_nav.find_path(u.pos, rally_pos, 6.0)
+		u.nav_index = 0
+		u.state = "advance"
+	sync_mirror()
+
+
+func clear_unit_squad(u: SimUnit) -> void:
+	if u.squad_id >= 0 and states.has(u.squad_id):
+		var sq = states[u.squad_id]
+		sq.member_ids.erase(u.id)
+		sq.reflow_dirty = true
+	u.squad_id = -1
+	u.squad_rank = -1
+	u.squad_state = ""
+	u.move_speed_cap = INF
+	u.move_priority = false
+	u.slot_index = -1
+	u.slot_row = 0
+	u.slot_col = 0
+	u.slot_depth = 0.0
+	u.slot_world = Vector2.ZERO
+	u.group_arrived = false
+
+
+func _squad_members(sq) -> Array:
+	var living: Array = []
+	for id in sq.member_ids:
+		var u: SimUnit = sim._unit_by_id(int(id))
+		if u != null and u.alive:
+			living.append(u)
+	return living
+
+
+func _member_info(u: SimUnit) -> Dictionary:
+	return {
+		"id": str(u.id),
+		"attack_type": u.attack_type,
+		"armor_type": u.armor_type,
+		"range": u.attack_range,
+		"body_width": u.body_width,
+		"body_height": u.body_height,
+		"station_rank": u.station_rank,
+	}
+
+
+func _squad_corridor(sq) -> float:
+	if sq.path.is_empty():
+		return 40.0
+	var here: float = sim.map_nav.corridor_width_at(sim.map_nav.sample_path(sq.path, sq.anchor_s))
+	var ahead_pos: Vector2 = sim.map_nav.sample_path(sq.path, clampf(sq.anchor_s + sim.formation_lookahead, 0.0, sq.path_length))
+	var ahead: float = sim.map_nav.corridor_width_at(ahead_pos)
+	return maxf(1.0, minf(here, ahead))
+
+
+func _reflow_squad(sq, _force: bool = false) -> void:
+	var living := _squad_members(sq)
+	if living.is_empty():
+		return
+	var ids: Array = []
+	var members: Array = []
+	var base_cap := INF
+	var effective_cap := INF
+	for u in living:
+		ids.append(u.id)
+		members.append(_member_info(u))
+		base_cap = minf(base_cap, u.speed)
+		effective_cap = minf(effective_cap, u.speed * sim.map_nav.speed_mult_at(u.pos))
+	sq.member_ids = ids
+	sq.leader_id = int(living[0].id)
+	sq.speed_cap = base_cap
+	sq.effective_cap = effective_cap
+	for u in living:
+		u.move_speed_cap = base_cap
+	var slot_w := FormationLayoutScript.slot_width(members, sim.formation_slot_gap)
+	var row_d := FormationLayoutScript.row_depth(members, sim.formation_row_gap)
+	var cols := FormationLayoutScript.target_frontage(living.size(), _squad_corridor(sq), slot_w, sim.formation_edge_margin, sim.formation_max_frontage, row_d)
+	sq.cols = cols
+	var slots := FormationLayoutScript.layout(members, cols, sim.formation_mode, sim.station_rank_by_id, slot_w, row_d)
+	sq.slots = slots
+	sq.rows = 1
+	var slot_by_id: Dictionary = {}
+	for slot in slots:
+		slot_by_id[String(slot.get("id", ""))] = slot
+		sq.rows = maxi(sq.rows, int(slot.get("row", 0)) + 1)
+	sq.slot_by_id = slot_by_id
+	for u in living:
+		var slot: Dictionary = slot_by_id.get(str(u.id), {})
+		if slot.is_empty():
+			continue
+		u.slot_index = int(slot.get("row", 0)) * cols + int(slot.get("col", 0))
+		u.slot_row = int(slot.get("row", 0))
+		u.slot_col = int(slot.get("col", 0))
+		u.slot_depth = float(slot.get("depth", 0.0))
+		u.slot_world = _slot_world_for(sq, slot)
+		u.station_slot = u.slot_index
+	sq.reflow_dirty = false
+
+
+func _slot_world_for(sq, slot: Dictionary) -> Vector2:
+	if sq.path.is_empty():
+		return sq.target_pos
+	var s: float = sq.anchor_s - float(slot.get("depth", 0.0))
+	var center: Vector2
+	var heading: Vector2
+	if s >= 0.0:
+		center = sim.map_nav.sample_path(sq.path, s)
+		heading = sim.map_nav.heading_at(sq.path, s)
+	else:
+		heading = sim.map_nav.heading_at(sq.path, 0.0)
+		center = sq.path[0] + heading * s
+	var normal := Vector2(-heading.y, heading.x)
+	var pos := center + normal * float(slot.get("lateral", 0.0))
+	if not sim.map_nav.is_circle_walkable(pos, 6.0):
+		pos = sim.map_nav.snap_to_walkable(pos, 6.0, 8)
+	return pos
+
+
+func _terminal_slots(sq, living: Array) -> Array:
+	var members: Array = []
+	for u in living:
+		members.append(_member_info(u))
+	var slot_w := FormationLayoutScript.slot_width(members, sim.formation_slot_gap)
+	var row_d := FormationLayoutScript.row_depth(members, sim.formation_row_gap)
+	var target: Vector2 = sq.target_pos
+	var forward: Vector2 = sq.forward if sq.forward != Vector2.ZERO else Vector2.RIGHT
+	var corridor: float = sim.map_nav.corridor_width_at(target)
+	var cols := FormationLayoutScript.target_frontage(living.size(), corridor, slot_w, sim.formation_edge_margin, sim.formation_max_frontage, row_d)
+	var layout := FormationLayoutScript.layout(members, cols, sim.formation_mode, sim.station_rank_by_id, slot_w, row_d)
+	var best: Array = []
+	var best_score := -1
+	for angle in [0.0, 30.0, -30.0, 60.0, -60.0, 90.0, -90.0, 180.0]:
+		var dir := forward.rotated(deg_to_rad(angle))
+		var normal := Vector2(-dir.y, dir.x)
+		var candidate: Array = []
+		var ok := 0
+		var shift := 0.0
+		for slot in layout:
+			var pos := target - dir * float(slot.get("depth", 0.0)) + normal * float(slot.get("lateral", 0.0))
+			if not sim.map_nav.is_circle_walkable(pos, 6.0):
+				pos = sim.map_nav.snap_to_walkable(pos, 6.0, 4)
+			if sim.map_nav.is_circle_walkable(pos, 6.0):
+				ok += 1
+			candidate.append({
+				"id": String(slot.get("id", "")),
+				"row": int(slot.get("row", 0)),
+				"col": int(slot.get("col", 0)),
+				"world": pos,
+			})
+			shift += pos.distance_to(target)
+		if ok > best_score or (ok == best_score and shift < _terminal_shift(best, target)):
+			best_score = ok
+			best = candidate
+	return best
+
+
+func _terminal_shift(slots: Array, target: Vector2) -> float:
+	var total := 0.0
+	for slot in slots:
+		total += Vector2(slot.get("world", target)).distance_to(target)
+	return total
+
+
+func _apply_terminal_slots(sq, slots: Array) -> void:
+	var by_id: Dictionary = {}
+	for slot in slots:
+		by_id[String(slot.get("id", ""))] = slot
+	sq.terminal_slots = slots
+	sq.slot_by_id = by_id
+	for id in sq.member_ids:
+		var u: SimUnit = sim._unit_by_id(int(id))
+		if u == null or not u.alive:
+			continue
+		var slot: Dictionary = by_id.get(str(u.id), {})
+		if slot.is_empty():
+			continue
+		u.slot_row = int(slot.get("row", 0))
+		u.slot_col = int(slot.get("col", 0))
+		u.slot_world = slot.get("world", u.pos)
+		u.station_slot = u.slot_row * maxi(1, sq.cols) + u.slot_col
+
+
+func _install_group_rejoin_paths(living: Array) -> void:
+	var threshold := maxf(80.0, sim.formation_regroup_distance)
+	for u in living:
+		if not u.nav_path.is_empty() or u.slot_world == Vector2.ZERO:
+			continue
+		if u.pos.distance_to(u.slot_world) <= threshold:
+			continue
+		var path: PackedVector2Array = sim.map_nav.find_path(u.pos, u.slot_world, u.body_width * 0.5, 0.1)
+		if path.size() >= 2:
+			u.nav_path = path
+			u.nav_index = 0
+
+
+func update_squads(dt: float = 0.05) -> void:
+	for squad_id in states.keys():
+		var sq = states[squad_id]
+		var living := _squad_members(sq)
+		if living.is_empty():
+			states.erase(squad_id)
+			continue
+		sq.member_ids = []
+		var base_cap := INF
+		var effective_cap := INF
+		for u in living:
+			sq.member_ids.append(u.id)
+			base_cap = minf(base_cap, u.speed)
+			effective_cap = minf(effective_cap, u.speed * sim.map_nav.speed_mult_at(u.pos))
+		sq.leader_id = int(living[0].id)
+		sq.speed_cap = base_cap
+		sq.effective_cap = effective_cap
+		for u in living:
+			u.move_speed_cap = base_cap
+			u.squad_state = sq.state
+
+		if sq.arrived:
+			if sq.terminal_slots.is_empty():
+				_apply_terminal_slots(sq, _terminal_slots(sq, living))
+			_install_group_rejoin_paths(living)
+			var all_close := true
+			for u in living:
+				if u.pos.distance_to(u.slot_world) > maxf(5.0, sim.squad_slot_tolerance):
+					all_close = false
+					break
+			sq.arrive_time += dt
+			if all_close:
+				sq.state = "holding"
+				for u in living:
+					u.hold_position = true
+					u.move_priority = false
+					u.group_arrived = true
+					u.squad_state = "holding"
+					u.state = "hold"
+					u.nav_path = PackedVector2Array()
+					u.nav_index = 0
+					u.has_goal = false
+			else:
+				sq.state = "forming"
+				for u in living:
+					u.squad_state = "forming"
+					u.move_priority = true
+					u.group_arrived = true
+			continue
+
+		sq.refresh_timer -= dt
+		if sq.reflow_dirty or sq.refresh_timer <= 0.0:
+			_reflow_squad(sq, false)
+			sq.refresh_timer = sim.formation_refresh
+
+		var max_error := 0.0
+		for u in living:
+			if u.slot_world != Vector2.ZERO:
+				max_error = maxf(max_error, u.pos.distance_to(u.slot_world))
+		var cohesion := clampf(1.0 - max_error / maxf(1.0, sim.formation_regroup_distance), 0.0, 1.0)
+		var factor := lerpf(sim.formation_slow_floor, 1.0, cohesion)
+		sq.anchor_speed = effective_cap * factor
+		var new_s: float = sq.anchor_s + sq.anchor_speed * dt
+		if new_s >= sq.path_length - 0.01:
+			new_s = sq.path_length
+			sq.anchor_s = new_s
+			sq.anchor_pos = sim.map_nav.sample_path(sq.path, new_s)
+			sq.forward = sim.map_nav.heading_at(sq.path, maxf(0.0, new_s - 0.1))
+			sq.arrived = true
+			sq.arrive_time = 0.0
+			sq.state = "forming"
+			_apply_terminal_slots(sq, _terminal_slots(sq, living))
+			for u in living:
+				u.group_arrived = true
+				u.squad_state = "forming"
+				u.move_priority = true
+			continue
+		sq.anchor_s = new_s
+		sq.anchor_pos = sim.map_nav.sample_path(sq.path, new_s)
+		sq.forward = sim.map_nav.heading_at(sq.path, new_s)
+		for u in living:
+			var slot: Dictionary = sq.slot_by_id.get(str(u.id), {})
+			if not slot.is_empty():
+				u.slot_world = _slot_world_for(sq, slot)
+		var state := "forming" if max_error > sim.formation_regroup_distance * 0.75 else "moving"
+		for u in living:
+			if u.target_id >= 0:
+				state = "fighting"
+				break
+		sq.state = state
+		for u in living:
+			u.squad_state = state
+	sync_mirror()
+
+
+func follow_group_rejoin(u: SimUnit, dt: float) -> void:
+	if u.nav_path.is_empty():
+		return
+	while u.nav_index < u.nav_path.size() and u.pos.distance_to(u.nav_path[u.nav_index]) <= maxf(4.0, u.body_width * 0.4):
+		u.nav_index += 1
+	if u.nav_index >= u.nav_path.size():
+		u.nav_path = PackedVector2Array()
+		u.nav_index = 0
+		return
+	steer_toward(u, u.nav_path[u.nav_index], dt)
+	u.state = "regroup"
+
+
+func follow_nav_path(u: SimUnit, dt: float) -> void:
+	if u.nav_path.is_empty():
+		return
+	while u.nav_index < u.nav_path.size() and u.pos.distance_to(u.nav_path[u.nav_index]) <= maxf(3.0, u.body_width * 0.35):
+		u.nav_index += 1
+	if u.nav_index >= u.nav_path.size():
+		u.nav_path = PackedVector2Array()
+		u.nav_index = 0
+		u.has_goal = false
+		u.state = "hold"
+		return
+	steer_toward(u, u.nav_path[u.nav_index], dt)
+	u.state = "advance"
+
+
+func follow_enemy_flow(u: SimUnit, dt: float) -> bool:
+	var goals: Array = sim.alive_base_positions(sim.PLAYER)
+	if goals.is_empty():
+		return false
+	var field: Dictionary = sim.map_nav.get_flow_field(sim.base_flow_key(sim.PLAYER), goals)
+	var dir: Vector2 = sim.map_nav.sample_flow_direction(field, u.pos)
+	if dir == Vector2.ZERO:
+		return false
+	steer_toward(u, u.pos + dir * 40.0, dt)
+	u.state = "advance"
+	return true
+
+
+func steer_toward(u: SimUnit, target: Vector2, dt: float) -> void:
+	var delta := target - u.pos
+	var distance := delta.length()
+	if distance <= 0.5:
+		return
+	var speed: float = minf(u.speed, u.move_speed_cap) * sim.map_nav.speed_mult_at(u.pos)
+	if speed <= 0.0:
+		return
+	var desired := delta / distance
+	var avoid := _local_avoidance(u)
+	var avoid_weight: float = sim.local_avoid_weight
+	if sim.map_nav.corridor_width_at(u.pos) < u.body_width * 1.8:
+		avoid_weight = 0.0
+	desired = (desired + avoid * avoid_weight)
+	if desired.length() < 0.001:
+		desired = delta / distance
+	desired = desired.normalized()
+	var step := minf(speed * dt, distance)
+	var moved := _try_step(u, desired, step)
+	if not moved:
+		var sign_value := -1.0 if (u.id % 2) == 0 else 1.0
+		for angle in [45.0 * sign_value, -45.0 * sign_value, 90.0 * sign_value, -90.0 * sign_value, 180.0]:
+			if _try_step(u, desired.rotated(deg_to_rad(angle)), step * 0.75):
+				moved = true
+				break
+	if not moved:
+		u.stuck_time += dt
+	else:
+		u.stuck_time = 0.0
+
+
+func _try_step(u: SimUnit, direction: Vector2, step: float) -> bool:
+	var candidate := u.pos + direction * step
+	if _position_blocked(u, candidate):
+		var x_only := u.pos + Vector2(direction.x * step, 0.0)
+		var y_only := u.pos + Vector2(0.0, direction.y * step)
+		if not _position_blocked(u, x_only):
+			candidate = x_only
+		elif not _position_blocked(u, y_only):
+			candidate = y_only
+		else:
+			return false
+	u.set_position(candidate)
+	return true
+
+
+func _position_blocked(u: SimUnit, pos: Vector2) -> bool:
+	if not sim.map_nav.is_circle_walkable(pos, u.body_width * 0.5):
+		return true
+	for prop in sim.map_data.props:
+		var radius := float(prop.get("radius", 8.0))
+		if pos.distance_to(prop.get("pos", Vector2.ZERO)) < radius + u.body_width * 0.35:
+			return true
+	return false
+
+
+func _local_avoidance(u: SimUnit) -> Vector2:
+	var push := Vector2.ZERO
+	var search_r := maxf(sim.local_avoid_radius, u.body_width + 18.0)
+	var neighbors: Array = sim.spatial_grid.query_radius(u.pos, search_r, u.team)
+	for other in neighbors:
+		if other == u or not other.alive:
+			continue
+		var d := u.pos.distance_to(other.pos)
+		var min_dist := maxf(14.0, (u.body_width + other.body_width) * 0.5 + 4.0)
+		if d <= 0.01:
+			push += Vector2.RIGHT if (u.id % 2) == 0 else Vector2.LEFT
+			continue
+		if d < min_dist:
+			var weight := 1.0 if other.hold_position else 0.45
+			push += (u.pos - other.pos) / d * (1.0 - d / min_dist) * weight
+	for prop in sim.map_data.props:
+		var prop_pos: Vector2 = prop.get("pos", Vector2.ZERO)
+		var d := u.pos.distance_to(prop_pos)
+		var min_dist := float(prop.get("radius", 8.0)) + u.body_width * 0.55
+		if d > 0.01 and d < min_dist:
+			push += (u.pos - prop_pos) / d * (1.0 - d / min_dist)
+	return push.limit_length(1.0)

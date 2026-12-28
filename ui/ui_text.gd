@@ -116,6 +116,39 @@ static func join_armor(values: Array) -> String:
 	return "、".join(PackedStringArray(parts))
 
 
+const SIM_CODES := {
+	"ERR_UNKNOWN_UNIT": "未知职业",
+	"ERR_INVALID_ROUTE": "路线无效",
+	"ERR_NO_GOLD": "金币不足",
+	"ERR_POP_FULL": "已达招募上限",
+	"ERR_ON_COOLDOWN": "该职业仍在冷却",
+	"ERR_UNIT_LOCKED": "职业尚未解锁",
+	"ERR_GUILD_LOCKED": "协会尚未解锁",
+	"ERR_GUILD_MAX": "协会已达最高等级",
+	"ERR_RANK_MAX": "声望已达最高等级",
+	"ERR_NEED_RANK": "需要声望等级 %d",
+	"ERR_NEED_FAME": "需要击杀 %d 个悬赏目标",
+	"ERR_NO_SUPPORT_SLOT": "当前没有支援位",
+	"ERR_SUPPORT_WRONG_FACTION": "该支援单位不属于当前委托方",
+	"ERR_SUPPORT_TRUST": "委托方信任不足",
+	"ERR_SUPPORT_FULL": "支援位已满",
+	"ERR_SUPPORT_USED": "该支援单位已出场",
+	"ERR_UNREACHABLE": "无法抵达目标",
+	"MSG_PROMOTED": "声望提升至 %d 级",
+	"MSG_ENDLESS_WAVE": "无尽第 %d 波",
+	"MSG_SUPPORT_SUMMONED": "支援单位：%s",
+}
+
+
+static func format_sim_code(code: String, args: Array = [], fallback: String = "") -> String:
+	if code == "" or not SIM_CODES.has(code):
+		return fallback
+	var template := String(SIM_CODES[code])
+	if args.is_empty():
+		return template
+	return template % args
+
+
 static func join_names(values: Array) -> String:
 	if values.is_empty():
 		return "无"
