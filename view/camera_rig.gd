@@ -110,6 +110,12 @@ func pan(delta: Vector2) -> void:
 	position = _clamp_position(position + delta)
 
 
+func pan_immediate(delta: Vector2) -> void:
+	position = _clamp_position(position + delta)
+	if has_method("reset_smoothing"):
+		reset_smoothing()
+
+
 func camera_pos() -> Vector2:
 	return position
 

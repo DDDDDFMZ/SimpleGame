@@ -262,6 +262,7 @@ func _parse_v3(source: Dictionary) -> void:
 				"pos": _read_pos(d),
 				"has_rally": d.has("rally"),
 				"rally": _read_pos_value(d.get("rally", Vector2.ZERO)),
+				"checkpoints": _parse_checkpoints(d.get("checkpoints", [])),
 				"name": String(d.get("name", spawn_id)),
 				"name_cn": String(d.get("name_cn", d.get("name", spawn_id))),
 			}
@@ -422,6 +423,7 @@ func _parse_entities(source: Dictionary) -> void:
 				"pos": _read_pos(d),
 				"has_rally": d.has("rally"),
 				"rally": _read_pos_value(d.get("rally", Vector2.ZERO)),
+				"checkpoints": _parse_checkpoints(d.get("checkpoints", [])),
 				"name": String(d.get("name", spawn_id)),
 				"name_cn": String(d.get("name_cn", d.get("name", spawn_id))),
 			}
@@ -443,6 +445,21 @@ func _parse_entities(source: Dictionary) -> void:
 			})
 	_rebuild_indexes()
 	_ensure_spawn_rallies()
+
+
+func _parse_checkpoints(raw_value: Variant) -> Array:
+	var result: Array = []
+	if not (raw_value is Array):
+		return result
+	for raw in raw_value:
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var d: Dictionary = raw
+		result.append({
+			"pos": _read_pos(d),
+			"radius": clampf(float(d.get("radius", 85.0)), 24.0, 260.0),
+		})
+	return result
 
 
 func _compile_layers_from_terrain_rows() -> void:
@@ -705,6 +722,21 @@ func _validate_grid_connectivity() -> void:
 		var rally := world_to_cell(spawn.get("rally", spawn.get("pos", Vector2.ZERO)))
 		if _cell_in_bounds(rally) and not reachable.has(rally.y * _cols() + rally.x):
 			errors.append("出生口 %s 的集结点不可达" % String(spawn.get("id", "")))
+		for cp in spawn.get("checkpoints", []):
+			var cp_pos: Vector2 = cp.get("pos", Vector2.ZERO)
+			var cp_radius := float(cp.get("radius", 85.0))
+			var center_cell := world_to_cell(cp_pos)
+			var r_cells := maxi(1, int(ceil(cp_radius / maxf(1.0, cell_size))))
+			var found_reachable := false
+			for cy in range(maxi(0, center_cell.y - r_cells), mini(_rows(), center_cell.y + r_cells + 1)):
+				for cx in range(maxi(0, center_cell.x - r_cells), mini(_cols(), center_cell.x + r_cells + 1)):
+					if cell_center(Vector2i(cx, cy)).distance_to(cp_pos) <= cp_radius and reachable.has(cy * _cols() + cx):
+						found_reachable = true
+						break
+				if found_reachable:
+					break
+			if not found_reachable:
+				errors.append("出生口 %s 的检查点不可达" % String(spawn.get("id", "")))
 
 
 func _reachable_cells(start: Vector2i) -> Dictionary:
@@ -933,6 +965,10 @@ func spawn_base(spawn_id: String) -> String:
 	return String(spawn(spawn_id).get("base", ""))
 
 
+func spawn_checkpoints(spawn_id: String) -> Array:
+	return spawn(spawn_id).get("checkpoints", [])
+
+
 func edge_points(edge_id: String) -> Array:
 	return edge(edge_id).get("points", [])
 
@@ -992,6 +1028,13 @@ func to_dict() -> Dictionary:
 			"name": String(spawn_data.get("name", "")),
 			"name_cn": String(spawn_data.get("name_cn", "")),
 		}
+		var cps: Array = spawn_data.get("checkpoints", [])
+		if not cps.is_empty():
+			var cps_out: Array = []
+			for cp in cps:
+				var cp_pos: Vector2 = cp.get("pos", Vector2.ZERO)
+				cps_out.append({"pos": [cp_pos.x, cp_pos.y], "radius": float(cp.get("radius", 85.0))})
+			entry["checkpoints"] = cps_out
 		spawns_out.append(entry)
 	var props_out: Array = []
 	for prop in props:
@@ -1091,14 +1134,22 @@ func to_snapshot() -> Dictionary:
 	for spawn_data in spawns:
 		var pos: Vector2 = spawn_data.get("pos", Vector2.ZERO)
 		var rally: Vector2 = spawn_data.get("rally", pos)
-		spawns_out.append({
+		var snap_spawn := {
 			"id": String(spawn_data.get("id", "")),
 			"team": int(spawn_data.get("team", 0)),
 			"base": String(spawn_data.get("base", "")),
 			"pos": [pos.x, pos.y],
 			"rally": [rally.x, rally.y],
 			"name_cn": String(spawn_data.get("name_cn", spawn_data.get("name", ""))),
-		})
+		}
+		var cps_raw: Array = spawn_data.get("checkpoints", [])
+		if not cps_raw.is_empty():
+			var cps_snap: Array = []
+			for cp in cps_raw:
+				var cp_pos: Vector2 = cp.get("pos", Vector2.ZERO)
+				cps_snap.append({"pos": [cp_pos.x, cp_pos.y], "radius": float(cp.get("radius", 85.0))})
+			snap_spawn["checkpoints"] = cps_snap
+		spawns_out.append(snap_spawn)
 	var props_out: Array = []
 	for prop in props:
 		var pos: Vector2 = prop.get("pos", Vector2.ZERO)

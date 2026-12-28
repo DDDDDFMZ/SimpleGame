@@ -794,12 +794,10 @@ func _spawn_unit(team: int, route_value: Variant, def_id: String, elite: bool = 
 		unit.nav_index = 0
 	else:
 		var target_pos := map_data.base_pos(PLAYER)
-		var path: PackedVector2Array = enemy_route_paths.get(route_id, PackedVector2Array())
-		if path.is_empty():
-			path = map_nav.find_path(spawn_pos, target_pos, 6.0)
+		unit.checkpoint_index = 0
 		unit.has_goal = true
 		unit.goal_pos = target_pos
-		unit.nav_path = path
+		unit.nav_path = PackedVector2Array()
 		unit.nav_index = 0
 	next_id += 1
 	units.append(unit)

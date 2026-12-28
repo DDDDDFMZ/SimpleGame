@@ -308,12 +308,12 @@ func apply_damage(target: SimUnit, amount: float, source_team: int, source_id: i
 
 func check_base_arrival(u: SimUnit) -> void:
 	var target_team := 1 - u.team
-	var hit_radius := 18.0
+	var hit_radius := 22.0
 	for base_id in sim.bases:
 		var base = sim.bases[base_id]
 		if base.team != target_team or not base.is_alive():
 			continue
-		if u.pos.distance_to(base.pos) > maxf(hit_radius, base.radius * 0.6):
+		if u.pos.distance_to(base.pos) > maxf(hit_radius, base.radius * 0.85):
 			continue
 		if u.team == sim.PLAYER and sim.defense_mode:
 			u.at_base = true

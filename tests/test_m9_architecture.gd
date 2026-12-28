@@ -18,6 +18,10 @@ func _initialize() -> void:
 	_test_v4_layered_map_and_flow(data)
 	_test_multi_base(data)
 	_test_snapshot_caching(data)
+	_test_base_entry_no_oscillation(data)
+	_test_enemy_area_checkpoints(data)
+	await _test_hud_button_reuse()
+	await _test_rmb_anchor_drag()
 	if failures == 0:
 		print("M9 ARCHITECTURE TESTS PASS")
 		quit(0)
@@ -171,3 +175,229 @@ func _test_snapshot_caching(data: GameData) -> void:
 	sim.economy.mark_dirty()
 	sim.get_snapshot()
 	_check(sim.snapshot_builder.catalog_builds == builds_after_first + 1, "catalog snapshot rebuilds when dirty")
+
+
+func _test_base_entry_no_oscillation(data: GameData) -> void:
+	var level: Dictionary = data.level_defs.get("res://data/levels/level_01.json", {}).duplicate(true)
+	level["waves"] = []
+	level["map"] = "res://data/maps/greyhaven_road.json"
+	var sim := BattleSim.new(1, 20, 1, level, false, {}, data)
+	var hp_before: int = int(sim.bases["p_base"].hp)
+	for i in range(4):
+		sim._spawn_unit(BattleSim.ENEMY, "enemy_north", "swordsman", false, false, 1)
+		var u: SimUnit = sim.units[sim.units.size() - 1]
+		u.set_position(Vector2(160.0, 442.0 + float(i) * 5.0))
+		u.checkpoint_index = sim.map_data.spawn_checkpoints("enemy_north").size()
+	for _t in range(60):
+		sim.tick()
+	var alive_enemies := 0
+	for u in sim.units:
+		if u.alive and u.team == BattleSim.ENEMY:
+			alive_enemies += 1
+	_check(alive_enemies == 0, "enemies at base edge all enter base without oscillating")
+	_check(int(sim.bases["p_base"].hp) == hp_before - 4 * int(sim.base_damage), "all 4 edge enemies deal base damage")
+
+
+func _test_enemy_area_checkpoints(data: GameData) -> void:
+	# Greyhaven 2-route separation
+	var g_level: Dictionary = {
+		"mode": "defense",
+		"base_hp": 20,
+		"waves": [],
+		"available_guilds": ["iron"],
+		"map": "res://data/maps/greyhaven_road.json",
+	}
+	var gsim := BattleSim.new(1, 20, 1, g_level, false, {}, data)
+	gsim._spawn_unit(BattleSim.ENEMY, "enemy_north", "swordsman", false, false, 1)
+	gsim._spawn_unit(BattleSim.ENEMY, "enemy_south", "swordsman", false, false, 1)
+	var gn: SimUnit = gsim.units[0]
+	var gs: SimUnit = gsim.units[1]
+	var gn_min_y: float = gn.pos.y
+	var gs_max_y: float = gs.pos.y
+	for _t in range(900):
+		gsim.tick()
+		if gn.alive:
+			gn_min_y = minf(gn_min_y, gn.pos.y)
+		if gs.alive:
+			gs_max_y = maxf(gs_max_y, gs.pos.y)
+		if not gn.alive and not gs.alive:
+			break
+	_check(gn_min_y < 360.0, "greyhaven enemy_north routes through north lane (min_y=%.1f)" % gn_min_y)
+	_check(gs_max_y > 540.0, "greyhaven enemy_south routes through south lane (max_y=%.1f)" % gs_max_y)
+	_check(not gn.alive and not gs.alive, "greyhaven north & south enemies both reach player base")
+
+	# Mistmarsh 3-route separation
+	var m_level: Dictionary = {
+		"mode": "defense",
+		"base_hp": 20,
+		"waves": [],
+		"available_guilds": ["iron"],
+		"map": "res://data/maps/mistmarsh_road.json",
+	}
+	var msim := BattleSim.new(1, 20, 1, m_level, false, {}, data)
+	msim._spawn_unit(BattleSim.ENEMY, "enemy_north", "swordsman", false, false, 1)
+	msim._spawn_unit(BattleSim.ENEMY, "enemy_mid", "swordsman", false, false, 1)
+	msim._spawn_unit(BattleSim.ENEMY, "enemy_south", "swordsman", false, false, 1)
+	var mn: SimUnit = msim.units[0]
+	var mm: SimUnit = msim.units[1]
+	var ms: SimUnit = msim.units[2]
+	var mn_min_y: float = mn.pos.y
+	var ms_max_y: float = ms.pos.y
+	var mm_min_y: float = mm.pos.y
+	var mm_max_y: float = mm.pos.y
+	for _t in range(900):
+		msim.tick()
+		if mn.alive:
+			mn_min_y = minf(mn_min_y, mn.pos.y)
+		if mm.alive:
+			mm_min_y = minf(mm_min_y, mm.pos.y)
+			mm_max_y = maxf(mm_max_y, mm.pos.y)
+		if ms.alive:
+			ms_max_y = maxf(ms_max_y, ms.pos.y)
+		if not mn.alive and not mm.alive and not ms.alive:
+			break
+	_check(mn_min_y < 360.0, "mistmarsh enemy_north routes through north lane (min_y=%.1f)" % mn_min_y)
+	_check(ms_max_y > 540.0, "mistmarsh enemy_south routes through south lane (max_y=%.1f)" % ms_max_y)
+	_check(mm_min_y >= 390.0 and mm_max_y <= 510.0, "mistmarsh enemy_mid stays in middle lane (%.1f..%.1f)" % [mm_min_y, mm_max_y])
+	_check(not mn.alive and not mm.alive and not ms.alive, "mistmarsh all 3 lane enemies reach player base")
+
+	# Anti-backtrack: unit placed near base with checkpoint_index=0 skips ahead and moves west
+	var absim := BattleSim.new(1, 20, 1, g_level, false, {}, data)
+	absim._spawn_unit(BattleSim.ENEMY, "enemy_north", "swordsman", false, false, 1)
+	var abu: SimUnit = absim.units[0]
+	abu.set_position(Vector2(300.0, 450.0))
+	abu.checkpoint_index = 0
+	var start_x: float = abu.pos.x
+	for _t in range(5):
+		absim.tick()
+	_check(abu.checkpoint_index > 0, "anti-backtrack skips passed checkpoints")
+	_check(abu.pos.x < start_x, "unit past checkpoints continues west toward base")
+
+
+func _test_hud_button_reuse() -> void:
+	var hud := BattleHUD.new()
+	hud.size = Vector2(640, 360)
+	root.add_child(hud)
+	var snap := {
+		"catalog": [{"id": "swordsman", "name": "剑士", "cost": 30, "pop": 1, "unlocked": true}],
+		"cooldowns": {"north": {}},
+		"routes": [{"id": "north", "name": "北路", "used": 0, "rally": {}}],
+		"guilds": [
+			{"id": "iron", "name": "铁誓会", "tier": 0, "max_tier": 3, "next_cost": 55, "next_cap": 3, "rank_gate": 0, "favor_level": 1, "favor": 10, "t3_bonus_text_cn": "生命+10%"},
+			{"id": "verdant", "name": "绿荫", "tier": 0, "max_tier": 3, "next_cost": 34, "next_cap": 1, "rank_gate": 0, "favor_level": 1, "favor": 5, "t3_bonus_text_cn": "伤害+10%"},
+		],
+		"charter": {
+			"patron_name": "王冠",
+			"rank": 1,
+			"used": 0,
+			"slots": 1,
+			"units": [{"id": "crown_guard", "name": "王冠卫", "cost": 40, "pop": 1, "used": 0, "max": 1, "unlocked": true}],
+		},
+		"units": [
+			{"id": 1, "team": 0, "pos": [300.0, 450.0], "hp": 100.0, "max_hp": 100.0, "def_id": "swordsman", "name": "剑士", "guild": "iron", "guild_name": "铁誓", "attack_type": "melee", "armor_type": "heavy"},
+		],
+		"finished": false,
+		"mode": "defense",
+		"rep_rank": 0,
+		"max_rank": 3,
+		"promo_cost": 40,
+		"promo_kills": 1,
+		"world_width": 1600.0,
+		"world_height": 900.0,
+		"map": {"edges": [], "nodes": []},
+	}
+	hud.update_snapshot(snap, 0)
+	hud.toggle_panel()
+	var guild_btn_before: Button = hud.guild_buttons[0]
+	var clicked_guilds: Array = []
+	hud.guild_action_requested.connect(func(gid: String) -> void: clicked_guilds.append(gid))
+	for i in range(20):
+		snap["gold"] = 50 + i
+		hud.update_snapshot(snap, 0)
+	_check(hud.guild_buttons[0] == guild_btn_before, "company guild button instance survives 20 refreshes")
+	hud.guild_buttons[0].emit_signal("pressed")
+	_check(clicked_guilds == ["iron"], "reused guild button emits correct guild_id")
+	hud.close_panel()
+
+	hud.toggle_charter()
+	var charter_btn_before: Button = hud._charter_buttons[0]
+	for _i in range(10):
+		hud.update_snapshot(snap, 0)
+	_check(hud._charter_buttons[0] == charter_btn_before, "charter button instance survives repeated refreshes")
+	hud.close_charter()
+
+	hud.set_selection([1])
+	var sel_btn_before: Button = hud.selection_row_buttons[0]
+	for _i in range(10):
+		hud.update_snapshot(snap, 0)
+	_check(hud.selection_row_buttons[0] == sel_btn_before, "selection group button instance survives repeated refreshes")
+	hud.queue_free()
+	await process_frame
+
+
+func _test_rmb_anchor_drag() -> void:
+	var scene: Node = load("res://scenes/battle.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+	await process_frame
+	scene.runner.paused = true
+	scene.camera.set_zoom_level(1.0)
+	scene.camera.jump_to(Vector2(800.0, 450.0))
+	scene.follow_camera = true
+	var hud: BattleHUD = scene.get_node("HUD/Root")
+	var right_clicks: Array = []
+	var pan_events: Array = []
+	hud.world_right_click.connect(func(pos: Vector2, shift: bool) -> void: right_clicks.append([pos, shift]))
+	hud.world_pan_dragged.connect(func(delta: Vector2) -> void: pan_events.append(delta))
+
+	# Drag >= 5px pans camera and does NOT fire world_right_click
+	var r_press := InputEventMouseButton.new()
+	r_press.button_index = MOUSE_BUTTON_RIGHT
+	r_press.pressed = true
+	r_press.position = Vector2(300.0, 180.0)
+	hud.world_input_layer.gui_input.emit(r_press)
+	var r_move := InputEventMouseMotion.new()
+	r_move.position = Vector2(320.0, 190.0)
+	hud.world_input_layer.gui_input.emit(r_move)
+	var r_rel := InputEventMouseButton.new()
+	r_rel.button_index = MOUSE_BUTTON_RIGHT
+	r_rel.pressed = false
+	r_rel.position = Vector2(320.0, 190.0)
+	hud.world_input_layer.gui_input.emit(r_rel)
+	_check(scene.camera.camera_pos().distance_to(Vector2(780.0, 440.0)) < 0.5, "RMB drag pans camera 1:1 immediately")
+	_check(not scene.follow_camera, "RMB drag disables camera follow")
+	_check(right_clicks.is_empty(), "RMB drag does not emit world_right_click")
+
+	# Short press (< 5px) does NOT pan and DOES fire world_right_click
+	var cam_before: Vector2 = scene.camera.camera_pos()
+	var s_press := InputEventMouseButton.new()
+	s_press.button_index = MOUSE_BUTTON_RIGHT
+	s_press.pressed = true
+	s_press.shift_pressed = true
+	s_press.position = Vector2(300.0, 180.0)
+	hud.world_input_layer.gui_input.emit(s_press)
+	var s_move := InputEventMouseMotion.new()
+	s_move.position = Vector2(301.0, 180.0)
+	hud.world_input_layer.gui_input.emit(s_move)
+	var s_rel := InputEventMouseButton.new()
+	s_rel.button_index = MOUSE_BUTTON_RIGHT
+	s_rel.pressed = false
+	s_rel.position = Vector2(301.0, 180.0)
+	hud.world_input_layer.gui_input.emit(s_rel)
+	_check(scene.camera.camera_pos().distance_to(cam_before) < 0.1, "RMB short press does not pan camera")
+	_check(right_clicks.size() == 1 and bool(right_clicks[0][1]), "RMB short press emits world_right_click with shift")
+
+	# Minimap RMB stays isolated from world anchor drag
+	var pan_before: int = pan_events.size()
+	var mm_orders: Array = []
+	hud.minimap_order.connect(func(wp: Vector2, shift: bool) -> void: mm_orders.append([wp, shift]))
+	var mm_r := InputEventMouseButton.new()
+	mm_r.button_index = MOUSE_BUTTON_RIGHT
+	mm_r.pressed = true
+	mm_r.position = Vector2(80.0, 40.0)
+	hud.minimap_widget._gui_input(mm_r)
+	_check(mm_orders.size() == 1, "minimap RMB still emits minimap_order")
+	_check(pan_events.size() == pan_before, "minimap RMB does not trigger world pan drag")
+
+	scene.queue_free()
+	await process_frame

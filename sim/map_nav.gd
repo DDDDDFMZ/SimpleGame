@@ -247,6 +247,45 @@ func find_path(from_world: Vector2, to_world: Vector2, radius: float = 6.0, clea
 func get_flow_field(target_key: String, goal_positions: Array) -> Dictionary:
 	if flow_cache.has(target_key):
 		return flow_cache[target_key]
+	var seed_indices: Array = []
+	for raw_pos in goal_positions:
+		var pos: Vector2 = snap_to_walkable(Vector2(raw_pos), 6.0)
+		var cell := map.world_to_cell(pos)
+		if cell.x < 0 or cell.y < 0 or cell.x >= cols or cell.y >= rows:
+			continue
+		seed_indices.append(cell.y * cols + cell.x)
+	var field := _build_flow_field_from_seeds(seed_indices)
+	flow_cache[target_key] = field
+	return field
+
+
+func get_zone_flow_field(target_key: String, center: Vector2, trigger_radius: float) -> Dictionary:
+	if flow_cache.has(target_key):
+		return flow_cache[target_key]
+	# Seed radius stays strictly inside trigger_radius minus cell half-diagonal (0.707 * cell)
+	# so every point in any zero-integration cell already satisfies dist <= trigger_radius.
+	var seed_radius := maxf(cell_size * 0.5, trigger_radius - cell_size * 1.1)
+	var center_cell := map.world_to_cell(center)
+	var r_cells := maxi(1, int(ceil(seed_radius / maxf(1.0, cell_size))))
+	var seed_indices: Array = []
+	for y in range(maxi(0, center_cell.y - r_cells), mini(rows, center_cell.y + r_cells + 1)):
+		for x in range(maxi(0, center_cell.x - r_cells), mini(cols, center_cell.x + r_cells + 1)):
+			var idx := y * cols + x
+			if walkable[idx] == 0:
+				continue
+			if cell_center(Vector2i(x, y)).distance_to(center) <= seed_radius:
+				seed_indices.append(idx)
+	if seed_indices.is_empty():
+		var fallback_pos: Vector2 = snap_to_walkable(center, 6.0)
+		var fallback_cell := map.world_to_cell(fallback_pos)
+		if fallback_cell.x >= 0 and fallback_cell.y >= 0 and fallback_cell.x < cols and fallback_cell.y < rows:
+			seed_indices.append(fallback_cell.y * cols + fallback_cell.x)
+	var field := _build_flow_field_from_seeds(seed_indices)
+	flow_cache[target_key] = field
+	return field
+
+
+func _build_flow_field_from_seeds(seed_indices: Array) -> Dictionary:
 	var total := cols * rows
 	var integration := PackedFloat32Array()
 	integration.resize(total)
@@ -257,12 +296,10 @@ func get_flow_field(target_key: String, goal_positions: Array) -> Dictionary:
 
 	var heap_cells: Array = []
 	var heap_prios: Array = []
-	for raw_pos in goal_positions:
-		var pos: Vector2 = snap_to_walkable(Vector2(raw_pos), 6.0)
-		var cell := map.world_to_cell(pos)
-		if cell.x < 0 or cell.y < 0 or cell.x >= cols or cell.y >= rows:
+	for raw_idx in seed_indices:
+		var idx := int(raw_idx)
+		if idx < 0 or idx >= total:
 			continue
-		var idx := cell.y * cols + cell.x
 		if integration[idx] > 0.0:
 			integration[idx] = 0.0
 			_heap_push(heap_cells, heap_prios, idx, 0.0)
@@ -312,9 +349,7 @@ func get_flow_field(target_key: String, goal_positions: Array) -> Dictionary:
 					best_dir = Vector2(float(offset.x), float(offset.y)).normalized()
 			vectors[idx] = best_dir
 
-	var field := {"integration": integration, "vectors": vectors}
-	flow_cache[target_key] = field
-	return field
+	return {"integration": integration, "vectors": vectors}
 
 
 func sample_flow_direction(field: Dictionary, world_pos: Vector2) -> Vector2:

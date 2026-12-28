@@ -37,6 +37,7 @@ func _ready() -> void:
 	hud.drag_updated.connect(_on_drag_updated)
 	hud.drag_finished.connect(_on_drag_finished)
 	hud.world_right_click.connect(_on_world_right_click)
+	hud.world_pan_dragged.connect(_on_world_pan_dragged)
 	hud.result_action.connect(_on_result_action)
 	hud.selection_changed.connect(_on_hud_selection_changed)
 	hud.zoom_requested.connect(_on_zoom_requested)
@@ -271,6 +272,15 @@ func _on_world_right_click(screen_pos: Vector2, shift: bool) -> void:
 		sim.queue_set_rally(active_route, world_pos)
 	elif not selected_ids.is_empty():
 		sim.queue_move_squad(selected_ids, world_pos)
+
+
+func _on_world_pan_dragged(screen_delta: Vector2) -> void:
+	if pause_mode != PauseMode.NONE or sim == null or sim.is_finished():
+		return
+	follow_camera = false
+	var world_delta := -screen_delta / maxf(0.1, camera.zoom_level)
+	camera.pan_immediate(world_delta)
+	hud.set_camera(camera.camera_pos(), camera.zoom_level, follow_camera)
 
 
 func _clean_selection(snapshot: Dictionary) -> void:

@@ -67,6 +67,7 @@ var goal_pos: Vector2 = Vector2.ZERO
 var has_goal: bool = false
 var nav_path: PackedVector2Array = PackedVector2Array()
 var nav_index: int = 0
+var checkpoint_index: int = 0
 var slot_world: Vector2 = Vector2.ZERO
 var slot_index: int = -1
 var slot_row: int = 0

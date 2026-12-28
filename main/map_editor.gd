@@ -467,6 +467,15 @@ class _MarkerOverlay extends Control:
 			var p: Vector2 = editor._world_to_local(spawn.get("pos", Vector2.ZERO))
 			var r: Vector2 = editor._world_to_local(spawn.get("rally", Vector2.ZERO))
 			var col := Color("#6FA8DC") if int(spawn.get("team", 0)) == 0 else Color("#E06666")
+			var prev_p := p
+			var cps: Array = spawn.get("checkpoints", [])
+			for cp in cps:
+				var cp_pos: Vector2 = editor._world_to_local(cp.get("pos", Vector2.ZERO))
+				var cp_rad := float(cp.get("radius", 85.0)) * sc
+				draw_line(prev_p, cp_pos, Color("#E06666", 0.45), 1.0)
+				draw_circle(cp_pos, cp_rad, Color("#E06666", 0.14))
+				draw_circle(cp_pos, cp_rad, Color("#E06666", 0.55), false, 1.0)
+				prev_p = cp_pos
 			draw_line(p, r, Color(col, 0.5), 1.0)
 			draw_circle(p, 4.0, col)
 			draw_circle(r, 3.0, Color("#D9A441"), false, 1.0)

@@ -479,20 +479,84 @@ func follow_nav_path(u: SimUnit, dt: float) -> void:
 	u.state = "advance"
 
 
+func _nearest_alive_base(team: int, from_pos: Vector2) -> RefCounted:
+	var best: RefCounted = null
+	var best_dist := INF
+	for base_id in sim.bases:
+		var base = sim.bases[base_id]
+		if base.team != team or not base.is_alive():
+			continue
+		var d := from_pos.distance_to(base.pos)
+		if d < best_dist:
+			best_dist = d
+			best = base
+	return best
+
+
+func _advance_enemy_checkpoints(u: SimUnit, checkpoints: Array, base_pos: Vector2) -> void:
+	if checkpoints.is_empty() or u.checkpoint_index >= checkpoints.size():
+		return
+	for k in range(checkpoints.size() - 1, u.checkpoint_index - 1, -1):
+		var cp: Dictionary = checkpoints[k]
+		var cp_pos: Vector2 = cp.get("pos", Vector2.ZERO)
+		var cp_r := float(cp.get("radius", 85.0))
+		if u.pos.distance_to(cp_pos) <= cp_r:
+			u.checkpoint_index = k + 1
+			break
+	while u.checkpoint_index < checkpoints.size():
+		var cp: Dictionary = checkpoints[u.checkpoint_index]
+		var cp_pos: Vector2 = cp.get("pos", Vector2.ZERO)
+		var d_u_base := u.pos.distance_to(base_pos)
+		var d_cp_base := cp_pos.distance_to(base_pos)
+		var d_u_cp := u.pos.distance_to(cp_pos)
+		if d_u_base < d_cp_base * 0.85 and d_u_base < d_u_cp:
+			u.checkpoint_index += 1
+		else:
+			break
+
+
 func follow_enemy_flow(u: SimUnit, dt: float) -> bool:
-	var goals: Array = sim.alive_base_positions(sim.PLAYER)
-	if goals.is_empty():
+	var nearest_base = _nearest_alive_base(sim.PLAYER, u.pos)
+	if nearest_base == null:
 		return false
+	var cps: Array = sim.map_data.spawn_checkpoints(u.route_id)
+	_advance_enemy_checkpoints(u, cps, nearest_base.pos)
+	if u.checkpoint_index < cps.size():
+		var cp: Dictionary = cps[u.checkpoint_index]
+		var cp_pos: Vector2 = cp.get("pos", Vector2.ZERO)
+		var cp_r := float(cp.get("radius", 85.0))
+		var zone_key := "cp:%s:%d" % [u.route_id, u.checkpoint_index]
+		var zfield: Dictionary = sim.map_nav.get_zone_flow_field(zone_key, cp_pos, cp_r)
+		var zdir: Vector2 = sim.map_nav.sample_flow_direction(zfield, u.pos)
+		if zdir == Vector2.ZERO:
+			if u.pos.distance_to(cp_pos) <= cp_r + sim.map_data.cell_size:
+				u.checkpoint_index += 1
+			else:
+				steer_toward(u, cp_pos, dt)
+				u.state = "advance"
+				return true
+		else:
+			steer_toward(u, u.pos + zdir * 40.0, dt)
+			u.state = "advance"
+			return true
+
+	# Final base push: direct pull without local avoidance near base to avoid oscillation.
+	if u.pos.distance_to(nearest_base.pos) <= float(nearest_base.radius) + sim.map_data.cell_size * 1.5:
+		steer_toward(u, nearest_base.pos, dt, false)
+		u.state = "advance"
+		return true
+	var goals: Array = sim.alive_base_positions(sim.PLAYER)
 	var field: Dictionary = sim.map_nav.get_flow_field(sim.base_flow_key(sim.PLAYER), goals)
 	var dir: Vector2 = sim.map_nav.sample_flow_direction(field, u.pos)
 	if dir == Vector2.ZERO:
-		return false
-	steer_toward(u, u.pos + dir * 40.0, dt)
+		steer_toward(u, nearest_base.pos, dt, false)
+	else:
+		steer_toward(u, u.pos + dir * 40.0, dt)
 	u.state = "advance"
 	return true
 
 
-func steer_toward(u: SimUnit, target: Vector2, dt: float) -> void:
+func steer_toward(u: SimUnit, target: Vector2, dt: float, allow_avoid: bool = true) -> void:
 	var delta := target - u.pos
 	var distance := delta.length()
 	if distance <= 0.5:
@@ -501,8 +565,8 @@ func steer_toward(u: SimUnit, target: Vector2, dt: float) -> void:
 	if speed <= 0.0:
 		return
 	var desired := delta / distance
-	var avoid := _local_avoidance(u)
-	var avoid_weight: float = sim.local_avoid_weight
+	var avoid := _local_avoidance(u) if allow_avoid else Vector2.ZERO
+	var avoid_weight: float = sim.local_avoid_weight if allow_avoid else 0.0
 	if sim.map_nav.corridor_width_at(u.pos) < u.body_width * 1.8:
 		avoid_weight = 0.0
 	desired = (desired + avoid * avoid_weight)

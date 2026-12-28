@@ -15,6 +15,7 @@ signal drag_started(screen_pos: Vector2)
 signal drag_updated(screen_pos: Vector2)
 signal drag_finished(screen_pos: Vector2, additive: bool)
 signal world_right_click(screen_pos: Vector2, shift: bool)
+signal world_pan_dragged(screen_delta: Vector2)
 signal result_action(action: String)
 signal selection_changed(ids: Array)
 signal zoom_requested(delta: float)
@@ -29,6 +30,7 @@ const MINIMAP_RECT := Rect2(462.0, 6.0, 170.0, 96.0)
 const MINIMAP_INNER := Rect2(467.0, 11.0, 160.0, 82.0)
 const SELECTION_TABS := ["协会", "攻型", "甲型", "职业"]
 const GUIDE_PAGE_COUNT := 2
+const RMB_DRAG_THRESHOLD := 5.0
 
 var snapshot: Dictionary = {}
 var faction_text: String = ""
@@ -79,7 +81,14 @@ var _checklist_lbl: Label
 var _company_modal: Control
 var _company_guilds_box: VBoxContainer
 var _charter_modal: Control
+var _charter_hdr_lbl: Label
 var _charter_box: VBoxContainer
+var _charter_buttons: Array = []
+var _selection_row_pool: Array = []
+var _station_rows: Array = []
+var _tab_style_active: StyleBoxFlat
+var _tab_style_normal: StyleBoxFlat
+var _last_selection_tab: int = -1
 var _pause_modal: Control
 var _pause_status_lbl: Label
 var _pause_confirm_box: PanelContainer
@@ -92,6 +101,11 @@ var _result_modal: Control
 var _result_title_lbl: Label
 var _result_body_lbl: Label
 var _drag_active: bool = false
+var _rmb_pressed: bool = false
+var _rmb_dragging: bool = false
+var _rmb_press_pos: Vector2 = Vector2.ZERO
+var _rmb_last_pos: Vector2 = Vector2.ZERO
+var _rmb_shift: bool = false
 var _ui_built: bool = false
 
 
@@ -108,6 +122,8 @@ func _ensure_ui() -> void:
 	_ui_built = true
 	if theme == null:
 		theme = AppThemeScript.get_theme()
+	_tab_style_active = AppThemeScript.make_button_style(AppThemeScript.BG_BUTTON_ACTIVE, AppThemeScript.BORDER_GOLD, 1)
+	_tab_style_normal = AppThemeScript.make_button_style(AppThemeScript.BG_BUTTON, AppThemeScript.BORDER_MUTED, 1)
 
 	# World gesture layer behind all HUD panels
 	world_input_layer = Control.new()
@@ -317,6 +333,8 @@ func _build_company_modal() -> void:
 func _build_charter_modal() -> void:
 	var m := _make_modal_overlay(Rect2(160.0, 66.0, 320.0, 190.0), "派系支援 [T]")
 	_charter_modal = m["overlay"]
+	_charter_hdr_lbl = Label.new()
+	m["vbox"].add_child(_charter_hdr_lbl)
 	_charter_box = VBoxContainer.new()
 	_charter_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_charter_box.add_theme_constant_override("separation", 4)
@@ -484,6 +502,8 @@ func set_camera(pos: Vector2, zoom: float, follow: bool) -> void:
 
 func set_paused(value: bool) -> void:
 	paused = value
+	if paused:
+		_reset_world_drag_state()
 	_refresh_modals()
 
 
@@ -663,79 +683,123 @@ func _refresh_tooltip() -> void:
 
 
 func _refresh_company() -> void:
-	for c in _company_guilds_box.get_children():
-		c.queue_free()
-	guild_buttons.clear()
 	var guilds: Array = snapshot.get("guilds", [])
-	for g in guilds:
+	while guild_buttons.size() < guilds.size():
+		var new_btn := Button.new()
+		new_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		new_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		new_btn.custom_minimum_size = Vector2(0.0, 40.0)
+		new_btn.pressed.connect(func() -> void:
+			var id_val := String(new_btn.get_meta("guild_id", ""))
+			if id_val != "":
+				guild_action_requested.emit(id_val)
+		)
+		_company_guilds_box.add_child(new_btn)
+		guild_buttons.append(new_btn)
+	for i in range(guild_buttons.size()):
+		var btn: Button = guild_buttons[i]
+		if i >= guilds.size():
+			btn.visible = false
+			continue
+		var g: Dictionary = guilds[i]
 		var gid := String(g.get("id", ""))
 		var tier := int(g.get("tier", -1))
 		var max_t := int(g.get("max_tier", 3))
 		var cost := int(g.get("next_cost", 0))
 		var gate := int(g.get("rank_gate", 0))
-		var btn := Button.new()
-		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2(0.0, 40.0)
 		var state_txt := "已满级" if tier >= max_t else ("升级 %d金 (需R%d +%d人)" % [cost, gate, int(g.get("next_cap", 0))])
-		btn.text = "%s  T%d/%d  人情 Lv.%d (%d)\n%s · T3：%s" % [
+		var text_val := "%s  T%d/%d  人情 Lv.%d (%d)\n%s · T3：%s" % [
 			String(g.get("name", gid)), maxi(0, tier), max_t, int(g.get("favor_level", 0)), int(g.get("favor", 0)),
 			state_txt, String(g.get("t3_bonus_text_cn", ""))
 		]
-		btn.pressed.connect(func() -> void: guild_action_requested.emit(gid))
-		_company_guilds_box.add_child(btn)
-		guild_buttons.append(btn)
+		btn.set_meta("guild_id", gid)
+		btn.visible = true
+		if btn.text != text_val:
+			btn.text = text_val
 	var rank := int(snapshot.get("rep_rank", 0))
 	var max_rank := int(snapshot.get("max_rank", 3))
-	promote_btn.text = "声望已满" if rank >= max_rank else "晋级 %d金 (功勋%d)" % [int(snapshot.get("promo_cost", 0)), int(snapshot.get("promo_kills", 0))]
+	var promo_txt := "声望已满" if rank >= max_rank else "晋级 %d金 (功勋%d)" % [int(snapshot.get("promo_cost", 0)), int(snapshot.get("promo_kills", 0))]
+	if promote_btn.text != promo_txt:
+		promote_btn.text = promo_txt
 
 
 func _refresh_charter() -> void:
-	for c in _charter_box.get_children():
-		c.queue_free()
 	var charter: Dictionary = snapshot.get("charter", {})
-	var hdr := Label.new()
-	hdr.text = "%s  R%d · 支援位 %d/%d" % [String(charter.get("patron_name", "无")), int(charter.get("rank", 0)), int(charter.get("used", 0)), int(charter.get("slots", 0))]
-	_charter_box.add_child(hdr)
-	for unit in charter.get("units", []):
+	var hdr_txt := "%s  R%d · 支援位 %d/%d" % [String(charter.get("patron_name", "无")), int(charter.get("rank", 0)), int(charter.get("used", 0)), int(charter.get("slots", 0))]
+	if _charter_hdr_lbl.text != hdr_txt:
+		_charter_hdr_lbl.text = hdr_txt
+	var units: Array = charter.get("units", [])
+	while _charter_buttons.size() < units.size():
+		var new_btn := Button.new()
+		new_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		new_btn.pressed.connect(func() -> void:
+			var id_val := String(new_btn.get_meta("unit_id", ""))
+			if id_val != "":
+				charter_requested.emit(id_val)
+		)
+		_charter_box.add_child(new_btn)
+		_charter_buttons.append(new_btn)
+	for i in range(_charter_buttons.size()):
+		var btn: Button = _charter_buttons[i]
+		if i >= units.size():
+			btn.visible = false
+			continue
+		var unit: Dictionary = units[i]
 		var uid := String(unit.get("id", ""))
-		var btn := Button.new()
-		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.text = "%s  %d金/%d人  (%d/%d)" % [String(unit.get("name", uid)), int(unit.get("cost", 0)), int(unit.get("pop", 1)), int(unit.get("used", 0)), int(unit.get("max", 1))]
-		btn.disabled = not bool(unit.get("unlocked", false)) or int(unit.get("used", 0)) >= int(unit.get("max", 1))
-		btn.pressed.connect(func() -> void: charter_requested.emit(uid))
-		_charter_box.add_child(btn)
+		var txt := "%s  %d金/%d人  (%d/%d)" % [String(unit.get("name", uid)), int(unit.get("cost", 0)), int(unit.get("pop", 1)), int(unit.get("used", 0)), int(unit.get("max", 1))]
+		var is_disabled := not bool(unit.get("unlocked", false)) or int(unit.get("used", 0)) >= int(unit.get("max", 1))
+		btn.set_meta("unit_id", uid)
+		btn.visible = true
+		if btn.text != txt:
+			btn.text = txt
+		if btn.disabled != is_disabled:
+			btn.disabled = is_disabled
 
 
 func _refresh_selection() -> void:
 	if not _ui_built:
 		return
 	var units := _selected_units()
+	var title_txt := ""
 	if units.size() == 1:
 		var u: Dictionary = units[0]
-		_selection_title.text = "%s · HP %.0f/%.0f · %s" % [String(u.get("name", "")), float(u.get("hp", 0.0)), float(u.get("max_hp", 1.0)), String(u.get("terrain_name", ""))]
+		title_txt = "%s · HP %.0f/%.0f · %s" % [String(u.get("name", "")), float(u.get("hp", 0.0)), float(u.get("max_hp", 1.0)), String(u.get("terrain_name", ""))]
 	else:
 		var mode := "自动" if String(snapshot.get("formation_mode", "auto")) == "auto" else "自定义"
-		_selection_title.text = "已选 %d 人 · %s编队" % [units.size(), mode]
-	for i in range(selection_tab_buttons.size()):
-		var tb: Button = selection_tab_buttons[i]
-		tb.add_theme_stylebox_override("normal", AppThemeScript.make_button_style(
-			AppThemeScript.BG_BUTTON_ACTIVE if i == selection_tab else AppThemeScript.BG_BUTTON,
-			AppThemeScript.BORDER_GOLD if i == selection_tab else AppThemeScript.BORDER_MUTED, 1
-		))
-	for c in _selection_groups_box.get_children():
-		c.queue_free()
-	selection_row_buttons.clear()
+		title_txt = "已选 %d 人 · %s编队" % [units.size(), mode]
+	if _selection_title.text != title_txt:
+		_selection_title.text = title_txt
+	if _last_selection_tab != selection_tab:
+		_last_selection_tab = selection_tab
+		for i in range(selection_tab_buttons.size()):
+			var tb: Button = selection_tab_buttons[i]
+			tb.add_theme_stylebox_override("normal", _tab_style_active if i == selection_tab else _tab_style_normal)
 	var groups := selection_groups(selection_tab)
-	for i in range(mini(groups.size(), 5)):
+	var visible_count := mini(groups.size(), 5)
+	while _selection_row_pool.size() < visible_count:
+		var new_btn := Button.new()
+		new_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		new_btn.custom_minimum_size = Vector2(0.0, 18.0)
+		new_btn.pressed.connect(func() -> void:
+			var ids_val: Variant = new_btn.get_meta("ids", [])
+			if ids_val is Array:
+				selection_changed.emit((ids_val as Array).duplicate())
+		)
+		_selection_groups_box.add_child(new_btn)
+		_selection_row_pool.append(new_btn)
+	selection_row_buttons.clear()
+	for i in range(_selection_row_pool.size()):
+		var btn: Button = _selection_row_pool[i]
+		if i >= visible_count:
+			btn.visible = false
+			continue
 		var grp: Dictionary = groups[i]
 		var ids: Array = grp["ids"].duplicate()
-		var btn := Button.new()
-		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.custom_minimum_size = Vector2(0.0, 18.0)
-		btn.text = "%s ×%d  (HP %.0f/%.0f)" % [String(grp["label"]), int(grp["count"]), float(grp["hp"]), float(grp["max_hp"])]
-		btn.pressed.connect(func() -> void: selection_changed.emit(ids))
-		_selection_groups_box.add_child(btn)
+		var txt := "%s ×%d  (HP %.0f/%.0f)" % [String(grp["label"]), int(grp["count"]), float(grp["hp"]), float(grp["max_hp"])]
+		btn.set_meta("ids", ids)
+		btn.visible = true
+		if btn.text != txt:
+			btn.text = txt
 		selection_row_buttons.append(btn)
 
 
@@ -747,31 +811,44 @@ func _refresh_pause() -> void:
 
 
 func _refresh_station() -> void:
-	for c in _station_box.get_children():
-		c.queue_free()
-	station_up_buttons.clear()
-	station_down_buttons.clear()
 	var lookup := _catalog_lookup()
-	for i in range(mini(station_order.size(), 8)):
+	var count := mini(station_order.size(), 8)
+	while _station_rows.size() < count:
 		var row := HBoxContainer.new()
 		var lbl := Label.new()
-		lbl.text = "%d  %s" % [i + 1, String(lookup.get(String(station_order[i]), station_order[i]))]
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(lbl)
-		var idx := i
 		var up := Button.new()
 		up.text = "↑"
 		up.custom_minimum_size = Vector2(22.0, 18.0)
-		up.pressed.connect(func() -> void: _move_station(idx, -1))
+		up.pressed.connect(func() -> void: _move_station(int(up.get_meta("idx", 0)), -1))
 		row.add_child(up)
-		station_up_buttons.append(up)
 		var dn := Button.new()
 		dn.text = "↓"
 		dn.custom_minimum_size = Vector2(22.0, 18.0)
-		dn.pressed.connect(func() -> void: _move_station(idx, 1))
+		dn.pressed.connect(func() -> void: _move_station(int(dn.get_meta("idx", 0)), 1))
 		row.add_child(dn)
-		station_down_buttons.append(dn)
 		_station_box.add_child(row)
+		_station_rows.append({"row": row, "lbl": lbl, "up": up, "dn": dn})
+	station_up_buttons.clear()
+	station_down_buttons.clear()
+	for i in range(_station_rows.size()):
+		var entry: Dictionary = _station_rows[i]
+		var row: HBoxContainer = entry["row"]
+		if i >= count:
+			row.visible = false
+			continue
+		row.visible = true
+		var lbl: Label = entry["lbl"]
+		var txt := "%d  %s" % [i + 1, String(lookup.get(String(station_order[i]), station_order[i]))]
+		if lbl.text != txt:
+			lbl.text = txt
+		var up: Button = entry["up"]
+		var dn: Button = entry["dn"]
+		up.set_meta("idx", i)
+		dn.set_meta("idx", i)
+		station_up_buttons.append(up)
+		station_down_buttons.append(dn)
 
 
 func _move_station(index: int, delta: int) -> void:
@@ -787,7 +864,7 @@ func _move_station(index: int, delta: int) -> void:
 
 func _refresh_guide() -> void:
 	if guide_page == 0:
-		_guide_lbl.text = "【操作与编队】(1/2)\n1-8：当前出生口招募；Alt+1-8：下一出生口招募\nQ/E：切换出生口  左键/拖框：选择  Shift：加选\n右键地面：移动（途中边走边打）  Shift+右键：设集结点\nH：驻守  R：返回集结点  WASD/滚轮/Home/F：镜头\nB：协会  T：派系支援  Space/Esc：暂停菜单"
+		_guide_lbl.text = "【操作与编队】(1/2)\n1-8：当前出生口招募；Alt+1-8：下一出生口招募\nQ/E：切换出生口  左键/拖框：选择  Shift：加选\n右键拖动：平移地图  右键短按：移动（边走边打）  Shift+右键：设集结点\nH：驻守  R：返回集结点  WASD/滚轮/Home/F：镜头\nB：协会  T：派系支援  Space/Esc：暂停菜单"
 	else:
 		_guide_lbl.text = "【地形与克制】(2/2)\n草丛：停驻1秒隐蔽，首击伏击 ×1.35\n沼泽：移速 ×0.65，寻路自动偏好绕行\n高地：打非高地伤害 ×1.10\n自动编队：前排重甲/近战，后排按射程排序\n密林/水域/岩壁不可通行，窄桥自动收为纵队"
 
@@ -812,6 +889,8 @@ func _refresh_modals() -> void:
 	if not _ui_built:
 		return
 	var fin := bool(snapshot.get("finished", false))
+	if paused or panel_open or charter_open or guide_open or station_order_open or fin:
+		_reset_world_drag_state()
 	_company_modal.visible = panel_open
 	_charter_modal.visible = charter_open
 	_pause_modal.visible = paused and pause_menu and not station_order_open
@@ -820,6 +899,12 @@ func _refresh_modals() -> void:
 	_result_modal.visible = fin
 	_checklist_panel.visible = checklist_open and not panel_open and not charter_open and not guide_open and not fin and not paused
 	_selection_panel.visible = _selection_visible()
+
+
+func _reset_world_drag_state() -> void:
+	_drag_active = false
+	_rmb_pressed = false
+	_rmb_dragging = false
 
 
 # --- selection & world input -------------------------------------------------
@@ -920,9 +1005,31 @@ func _on_world_gui_input(event: InputEvent) -> void:
 				_drag_active = false
 				drag_finished.emit(event.position, event.shift_pressed)
 			accept_event()
-		elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
-			world_right_click.emit(event.position, event.shift_pressed)
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			if event.pressed:
+				_rmb_pressed = true
+				_rmb_dragging = false
+				_rmb_press_pos = event.position
+				_rmb_last_pos = event.position
+				_rmb_shift = event.shift_pressed
+				accept_event()
+			elif _rmb_pressed:
+				var was_dragging := _rmb_dragging
+				var shift := _rmb_shift
+				_rmb_pressed = false
+				_rmb_dragging = false
+				if not was_dragging:
+					world_right_click.emit(event.position, shift)
+				accept_event()
+	elif event is InputEventMouseMotion:
+		if _rmb_pressed:
+			if not _rmb_dragging and event.position.distance_to(_rmb_press_pos) >= RMB_DRAG_THRESHOLD:
+				_rmb_dragging = true
+			if _rmb_dragging:
+				var delta: Vector2 = event.position - _rmb_last_pos
+				_rmb_last_pos = event.position
+				world_pan_dragged.emit(delta)
 			accept_event()
-	elif event is InputEventMouseMotion and _drag_active:
-		drag_updated.emit(event.position)
-		accept_event()
+		elif _drag_active:
+			drag_updated.emit(event.position)
+			accept_event()
