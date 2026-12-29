@@ -1,5 +1,6 @@
 extends Control
 
+const PlatformUIScript := preload("res://ui/platform_ui.gd")
 const AppThemeScript := preload("res://ui/theme/app_theme.gd")
 
 const VIEW_W := 640.0
@@ -25,6 +26,7 @@ var selected_backup: int = 0
 var save_confirm: String = ""
 var selected_node: int = 0
 
+var _header: PanelContainer
 var _edge_layer: Control
 var _node_layer: Control
 var _node_buttons: Dictionary = {}
@@ -35,10 +37,15 @@ var _selected_hint_lbl: Label
 var _favor_box: HBoxContainer
 var _endless_btn: Button
 var _msg_lbl: Label
+var _footer_lbl: Label
 var _save_overlay: Control
+var _save_panel: PanelContainer
 var _backup_list_box: VBoxContainer
 var _save_confirm_box: PanelContainer
 var _save_confirm_lbl: Label
+var _back_press_ms: int = -10000
+var _save_btn: Button
+var _set_btn: Button
 
 
 func _ready() -> void:
@@ -58,6 +65,11 @@ func _ready() -> void:
 
 	_build_ui()
 	_move_modals_to_front()
+	_relayout()
+	if get_viewport() != null and not get_viewport().size_changed.is_connected(_relayout):
+		get_viewport().size_changed.connect(_relayout)
+	if PlatformUIScript.is_android():
+		get_tree().set_auto_accept_quit(false)
 
 	settings_panel.closed.connect(_refresh_ui)
 	origin_panel.origin_selected.connect(_on_origin_selected)
@@ -90,15 +102,15 @@ func _build_ui() -> void:
 	add_child(bg)
 
 	# Top header
-	var header := PanelContainer.new()
-	header.position = Vector2(0.0, 0.0)
-	header.size = Vector2(VIEW_W, 62.0)
-	header.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(AppThemeScript.BG_HEADER, AppThemeScript.BORDER_MUTED, 1, 0))
-	add_child(header)
+	_header = PanelContainer.new()
+	_header.position = Vector2.ZERO
+	_header.size = Vector2(VIEW_W, 62.0)
+	_header.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(AppThemeScript.BG_HEADER, AppThemeScript.BORDER_MUTED, 1, 0))
+	add_child(_header)
 
 	var hrow := HBoxContainer.new()
-	hrow.add_theme_constant_override("separation", 10)
-	header.add_child(hrow)
+	hrow.add_theme_constant_override("separation", 8)
+	_header.add_child(hrow)
 
 	var title_box := VBoxContainer.new()
 	title_box.custom_minimum_size = Vector2(310.0, 0.0)
@@ -141,12 +153,19 @@ func _build_ui() -> void:
 	_faction_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_ACCENT)
 	status_box.add_child(_faction_lbl)
 
-	var set_btn := Button.new()
-	set_btn.text = "设置 [O]"
-	set_btn.custom_minimum_size = Vector2(72.0, 24.0)
-	set_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	set_btn.pressed.connect(_open_settings)
-	hrow.add_child(set_btn)
+	_save_btn = Button.new()
+	_save_btn.text = "存档" if PlatformUIScript.is_touch_ui() else "存档 [S]"
+	_save_btn.custom_minimum_size = Vector2(56.0, 26.0)
+	_save_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_save_btn.pressed.connect(_open_save_panel)
+	hrow.add_child(_save_btn)
+
+	_set_btn = Button.new()
+	_set_btn.text = "设置" if PlatformUIScript.is_touch_ui() else "设置 [O]"
+	_set_btn.custom_minimum_size = Vector2(56.0, 26.0)
+	_set_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_set_btn.pressed.connect(_open_settings)
+	hrow.add_child(_set_btn)
 
 	# Lightweight tree edge drawing layer
 	_edge_layer = _EdgeLayer.new()
@@ -203,14 +222,23 @@ func _build_ui() -> void:
 	_msg_lbl.add_theme_font_size_override("font_size", 8)
 	add_child(_msg_lbl)
 
-	var footer := Label.new()
-	footer.position = Vector2(30.0, 338.0)
-	footer.size = Vector2(580.0, 16.0)
-	footer.add_theme_color_override("font_color", Color("#6B6B6B"))
-	footer.text = "1-5 选择 · 方向键选中 · Enter 出征 · E 无尽 · S 存档/备份 · O 设置 · Esc 退出" + (" · F3 地图编辑器（调试）" if OS.is_debug_build() else "")
-	add_child(footer)
+	_footer_lbl = Label.new()
+	_footer_lbl.position = Vector2(30.0, 338.0)
+	_footer_lbl.size = Vector2(580.0, 16.0)
+	_footer_lbl.add_theme_color_override("font_color", Color("#6B6B6B"))
+	_update_footer_text()
+	add_child(_footer_lbl)
 
 	_build_save_modal()
+
+
+func _update_footer_text() -> void:
+	if _footer_lbl == null:
+		return
+	if PlatformUIScript.is_touch_ui():
+		_footer_lbl.text = "点击委托节点出征 · 顶部可管理存档与设置 · 通关终局解锁无尽悬赏 · 返回键退出"
+	else:
+		_footer_lbl.text = "1-5 选择 · 方向键选中 · Enter 出征 · E 无尽 · S 存档/备份 · O 设置 · Esc 退出" + (" · F3 地图编辑器（调试）" if (OS.is_debug_build() and not PlatformUIScript.is_android()) else "")
 
 
 func _build_save_modal() -> void:
@@ -224,18 +252,18 @@ func _build_save_modal() -> void:
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_save_overlay.add_child(dim)
 
-	var panel := PanelContainer.new()
-	panel.position = Vector2(56.0, 68.0)
-	panel.size = Vector2(528.0, 242.0)
-	panel.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(Color(0.06, 0.05, 0.09, 0.99), AppThemeScript.BORDER_GOLD, 2))
-	_save_overlay.add_child(panel)
+	_save_panel = PanelContainer.new()
+	_save_panel.position = Vector2(56.0, 68.0)
+	_save_panel.size = Vector2(528.0, 242.0)
+	_save_panel.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(Color(0.06, 0.05, 0.09, 0.99), AppThemeScript.BORDER_GOLD, 2))
+	_save_overlay.add_child(_save_panel)
 
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 10)
 	margin.add_theme_constant_override("margin_right", 10)
 	margin.add_theme_constant_override("margin_top", 8)
 	margin.add_theme_constant_override("margin_bottom", 8)
-	panel.add_child(margin)
+	_save_panel.add_child(margin)
 
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
@@ -597,7 +625,80 @@ func _move_selection(delta: int) -> void:
 	_refresh_ui()
 
 
+func _relayout() -> void:
+	if _header == null:
+		return
+	var vp := PlatformUIScript.viewport_size(self)
+	var safe := PlatformUIScript.safe_margins(self)
+	var sl := float(safe["left"])
+	var st := float(safe["top"])
+	var sr := float(safe["right"])
+	var sb := float(safe["bottom"])
+	var usable_w := maxf(VIEW_W - 20.0, vp.x - sl - sr)
+	_header.position = Vector2(sl, st)
+	_header.size = Vector2(usable_w, 62.0)
+	var tree_x := sl + (usable_w - VIEW_W) * 0.5
+	var tree_y := st + (vp.y - st - sb - VIEW_H) * 0.5
+	_edge_layer.position = Vector2(tree_x, tree_y)
+	_node_layer.position = Vector2(tree_x, tree_y)
+	var foot_y := vp.y - sb
+	_selected_hint_lbl.position = Vector2(sl + 30.0, foot_y - 82.0)
+	_selected_hint_lbl.size = Vector2(maxf(280.0, usable_w - 230.0), 16.0)
+	_favor_box.position = Vector2(sl + 30.0, foot_y - 62.0)
+	_favor_box.size = Vector2(maxf(280.0, usable_w - 230.0), 20.0)
+	_endless_btn.position = Vector2(sl + usable_w - 210.0, foot_y - 66.0)
+	_endless_btn.size = Vector2(180.0, 30.0)
+	_msg_lbl.position = Vector2(sl + usable_w - 320.0, foot_y - 34.0)
+	_msg_lbl.size = Vector2(290.0, 14.0)
+	_footer_lbl.position = Vector2(sl + 30.0, foot_y - 22.0)
+	_footer_lbl.size = Vector2(maxf(320.0, usable_w - 60.0), 16.0)
+	if _save_panel != null:
+		var sw := minf(528.0, usable_w - 24.0)
+		var sh := minf(242.0, vp.y - st - sb - 24.0)
+		_save_panel.size = Vector2(sw, sh)
+		_save_panel.position = Vector2(sl + (usable_w - sw) * 0.5, st + (vp.y - st - sb - sh) * 0.5)
+	if _save_btn != null:
+		_save_btn.text = "存档" if PlatformUIScript.is_touch_ui() else "存档 [S]"
+	if _set_btn != null:
+		_set_btn.text = "设置" if PlatformUIScript.is_touch_ui() else "设置 [O]"
+	_update_footer_text()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_handle_back_request()
+
+
+func _handle_back_request() -> void:
+	if settings_panel.visible:
+		settings_panel.close()
+		return
+	if expedition_panel.visible:
+		expedition_panel.close()
+		return
+	if origin_panel.visible:
+		if origin_panel.allow_cancel:
+			origin_panel.close()
+		return
+	if save_panel_open:
+		save_panel_open = false
+		save_confirm = ""
+		_save_overlay.visible = false
+		return
+	var now_ms := Time.get_ticks_msec()
+	if now_ms - _back_press_ms <= 2000:
+		get_tree().quit()
+		return
+	_back_press_ms = now_ms
+	message = "再按一次返回键退出游戏"
+	_refresh_ui()
+
+
 func _open_map_editor(force := false) -> void:
+	if PlatformUIScript.is_android() and not force:
+		message = "地图编辑器仅在桌面端开放"
+		_refresh_ui()
+		return
 	if not force and not OS.is_debug_build():
 		message = "按 F3 只在调试版开放；发行版用 --map-editor 启动"
 		_refresh_ui()

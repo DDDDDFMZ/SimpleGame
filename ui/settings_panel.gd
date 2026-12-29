@@ -1,6 +1,7 @@
 class_name SettingsPanel
 extends Control
 
+const PlatformUIScript := preload("res://ui/platform_ui.gd")
 const AppThemeScript := preload("res://ui/theme/app_theme.gd")
 
 signal closed
@@ -14,9 +15,13 @@ var tab: int = 0
 var station_order: Array = []
 
 var _tabs: TabContainer
+var _panel: PanelContainer
 var _zoom_val: Label
+var _scale_row: HBoxContainer
 var _scale_val: Label
 var _fullscreen_btn: CheckButton
+var _touch_ui_btn: CheckButton
+var _haptics_btn: CheckButton
 var _station_box: VBoxContainer
 var _formation_btn: Button
 var _path_label: Label
@@ -34,6 +39,9 @@ func _ready() -> void:
 	visible = false
 	theme = AppThemeScript.get_theme()
 	_build_ui()
+	_relayout()
+	if get_viewport() != null and not get_viewport().size_changed.is_connected(_relayout):
+		get_viewport().size_changed.connect(_relayout)
 
 
 func _build_ui() -> void:
@@ -42,18 +50,18 @@ func _build_ui() -> void:
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 
-	var panel := PanelContainer.new()
-	panel.position = Vector2(80.0, 34.0)
-	panel.size = Vector2(480.0, 292.0)
-	panel.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(Color(0.06, 0.05, 0.09, 0.99), AppThemeScript.BORDER_GOLD, 2))
-	add_child(panel)
+	_panel = PanelContainer.new()
+	_panel.position = Vector2(80.0, 34.0)
+	_panel.size = Vector2(480.0, 292.0)
+	_panel.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(Color(0.06, 0.05, 0.09, 0.99), AppThemeScript.BORDER_GOLD, 2))
+	add_child(_panel)
 
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 10)
 	margin.add_theme_constant_override("margin_right", 10)
 	margin.add_theme_constant_override("margin_top", 8)
 	margin.add_theme_constant_override("margin_bottom", 8)
-	panel.add_child(margin)
+	_panel.add_child(margin)
 
 	var root_box := VBoxContainer.new()
 	root_box.add_theme_constant_override("separation", 6)
@@ -106,28 +114,28 @@ func _build_ui() -> void:
 	z_inc.pressed.connect(func() -> void: _change_zoom(1))
 	zoom_row.add_child(z_inc)
 
-	var scale_row := HBoxContainer.new()
-	scale_row.add_theme_constant_override("separation", 6)
-	display_tab.add_child(scale_row)
+	_scale_row = HBoxContainer.new()
+	_scale_row.add_theme_constant_override("separation", 6)
+	display_tab.add_child(_scale_row)
 	var sl := Label.new()
 	sl.text = "窗口缩放"
 	sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scale_row.add_child(sl)
+	_scale_row.add_child(sl)
 	var s_dec := Button.new()
 	s_dec.text = "<"
 	s_dec.custom_minimum_size = Vector2(26.0, 22.0)
 	s_dec.pressed.connect(func() -> void: _change_scale(-1))
-	scale_row.add_child(s_dec)
+	_scale_row.add_child(s_dec)
 	_scale_val = Label.new()
 	_scale_val.custom_minimum_size = Vector2(88.0, 22.0)
 	_scale_val.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_scale_val.add_theme_color_override("font_color", AppThemeScript.TEXT_BLUE)
-	scale_row.add_child(_scale_val)
+	_scale_row.add_child(_scale_val)
 	var s_inc := Button.new()
 	s_inc.text = ">"
 	s_inc.custom_minimum_size = Vector2(26.0, 22.0)
 	s_inc.pressed.connect(func() -> void: _change_scale(1))
-	scale_row.add_child(s_inc)
+	_scale_row.add_child(s_inc)
 
 	_fullscreen_btn = CheckButton.new()
 	_fullscreen_btn.text = "全屏模式"
@@ -135,6 +143,20 @@ func _build_ui() -> void:
 		SettingsService.set_fullscreen(on)
 	)
 	display_tab.add_child(_fullscreen_btn)
+
+	_touch_ui_btn = CheckButton.new()
+	_touch_ui_btn.text = "触控界面预览"
+	_touch_ui_btn.toggled.connect(func(on: bool) -> void:
+		SettingsService.set_touch_ui_enabled(on)
+	)
+	display_tab.add_child(_touch_ui_btn)
+
+	_haptics_btn = CheckButton.new()
+	_haptics_btn.text = "触感震动反馈"
+	_haptics_btn.toggled.connect(func(on: bool) -> void:
+		SettingsService.set_haptics_enabled(on)
+	)
+	display_tab.add_child(_haptics_btn)
 
 	var hint := Label.new()
 	hint.text = "默认缩放用于每场战斗开始；窗口缩放/全屏立即应用。"
@@ -277,9 +299,26 @@ func open(p_tab: int = 0) -> void:
 	tab = clampi(p_tab, 0, 3)
 	_tabs.current_tab = tab
 	station_order = SettingsService.station_order(GameState.default_station_order())
+	_relayout()
 	_refresh_values()
 	_rebuild_station_rows()
 	visible = true
+
+
+func _relayout() -> void:
+	if _panel == null:
+		return
+	var vp := PlatformUIScript.viewport_size(self)
+	var safe := PlatformUIScript.safe_margins(self)
+	var avail_w := maxf(360.0, vp.x - float(safe["left"]) - float(safe["right"]) - 24.0)
+	var avail_h := maxf(240.0, vp.y - float(safe["top"]) - float(safe["bottom"]) - 20.0)
+	var w := minf(480.0, avail_w)
+	var h := minf(292.0, avail_h)
+	_panel.size = Vector2(w, h)
+	_panel.position = Vector2(
+		float(safe["left"]) + (vp.x - float(safe["left"]) - float(safe["right"]) - w) * 0.5,
+		float(safe["top"]) + (vp.y - float(safe["top"]) - float(safe["bottom"]) - h) * 0.5
+	)
 
 
 func close() -> void:
@@ -295,6 +334,17 @@ func _refresh_values() -> void:
 	var sc := SettingsService.get_window_scale()
 	_scale_val.text = "%.2f× (%d×%d)" % [sc, int(1280 * sc), int(720 * sc)]
 	_fullscreen_btn.set_pressed_no_signal(SettingsService.is_fullscreen())
+	var is_android := PlatformUIScript.is_android()
+	if _scale_row != null:
+		_scale_row.visible = not is_android
+	if _fullscreen_btn != null:
+		_fullscreen_btn.visible = not is_android
+	if _touch_ui_btn != null:
+		_touch_ui_btn.visible = not is_android
+		_touch_ui_btn.set_pressed_no_signal(SettingsService.is_touch_ui_enabled())
+	if _haptics_btn != null:
+		_haptics_btn.visible = is_android
+		_haptics_btn.set_pressed_no_signal(SettingsService.is_haptics_enabled())
 	_formation_btn.text = "自动（按职业前后排）" if SettingsService.formation_mode() == "auto" else "自定义（按站位顺序）"
 	if _master_slider != null:
 		var mv := SettingsService.get_master_volume()

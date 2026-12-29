@@ -2,11 +2,14 @@
 
 俯视网格地形自动推兵 + 冒险者公会经营游戏（Godot 4.7，`640×360` 像素视口）。完整设计文档见 [Docs/README.md](Docs/README.md)。
 
-## 当前版本：v1.0.0（第一幕完整版）
+## 当前版本：v1.1.0（Android 移植 + 双端自适应）
 
-`v1.0.0` 标志第一幕《灰港魂账》达到可玩、可发布的初步里程碑，包含完整的 5 节点委托战役 + 无尽悬赏模式、像素美术表现、原创原型音乐/音效系统、分层网格地形与双轨寻路、以及自动化 QA 回归门禁（保持对存档 v7、设置 v2、v1–v4 地图的向后兼容）。
+在 `v1.0.0`（第一幕《灰港魂账》完整版）基础上，新增 **Android 横屏移植**（与 PC 共用 `main` 分支，输出 `arm64-v8a` APK）、全面屏 `expand` + Safe Area 自适应、手游直觉触控手势与快捷工具栏、内嵌 **Fusion Pixel 10px** 像素中文字体（SIL OFL 1.1）、像素风灰港盾徽启动图标，以及 GitHub Actions 云端自动构建 APK 工作流。
 
 ### 核心特性
+
+- **双端自适应与 Android 移植（v1.1.0）**：`window/stretch/aspect="expand"` + `PlatformUI` 安全区映射；`CameraRig`、`MinimapWidget`、`BattleHUD`、委托板与全部弹窗响应式重排；PC 与安卓共享核心入口条（暂停/协会/支援/切路）与选中指令行（驻守/回集结/取消），移动端专享左侧触控栏（框选/集结/跟随/回基）；支持系统返回键分层退出与切后台自动暂停/静音。
+- **内嵌像素字体与图标**：随包内置 **Fusion Pixel 10px proportional zh_hans**（SIL OFL 1.1）与像素风灰港盾徽图标（含 Android Adaptive Icon 前景/背景）。
 
 - **世界观与第一幕战役**：三幕长篇叙事框架（第一幕《灰港魂账》5 关 + 无尽悬赏，为第二幕《沉都雾渊》预留伏笔）；三旧职出身（铁誓旧部 / 绿荫巡林客 / 星环游学者）、三大协会（T0–T3 进阶 + 全军 T3 加成）、两大派系委托方（王冠派 / 自由港同盟 + 商约与派系支援预选/局内召唤）。
 - **分层网格与三路新图**：v4 分层地图架构（`ground` / `elevation`+`ramp` / `cover` / `regions` + 可选 `splines`，兼容 v1/v2/v3），包含 `greyhaven_road.json`、`mistmarsh_road.json` 与节点 4 专属三路双渡口地图 `ledger_causeway.json`（《界港魂账堤道》）；`MapRenderer` 基于 `TileMapLayer` + 实时崖壁/岸线/路缘/桥栏过渡层渲染。
@@ -15,14 +18,36 @@
 - **音频系统与 Google Flow Music 管线**：`AudioService`（Deck A/B 交叉淡入、暂停 LowPass 与闪避、16 SFX + 4 UI 对象池与节流）、`default_bus_layout.tres`（Master Limiter / BGM LowPass / SFX Compressor）、7 首无缝循环 OGG BGM/过场音 + 34 组（39 个）WAV 音效，设置面板新增 **`音频`** 页签；附 Google Flow Music (Lyria 4) 分轨提示词 [Docs/audio_google_flow_prompts.md](Docs/audio_google_flow_prompts.md) 与 `tools/import_flow_bgm.py` 一键响度标准化导入脚本。在 `--headless` 无头模式下自动切换 `MODE_HEADLESS` 安全静音，无 WASAPI 报错或资源泄漏。
 - **模块化模拟层与 QA 门禁**：零 SceneTree 的 `sim/models/` 与 `sim/systems/` 五子系统（经济/波次/编队/战斗/快照）、`InputMap` 动作绑定、原生 `Control` UI、原子写入存档与迁移链、以及 `tools/run_qa_gate.ps1` 一键严格回归门禁。
 
-## 运行
+## 运行与构建
+
+### Windows 桌面端
 
 直接运行 Release 压缩包或根目录导出的独立程序（不纳入 Git）：
 
 ```bash
 .\SimpleGame.exe
 .\SimpleGame.exe --map-editor
+.\SimpleGame.exe --touch-ui   # 在 PC 端预览触控界面布局
 ```
+
+### Android 移动端（APK）
+
+- **云端构建**：项目已配置 GitHub Actions 工作流 `.github/workflows/android-apk.yml`。推送 `v*` 标签或手动触发 `Build Android APK` 即可自动构建 `arm64-v8a` APK（默认 Debug 签名可直装；配置 `ANDROID_KEYSTORE_B64` / `ANDROID_KEYSTORE_PASS` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASS` Secrets 后自动切换 Release 正式签名）。
+- **包信息**：显示名 `灰港契约`、包名 `com.dddddfmz.simplegame`、最低 Android 7.0 (API 24)、目标 API 35。
+
+### 触控操作（Android / `--touch-ui`）
+
+| 手势 / 按钮 | 行为 |
+|---|---|
+| 单指拖动地图 | 平移镜头 |
+| 双指捏合 | 连续缩放视野（同时支持双指中点平移） |
+| 单指轻点己方单位 | 选中单位；再点已选单位可快选周边同路线小队 |
+| 选中后轻点地面 | 移动选中单位（边走边打） |
+| 长按地面（0.45s） | 设置当前路线集结点（带轻震反馈） |
+| 长按底部招募卡（0.35s） | 查看兵种详情且不触发招募；短按直接招募 |
+| 顶部栏 / 左侧工具栏 | 暂停 / 协会 / 支援 / 切路 / 框选 / 集结 / 跟随 / 回基地 |
+| 选中面板底部 | 驻守 / 回集结 / 取消选中 |
+| 系统返回键 | 分层关闭弹窗 → 战斗暂停菜单 → 委托板双击退出 |
 
 从源码运行（Godot 4.7）：
 
@@ -113,7 +138,7 @@ Docs/                    完整 GDD、世界观与剧情、Google Flow 音频提
 - **源代码与工程工具**：**MIT License**（见 [LICENSE](LICENSE)）— 可自由使用、修改与分发（含商用），需保留版权声明。
 - **原创美术、音频、世界观/剧情与关卡设计**：**CC BY-NC-SA 4.0**（署名-非商业性使用-相同方式共享 4.0 国际，见 [LICENSE-ASSETS.md](LICENSE-ASSETS.md)）— 允许非商业分享与二创，需署名并沿用相同协议共享。
 
-Copyright (c) 2026 DDDDDFMZ. 本项目使用 Godot Engine 4.7（MIT License）构建。
+Copyright (c) 2026 DDDDDFMZ. 本项目使用 Godot Engine 4.7（MIT License）构建；内嵌像素字体 **Fusion Pixel Font** 遵循 [SIL Open Font License 1.1](assets/fonts/OFL-FusionPixel.txt)。
 
 ## 后续路线图（M8.7+ / 第二幕《沉都雾渊》）
 

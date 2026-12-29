@@ -1,6 +1,7 @@
 class_name OriginPanel
 extends Control
 
+const PlatformUIScript := preload("res://ui/platform_ui.gd")
 const AppThemeScript := preload("res://ui/theme/app_theme.gd")
 
 signal origin_selected(origin_id: String)
@@ -10,6 +11,7 @@ var origin_ids: Array = []
 var selected_index: int = 0
 var allow_cancel: bool = false
 
+var _panel: PanelContainer
 var _rows_box: VBoxContainer
 var _cancel_btn: Button
 var _row_buttons: Array = []
@@ -20,6 +22,9 @@ func _ready() -> void:
 	visible = false
 	theme = AppThemeScript.get_theme()
 	_build_ui()
+	_relayout()
+	if get_viewport() != null and not get_viewport().size_changed.is_connected(_relayout):
+		get_viewport().size_changed.connect(_relayout)
 
 
 func _build_ui() -> void:
@@ -28,18 +33,18 @@ func _build_ui() -> void:
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 
-	var panel := PanelContainer.new()
-	panel.position = Vector2(64.0, 28.0)
-	panel.size = Vector2(512.0, 304.0)
-	panel.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(AppThemeScript.BG_DARK, AppThemeScript.BORDER_MUTED, 1))
-	add_child(panel)
+	_panel = PanelContainer.new()
+	_panel.position = Vector2(64.0, 28.0)
+	_panel.size = Vector2(512.0, 304.0)
+	_panel.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(AppThemeScript.BG_DARK, AppThemeScript.BORDER_MUTED, 1))
+	add_child(_panel)
 
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 14)
 	margin.add_theme_constant_override("margin_right", 14)
 	margin.add_theme_constant_override("margin_top", 10)
 	margin.add_theme_constant_override("margin_bottom", 10)
-	panel.add_child(margin)
+	_panel.add_child(margin)
 
 	var root_box := VBoxContainer.new()
 	root_box.add_theme_constant_override("separation", 6)
@@ -98,8 +103,25 @@ func open(current_id: String = "", p_allow_cancel: bool = false) -> void:
 				break
 	allow_cancel = p_allow_cancel
 	_cancel_btn.visible = allow_cancel
+	_relayout()
 	_rebuild_rows()
 	visible = true
+
+
+func _relayout() -> void:
+	if _panel == null:
+		return
+	var vp := PlatformUIScript.viewport_size(self)
+	var safe := PlatformUIScript.safe_margins(self)
+	var avail_w := maxf(380.0, vp.x - float(safe["left"]) - float(safe["right"]) - 24.0)
+	var avail_h := maxf(240.0, vp.y - float(safe["top"]) - float(safe["bottom"]) - 20.0)
+	var w := minf(512.0, avail_w)
+	var h := minf(304.0, avail_h)
+	_panel.size = Vector2(w, h)
+	_panel.position = Vector2(
+		float(safe["left"]) + (vp.x - float(safe["left"]) - float(safe["right"]) - w) * 0.5,
+		float(safe["top"]) + (vp.y - float(safe["top"]) - float(safe["bottom"]) - h) * 0.5
+	)
 
 
 func _rebuild_rows() -> void:

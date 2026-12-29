@@ -1,6 +1,7 @@
 class_name BattleHUD
 extends Control
 
+const PlatformUIScript := preload("res://ui/platform_ui.gd")
 const AppThemeScript := preload("res://ui/theme/app_theme.gd")
 const MinimapWidgetScript := preload("res://view/minimap_widget.gd")
 
@@ -19,7 +20,15 @@ signal world_pan_dragged(screen_delta: Vector2)
 signal result_action(action: String)
 signal selection_changed(ids: Array)
 signal zoom_requested(delta: float)
+signal pinch_zoom_requested(new_zoom: float)
 signal pause_action(action: String)
+signal pause_requested
+signal route_cycle_requested(delta: int)
+signal order_hold_requested
+signal order_return_requested
+signal follow_toggle_requested
+signal home_requested
+signal world_touch_tap(screen_pos: Vector2)
 signal station_order_changed(order: Array)
 
 const VIEW_W := 640.0
@@ -31,6 +40,9 @@ const MINIMAP_INNER := Rect2(467.0, 11.0, 160.0, 82.0)
 const SELECTION_TABS := ["协会", "攻型", "甲型", "职业"]
 const GUIDE_PAGE_COUNT := 2
 const RMB_DRAG_THRESHOLD := 5.0
+const TOUCH_DRAG_THRESHOLD := 10.0
+const TOUCH_LONG_PRESS_S := 0.45
+const CARD_LONG_PRESS_S := 0.35
 
 var snapshot: Dictionary = {}
 var faction_text: String = ""
@@ -65,6 +77,23 @@ var selection_row_buttons: Array = []
 var station_up_buttons: Array = []
 var station_down_buttons: Array = []
 
+var _top_bar: PanelContainer
+var _wave_panel: PanelContainer
+var _bottom_bar: PanelContainer
+var _core_action_bar: HBoxContainer
+var _touch_tool_bar: VBoxContainer
+var _btn_pause: Button
+var _btn_guild: Button
+var _btn_support: Button
+var _btn_route: Button
+var _btn_box_mode: Button
+var _btn_rally_mode: Button
+var _btn_follow: Button
+var _btn_home: Button
+var _btn_hold: Button
+var _btn_return: Button
+var _btn_deselect: Button
+var _modal_panels: Array = []
 var _stat_l1: Label
 var _stat_l2: Label
 var _stat_l3: Label
@@ -106,6 +135,23 @@ var _rmb_dragging: bool = false
 var _rmb_press_pos: Vector2 = Vector2.ZERO
 var _rmb_last_pos: Vector2 = Vector2.ZERO
 var _rmb_shift: bool = false
+var _touches: Dictionary = {}
+var _touch_primary_id: int = -1
+var _touch_press_pos: Vector2 = Vector2.ZERO
+var _touch_last_pos: Vector2 = Vector2.ZERO
+var _touch_press_elapsed: float = 0.0
+var _touch_dragging: bool = false
+var _touch_box_dragging: bool = false
+var _touch_long_fired: bool = false
+var _pinch_active: bool = false
+var _pinch_start_dist: float = 0.0
+var _pinch_start_zoom: float = 0.75
+var _pinch_last_mid: Vector2 = Vector2.ZERO
+var box_select_mode: bool = false
+var rally_place_mode: bool = false
+var _card_down_idx: int = -1
+var _card_down_elapsed: float = 0.0
+var _card_long_shown: bool = false
 var _ui_built: bool = false
 
 
@@ -113,7 +159,28 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	theme = AppThemeScript.get_theme()
 	_ensure_ui()
+	_relayout()
+	if get_viewport() != null and not get_viewport().size_changed.is_connected(_relayout):
+		get_viewport().size_changed.connect(_relayout)
 	_refresh_all()
+
+
+func _process(delta: float) -> void:
+	if paused or panel_open or charter_open or guide_open or station_order_open or bool(snapshot.get("finished", false)):
+		return
+	if _touches.size() == 1 and _touch_primary_id >= 0 and not _pinch_active and not _touch_dragging and not _touch_box_dragging and not _touch_long_fired and not box_select_mode and not rally_place_mode:
+		_touch_press_elapsed += delta
+		if _touch_press_elapsed >= TOUCH_LONG_PRESS_S:
+			_touch_long_fired = true
+			world_right_click.emit(_touch_press_pos, true)
+			PlatformUIScript.haptic(30)
+	if _card_down_idx >= 0 and not _card_long_shown:
+		_card_down_elapsed += delta
+		if _card_down_elapsed >= CARD_LONG_PRESS_S:
+			_card_long_shown = true
+			hover_card = _card_down_idx
+			_refresh_tooltip()
+			PlatformUIScript.haptic(15)
 
 
 func _ensure_ui() -> void:
@@ -134,15 +201,15 @@ func _ensure_ui() -> void:
 	add_child(world_input_layer)
 
 	# Top bar
-	var top_bar := PanelContainer.new()
-	top_bar.position = Vector2(0.0, 0.0)
-	top_bar.size = Vector2(VIEW_W, TOP_H)
-	top_bar.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(Color(0.07, 0.06, 0.10, 0.95), Color(0.2, 0.18, 0.26), 1, 0))
-	add_child(top_bar)
+	_top_bar = PanelContainer.new()
+	_top_bar.position = Vector2(0.0, 0.0)
+	_top_bar.size = Vector2(VIEW_W, TOP_H)
+	_top_bar.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(Color(0.07, 0.06, 0.10, 0.95), Color(0.2, 0.18, 0.26), 1, 0))
+	add_child(_top_bar)
 
 	var stats := VBoxContainer.new()
 	stats.add_theme_constant_override("separation", 1)
-	top_bar.add_child(stats)
+	_top_bar.add_child(stats)
 	_stat_l1 = Label.new()
 	_stat_l1.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
 	stats.add_child(_stat_l1)
@@ -157,15 +224,86 @@ func _ensure_ui() -> void:
 	stats.add_child(_msg_lbl)
 
 	# Wave preview panel
-	var wave_panel := PanelContainer.new()
-	wave_panel.position = Vector2(298.0, 6.0)
-	wave_panel.size = Vector2(158.0, 52.0)
-	wave_panel.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(Color(0.09, 0.08, 0.13, 0.95), AppThemeScript.BORDER_MUTED, 1))
-	add_child(wave_panel)
+	_wave_panel = PanelContainer.new()
+	_wave_panel.position = Vector2(298.0, 6.0)
+	_wave_panel.size = Vector2(158.0, 52.0)
+	_wave_panel.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(Color(0.09, 0.08, 0.13, 0.95), AppThemeScript.BORDER_MUTED, 1))
+	add_child(_wave_panel)
 	_wave_lbl = Label.new()
 	_wave_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_wave_lbl.add_theme_font_size_override("font_size", 7)
-	wave_panel.add_child(_wave_lbl)
+	_wave_panel.add_child(_wave_lbl)
+
+	# Shared core action bar (PC + Android clickable)
+	_core_action_bar = HBoxContainer.new()
+	_core_action_bar.position = Vector2(6.0, TOP_H + 4.0)
+	_core_action_bar.add_theme_constant_override("separation", 4)
+	add_child(_core_action_bar)
+
+	_btn_pause = Button.new()
+	_btn_pause.text = "暂停"
+	_btn_pause.custom_minimum_size = Vector2(40.0, 22.0)
+	_btn_pause.pressed.connect(func() -> void: pause_requested.emit())
+	_core_action_bar.add_child(_btn_pause)
+
+	_btn_guild = Button.new()
+	_btn_guild.text = "协会"
+	_btn_guild.custom_minimum_size = Vector2(40.0, 22.0)
+	_btn_guild.pressed.connect(toggle_panel)
+	_core_action_bar.add_child(_btn_guild)
+
+	_btn_support = Button.new()
+	_btn_support.text = "支援"
+	_btn_support.custom_minimum_size = Vector2(46.0, 22.0)
+	_btn_support.pressed.connect(toggle_charter)
+	_core_action_bar.add_child(_btn_support)
+
+	_btn_route = Button.new()
+	_btn_route.text = "切路"
+	_btn_route.custom_minimum_size = Vector2(48.0, 22.0)
+	_btn_route.pressed.connect(func() -> void: route_cycle_requested.emit(1))
+	_core_action_bar.add_child(_btn_route)
+
+	# Touch-only tactical tool bar (box select / rally / follow / home)
+	_touch_tool_bar = VBoxContainer.new()
+	_touch_tool_bar.position = Vector2(6.0, TOP_H + 30.0)
+	_touch_tool_bar.add_theme_constant_override("separation", 4)
+	_touch_tool_bar.visible = PlatformUIScript.is_touch_ui()
+	add_child(_touch_tool_bar)
+
+	_btn_box_mode = Button.new()
+	_btn_box_mode.text = "框选"
+	_btn_box_mode.custom_minimum_size = Vector2(44.0, 26.0)
+	_btn_box_mode.pressed.connect(func() -> void:
+		box_select_mode = not box_select_mode
+		if box_select_mode:
+			rally_place_mode = false
+		_refresh_action_bars()
+	)
+	_touch_tool_bar.add_child(_btn_box_mode)
+
+	_btn_rally_mode = Button.new()
+	_btn_rally_mode.text = "集结"
+	_btn_rally_mode.custom_minimum_size = Vector2(44.0, 26.0)
+	_btn_rally_mode.pressed.connect(func() -> void:
+		rally_place_mode = not rally_place_mode
+		if rally_place_mode:
+			box_select_mode = false
+		_refresh_action_bars()
+	)
+	_touch_tool_bar.add_child(_btn_rally_mode)
+
+	_btn_follow = Button.new()
+	_btn_follow.text = "跟随"
+	_btn_follow.custom_minimum_size = Vector2(44.0, 26.0)
+	_btn_follow.pressed.connect(func() -> void: follow_toggle_requested.emit())
+	_touch_tool_bar.add_child(_btn_follow)
+
+	_btn_home = Button.new()
+	_btn_home.text = "回基"
+	_btn_home.custom_minimum_size = Vector2(44.0, 26.0)
+	_btn_home.pressed.connect(func() -> void: home_requested.emit())
+	_touch_tool_bar.add_child(_btn_home)
 
 	# Dedicated minimap widget
 	minimap_widget = MinimapWidgetScript.new()
@@ -189,25 +327,41 @@ func _ensure_ui() -> void:
 	add_child(_err_lbl)
 
 	# Bottom 8-card bar
-	var bottom := PanelContainer.new()
-	bottom.position = Vector2(0.0, BOTTOM_Y)
-	bottom.size = Vector2(VIEW_W, 60.0)
-	bottom.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(Color(0.07, 0.06, 0.10, 0.96), Color(0.2, 0.18, 0.26), 1, 0))
-	add_child(bottom)
+	_bottom_bar = PanelContainer.new()
+	_bottom_bar.position = Vector2(0.0, BOTTOM_Y)
+	_bottom_bar.size = Vector2(VIEW_W, 60.0)
+	_bottom_bar.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(Color(0.07, 0.06, 0.10, 0.96), Color(0.2, 0.18, 0.26), 1, 0))
+	add_child(_bottom_bar)
 	var card_row := HBoxContainer.new()
 	card_row.add_theme_constant_override("separation", 3)
-	bottom.add_child(card_row)
+	_bottom_bar.add_child(card_row)
 	for i in range(8):
 		var btn := Button.new()
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.custom_minimum_size = Vector2(72.0, 48.0)
 		var idx := i
+		btn.button_down.connect(func() -> void:
+			_card_down_idx = idx
+			_card_down_elapsed = 0.0
+			_card_long_shown = false
+		)
+		btn.button_up.connect(func() -> void:
+			if _card_down_idx == idx:
+				_card_down_idx = -1
+		)
 		btn.pressed.connect(func() -> void:
+			if _card_long_shown:
+				_card_long_shown = false
+				hover_card = -1
+				_refresh_tooltip()
+				return
 			var catalog: Array = snapshot.get("catalog", [])
 			if idx < catalog.size():
 				spawn_requested.emit(String(catalog[idx].get("id", "")))
 		)
 		btn.mouse_entered.connect(func() -> void:
+			if PlatformUIScript.is_touch_ui():
+				return
 			hover_card = idx
 			_refresh_tooltip()
 		)
@@ -276,6 +430,27 @@ func _ensure_ui() -> void:
 	_selection_groups_box.add_theme_constant_override("separation", 2)
 	sel_box.add_child(_selection_groups_box)
 
+	var order_row := HBoxContainer.new()
+	order_row.add_theme_constant_override("separation", 3)
+	sel_box.add_child(order_row)
+	_btn_hold = Button.new()
+	_btn_hold.text = "驻守"
+	_btn_hold.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_hold.custom_minimum_size = Vector2(0.0, 22.0)
+	_btn_hold.pressed.connect(func() -> void: order_hold_requested.emit())
+	order_row.add_child(_btn_hold)
+	_btn_return = Button.new()
+	_btn_return.text = "回集结"
+	_btn_return.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_return.custom_minimum_size = Vector2(0.0, 22.0)
+	_btn_return.pressed.connect(func() -> void: order_return_requested.emit())
+	order_row.add_child(_btn_return)
+	_btn_deselect = Button.new()
+	_btn_deselect.text = "取消"
+	_btn_deselect.custom_minimum_size = Vector2(36.0, 22.0)
+	_btn_deselect.pressed.connect(func() -> void: selection_changed.emit([]))
+	order_row.add_child(_btn_deselect)
+
 	_build_company_modal()
 	_build_charter_modal()
 	_build_pause_modal()
@@ -301,6 +476,7 @@ func _make_modal_overlay(rect: Rect2, title_text: String, border: Color = AppThe
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 5)
 	panel.add_child(vbox)
+	_modal_panels.append(panel)
 	var hdr := HBoxContainer.new()
 	vbox.add_child(hdr)
 	var t := Label.new()
@@ -497,7 +673,85 @@ func set_camera(pos: Vector2, zoom: float, follow: bool) -> void:
 	zoom_level = maxf(0.1, zoom)
 	follow_mode = follow
 	if minimap_widget != null:
-		minimap_widget.update_state(snapshot, active_route, camera_pos, zoom_level)
+		minimap_widget.update_state(snapshot, active_route, camera_pos, zoom_level, PlatformUIScript.viewport_size(self))
+	_refresh_action_bars()
+
+
+func relayout() -> void:
+	_relayout()
+
+
+func _relayout() -> void:
+	if not _ui_built:
+		return
+	var vp := PlatformUIScript.viewport_size(self)
+	var safe := PlatformUIScript.safe_margins(self)
+	var sl := float(safe["left"])
+	var st := float(safe["top"])
+	var sr := float(safe["right"])
+	var sb := float(safe["bottom"])
+	var usable_w := maxf(VIEW_W, vp.x - sl - sr)
+
+	_top_bar.position = Vector2(sl, st)
+	_top_bar.size = Vector2(usable_w, TOP_H)
+
+	var mm_x := vp.x - sr - MINIMAP_RECT.size.x - 8.0
+	var mm_y := st + 6.0
+	minimap_widget.position = Vector2(mm_x, mm_y)
+	_wave_panel.position = Vector2(mm_x - 164.0, mm_y)
+	_wave_panel.size = Vector2(158.0, 52.0)
+
+	_core_action_bar.position = Vector2(sl + 6.0, st + TOP_H + 4.0)
+	_touch_tool_bar.position = Vector2(sl + 6.0, st + TOP_H + 30.0)
+	_touch_tool_bar.visible = PlatformUIScript.is_touch_ui()
+
+	var bottom_y := vp.y - sb - 60.0
+	_bottom_bar.position = Vector2(sl, bottom_y)
+	_bottom_bar.size = Vector2(usable_w, 60.0)
+	_tooltip_panel.position = Vector2(sl + 12.0, bottom_y - 88.0)
+	_err_lbl.position = Vector2(sl + (usable_w - 400.0) * 0.5, bottom_y - 22.0)
+	_checklist_panel.position = Vector2(sl + (56.0 if PlatformUIScript.is_touch_ui() else 8.0), st + TOP_H + 30.0)
+
+	var sel_y := mm_y + MINIMAP_RECT.size.y + 6.0
+	var sel_h := maxf(110.0, minf(181.0, bottom_y - sel_y - 10.0))
+	_selection_panel.position = Vector2(vp.x - sr - 196.0, sel_y)
+	_selection_panel.size = Vector2(188.0, sel_h)
+
+	for p in _modal_panels:
+		var panel: PanelContainer = p
+		var pw := minf(panel.size.x, usable_w - 20.0)
+		var ph := minf(panel.size.y, vp.y - st - sb - 16.0)
+		panel.size = Vector2(pw, ph)
+		panel.position = Vector2(sl + (usable_w - pw) * 0.5, st + (vp.y - st - sb - ph) * 0.5)
+
+	minimap_widget.update_state(snapshot, active_route, camera_pos, zoom_level, vp)
+	_refresh_action_bars()
+
+
+func _refresh_action_bars() -> void:
+	if not _ui_built:
+		return
+	var hide_bars := paused or panel_open or charter_open or guide_open or station_order_open or bool(snapshot.get("finished", false))
+	_core_action_bar.visible = not hide_bars
+	var show_touch := PlatformUIScript.is_touch_ui() and not hide_bars
+	_touch_tool_bar.visible = show_touch
+	var route_count: int = int(snapshot.get("routes", []).size())
+	_btn_route.disabled = route_count <= 1
+	var route := _active_route_data()
+	_btn_route.text = "路:%s" % String(route.get("name", "切路")).left(2) if route_count > 1 else "单路"
+	var charter: Dictionary = snapshot.get("charter", {})
+	var slots := int(charter.get("slots", 0))
+	var c_used := int(charter.get("used", 0))
+	_btn_support.disabled = slots <= 0
+	_btn_support.text = "支援 %d/%d" % [c_used, slots] if slots > 0 else "支援"
+	var rank := int(snapshot.get("rep_rank", 0))
+	var max_rank := int(snapshot.get("max_rank", 3))
+	var can_promo := rank < max_rank and int(snapshot.get("fame", 0)) >= int(snapshot.get("promo_kills", 999)) and int(snapshot.get("gold", 0)) >= int(snapshot.get("promo_cost", 999999))
+	_btn_guild.add_theme_stylebox_override("normal", _tab_style_active if (panel_open or can_promo) else _tab_style_normal)
+	if show_touch:
+		_btn_box_mode.add_theme_stylebox_override("normal", _tab_style_active if box_select_mode else _tab_style_normal)
+		_btn_rally_mode.add_theme_stylebox_override("normal", _tab_style_active if rally_place_mode else _tab_style_normal)
+		_btn_follow.add_theme_stylebox_override("normal", _tab_style_active if follow_mode else _tab_style_normal)
 
 
 func set_paused(value: bool) -> void:
@@ -610,7 +864,10 @@ func _refresh_all() -> void:
 
 	_stat_l1.text = "金币 %d (+%.1f/秒)  兵力 %d/%d  基地 %d/%d" % [gold, stipend, used, cap, int(hp[0]), int(snapshot.get("base_hp_max", 20))]
 	_stat_l2.text = "%s  声望 R%d  功勋 %d/%d  晋级 %d金  %s" % [wave_text, rank, fame, promo_kills, promo_cost, target_text]
-	_stat_l3.text = "出生口 %s %d人  %s  Q/E 换路  ×%.1f  F1 指南" % [String(route.get("name", "路线")), int(route.get("used", 0)), formation_text, zoom_level]
+	_stat_l3.text = ("出生口 %s %d人  %s  ×%.1f  %s" % [
+		String(route.get("name", "路线")), int(route.get("used", 0)), formation_text, zoom_level,
+		"单指拖图·双指缩放·长按设集结" if PlatformUIScript.is_touch_ui() else "Q/E 换路 · F1 指南"
+	])
 	_msg_lbl.text = UIText.format_sim_code(String(snapshot.get("message_code", "")), snapshot.get("message_args", []), String(snapshot.get("message", "")))
 	_err_lbl.text = UIText.format_sim_code(String(snapshot.get("error_code", "")), snapshot.get("error_args", []), String(snapshot.get("error", "")))
 
@@ -626,7 +883,8 @@ func _refresh_all() -> void:
 			lines.append("%s：%s" % [String(r.get("name", "")), " ".join(PackedStringArray(parts))])
 		_wave_lbl.text = "\n".join(PackedStringArray(lines))
 
-	minimap_widget.update_state(snapshot, active_route, camera_pos, zoom_level)
+	minimap_widget.update_state(snapshot, active_route, camera_pos, zoom_level, PlatformUIScript.viewport_size(self))
+	_refresh_action_bars()
 	_refresh_cards(gold, used, cap)
 	_refresh_selection()
 	_refresh_tooltip()
@@ -864,7 +1122,10 @@ func _move_station(index: int, delta: int) -> void:
 
 func _refresh_guide() -> void:
 	if guide_page == 0:
-		_guide_lbl.text = "【操作与编队】(1/2)\n1-8：当前出生口招募；Alt+1-8：下一出生口招募\nQ/E：切换出生口  左键/拖框：选择  Shift：加选\n右键拖动：平移地图  右键短按：移动（边走边打）  Shift+右键：设集结点\nH：驻守  R：返回集结点  WASD/滚轮/Home/F：镜头\nB：协会  T：派系支援  Space/Esc：暂停菜单"
+		if PlatformUIScript.is_touch_ui():
+			_guide_lbl.text = "【触控操作】(1/2)\n单指拖动：平移地图  双指捏合：缩放视野\n点己方单位：选中；再点已选单位：快选周边小队\n选中后点地面：移动（边走边打）  长按地面：设集结点\n左侧按钮：框选模式 / 集结模式 / 跟随 / 回基地\n长按底部招募卡：查看兵种详情  顶部按钮：暂停 / 协会 / 支援 / 切路"
+		else:
+			_guide_lbl.text = "【操作与编队】(1/2)\n1-8：当前出生口招募；Alt+1-8：下一出生口招募\nQ/E：切换出生口  左键/拖框：选择  Shift：加选\n右键拖动：平移地图  右键短按：移动（边走边打）  Shift+右键：设集结点\nH：驻守  R：返回集结点  WASD/滚轮/Home/F：镜头\nB：协会  T：派系支援  Space/Esc：暂停菜单"
 	else:
 		_guide_lbl.text = "【地形与克制】(2/2)\n草丛：停驻1秒隐蔽，首击伏击 ×1.35\n沼泽：移速 ×0.65，寻路自动偏好绕行\n高地：打非高地伤害 ×1.10\n自动编队：前排重甲/近战，后排按射程排序\n密林/水域/岩壁不可通行，窄桥自动收为纵队"
 
@@ -899,12 +1160,21 @@ func _refresh_modals() -> void:
 	_result_modal.visible = fin
 	_checklist_panel.visible = checklist_open and not panel_open and not charter_open and not guide_open and not fin and not paused
 	_selection_panel.visible = _selection_visible()
+	_refresh_action_bars()
 
 
 func _reset_world_drag_state() -> void:
 	_drag_active = false
 	_rmb_pressed = false
 	_rmb_dragging = false
+	_touches.clear()
+	_touch_primary_id = -1
+	_touch_dragging = false
+	_touch_box_dragging = false
+	_touch_long_fired = false
+	_pinch_active = false
+	_card_down_idx = -1
+	_card_long_shown = false
 
 
 # --- selection & world input -------------------------------------------------
@@ -979,17 +1249,28 @@ func _unit_name(def_id: String) -> String:
 
 func _minimap_point(world_pos_value: Variant, world_w: float, world_h: float) -> Vector2:
 	_ensure_ui()
-	return MINIMAP_RECT.position + minimap_widget.world_to_local(world_pos_value, world_w, world_h)
+	return minimap_widget.position + minimap_widget.world_to_local(world_pos_value, world_w, world_h)
 
 
 func _minimap_world(global_pos: Vector2, world_w: float, world_h: float) -> Vector2:
 	_ensure_ui()
-	return minimap_widget.local_to_world(global_pos - MINIMAP_RECT.position, world_w, world_h)
+	return minimap_widget.local_to_world(global_pos - minimap_widget.position, world_w, world_h)
 
 
 func _on_world_gui_input(event: InputEvent) -> void:
-	if paused or panel_open or charter_open or guide_open or bool(snapshot.get("finished", false)):
+	if paused or panel_open or charter_open or guide_open or station_order_open or bool(snapshot.get("finished", false)):
 		return
+	if event is InputEventScreenTouch:
+		_handle_screen_touch(event as InputEventScreenTouch)
+		accept_event()
+		return
+	if event is InputEventScreenDrag:
+		_handle_screen_drag(event as InputEventScreenDrag)
+		accept_event()
+		return
+	if event is InputEventMouseButton or event is InputEventMouseMotion:
+		if event.device == InputEvent.DEVICE_ID_EMULATION:
+			return
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
 			zoom_requested.emit(0.1)
@@ -1033,3 +1314,105 @@ func _on_world_gui_input(event: InputEvent) -> void:
 		elif _drag_active:
 			drag_updated.emit(event.position)
 			accept_event()
+
+
+func _handle_screen_touch(ev: InputEventScreenTouch) -> void:
+	if ev.pressed:
+		_touches[ev.index] = ev.position
+		if _touches.size() == 1:
+			_touch_primary_id = ev.index
+			_touch_press_pos = ev.position
+			_touch_last_pos = ev.position
+			_touch_press_elapsed = 0.0
+			_touch_dragging = false
+			_touch_box_dragging = false
+			_touch_long_fired = false
+			_pinch_active = false
+		elif _touches.size() == 2:
+			_start_pinch()
+	else:
+		var was_primary := ev.index == _touch_primary_id
+		var was_box := _touch_box_dragging
+		var was_drag := _touch_dragging
+		var was_long := _touch_long_fired
+		var was_pinch := _pinch_active
+		_touches.erase(ev.index)
+		if _pinch_active:
+			if _touches.size() < 2:
+				_pinch_active = false
+				if _touches.size() == 1:
+					var remaining_id: int = int(_touches.keys()[0])
+					_touch_primary_id = remaining_id
+					_touch_press_pos = _touches[remaining_id]
+					_touch_last_pos = _touches[remaining_id]
+					_touch_dragging = true
+					_touch_long_fired = true
+			return
+		if was_primary and not was_pinch:
+			if rally_place_mode:
+				rally_place_mode = false
+				world_right_click.emit(ev.position, true)
+				PlatformUIScript.haptic(25)
+				_refresh_action_bars()
+			elif was_box:
+				drag_finished.emit(ev.position, false)
+				box_select_mode = false
+				_refresh_action_bars()
+			elif not was_drag and not was_long:
+				world_touch_tap.emit(ev.position)
+			_touch_primary_id = -1
+			_touch_dragging = false
+			_touch_box_dragging = false
+			_touch_long_fired = false
+
+
+func _handle_screen_drag(ev: InputEventScreenDrag) -> void:
+	if not _touches.has(ev.index):
+		return
+	_touches[ev.index] = ev.position
+	if _touches.size() >= 2:
+		if not _pinch_active:
+			_start_pinch()
+		var keys := _touches.keys()
+		var p0: Vector2 = _touches[keys[0]]
+		var p1: Vector2 = _touches[keys[1]]
+		var mid := (p0 + p1) * 0.5
+		var dist := maxf(10.0, p0.distance_to(p1))
+		if _pinch_start_dist > 10.0:
+			var target_zoom := _pinch_start_zoom * (dist / _pinch_start_dist)
+			pinch_zoom_requested.emit(target_zoom)
+		var mid_delta := mid - _pinch_last_mid
+		_pinch_last_mid = mid
+		if mid_delta.length() > 0.5:
+			world_pan_dragged.emit(mid_delta)
+		return
+	if ev.index != _touch_primary_id or _touch_long_fired or rally_place_mode:
+		return
+	if box_select_mode:
+		if not _touch_box_dragging:
+			_touch_box_dragging = true
+			drag_started.emit(_touch_press_pos)
+		drag_updated.emit(ev.position)
+		return
+	if not _touch_dragging and ev.position.distance_to(_touch_press_pos) >= TOUCH_DRAG_THRESHOLD:
+		_touch_dragging = true
+	if _touch_dragging:
+		var delta := ev.position - _touch_last_pos
+		_touch_last_pos = ev.position
+		world_pan_dragged.emit(delta)
+
+
+func _start_pinch() -> void:
+	var keys := _touches.keys()
+	if keys.size() < 2:
+		return
+	if _touch_box_dragging:
+		drag_finished.emit(_touch_last_pos, false)
+		_touch_box_dragging = false
+	_pinch_active = true
+	_touch_long_fired = true
+	var p0: Vector2 = _touches[keys[0]]
+	var p1: Vector2 = _touches[keys[1]]
+	_pinch_start_dist = maxf(10.0, p0.distance_to(p1))
+	_pinch_start_zoom = zoom_level
+	_pinch_last_mid = (p0 + p1) * 0.5

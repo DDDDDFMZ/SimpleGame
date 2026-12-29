@@ -1,5 +1,7 @@
 extends Node2D
 
+const PlatformUIScript := preload("res://ui/platform_ui.gd")
+
 enum PauseMode { NONE, MENU, GUIDE, RESULT }
 
 var battle_seed_override: int = -1
@@ -21,6 +23,8 @@ var result_recorded := false
 var pause_mode: int = PauseMode.NONE
 var guide_return_mode: int = PauseMode.NONE
 var last_pointer_world := Vector2.ZERO
+var _last_player_base_hp: int = -1
+var _last_rep_rank: int = -1
 
 
 func _ready() -> void:
@@ -41,7 +45,15 @@ func _ready() -> void:
 	hud.result_action.connect(_on_result_action)
 	hud.selection_changed.connect(_on_hud_selection_changed)
 	hud.zoom_requested.connect(_on_zoom_requested)
+	hud.pinch_zoom_requested.connect(_on_pinch_zoom_requested)
 	hud.pause_action.connect(_on_pause_action)
+	hud.pause_requested.connect(_on_pause_requested)
+	hud.route_cycle_requested.connect(func(d: int) -> void: _set_route(active_route + d))
+	hud.order_hold_requested.connect(_on_order_hold_requested)
+	hud.order_return_requested.connect(_on_order_return_requested)
+	hud.follow_toggle_requested.connect(_on_follow_toggle_requested)
+	hud.home_requested.connect(_on_home_requested)
+	hud.world_touch_tap.connect(_on_world_touch_tap)
 	hud.station_order_changed.connect(_on_station_order_changed)
 	settings_panel.station_order_changed.connect(_on_station_order_changed)
 	settings_panel.formation_mode_changed.connect(_on_formation_mode_changed)
@@ -87,6 +99,10 @@ func _reset_and_start() -> void:
 	hud.set_selection(selected_ids)
 	hud.set_camera(camera.camera_pos(), camera.zoom_level, follow_camera)
 	hud.update_snapshot(sim.get_snapshot(), active_route)
+	var init_snap := sim.get_snapshot()
+	var init_hp: Array = init_snap.get("base_hp", [20, 20])
+	_last_player_base_hp = int(init_hp[0]) if not init_hp.is_empty() else 20
+	_last_rep_rank = int(init_snap.get("rep_rank", 0))
 	var audio := _audio()
 	if audio != null:
 		audio.reset_battle_state()
@@ -120,6 +136,16 @@ func _on_ticked(snapshot: Dictionary) -> void:
 	var audio := _audio()
 	if audio != null:
 		audio.consume_battle_snapshot(snapshot, camera.camera_rect())
+	var hp_arr: Array = snapshot.get("base_hp", [])
+	if not hp_arr.is_empty():
+		var cur_hp := int(hp_arr[0])
+		if _last_player_base_hp >= 0 and cur_hp < _last_player_base_hp:
+			PlatformUIScript.haptic(35)
+		_last_player_base_hp = cur_hp
+	var cur_rank := int(snapshot.get("rep_rank", 0))
+	if _last_rep_rank >= 0 and cur_rank > _last_rep_rank:
+		PlatformUIScript.haptic(25)
+	_last_rep_rank = cur_rank
 
 	if bool(snapshot.get("finished", false)) and not result_recorded:
 		result_recorded = true
@@ -367,6 +393,126 @@ func _on_zoom_requested(delta: float) -> void:
 		return
 	camera.zoom_by(delta)
 	hud.set_camera(camera.camera_pos(), camera.zoom_level, follow_camera)
+
+
+func _on_pinch_zoom_requested(new_zoom: float) -> void:
+	if pause_mode == PauseMode.RESULT:
+		return
+	camera.set_zoom_continuous(new_zoom)
+	hud.set_camera(camera.camera_pos(), camera.zoom_level, follow_camera)
+
+
+func _on_pause_requested() -> void:
+	if sim == null or sim.is_finished():
+		return
+	if pause_mode == PauseMode.MENU:
+		_set_pause_mode(PauseMode.NONE)
+	elif pause_mode == PauseMode.NONE:
+		_set_pause_mode(PauseMode.MENU)
+
+
+func _on_order_hold_requested() -> void:
+	if sim == null or pause_mode != PauseMode.NONE or selected_ids.is_empty():
+		return
+	sim.queue_hold_squad(selected_ids)
+	_play_ui("order_hold")
+
+
+func _on_order_return_requested() -> void:
+	if sim == null or pause_mode != PauseMode.NONE or selected_ids.is_empty():
+		return
+	sim.queue_return_squad(selected_ids)
+	_play_ui("order_return")
+
+
+func _on_follow_toggle_requested() -> void:
+	follow_camera = not follow_camera
+	if follow_camera and sim != null:
+		camera.focus_route(sim.get_snapshot(), active_route)
+	hud.set_camera(camera.camera_pos(), camera.zoom_level, follow_camera)
+
+
+func _on_home_requested() -> void:
+	if sim == null:
+		return
+	follow_camera = false
+	camera.focus_base(BattleSim.PLAYER, sim.get_snapshot())
+	hud.set_camera(camera.camera_pos(), camera.zoom_level, follow_camera)
+
+
+func _on_world_touch_tap(screen_pos: Vector2) -> void:
+	if sim == null or pause_mode != PauseMode.NONE:
+		return
+	var world_pos := _screen_to_world(screen_pos)
+	var snapshot := sim.get_snapshot()
+	var best_id := -1
+	var best_route := ""
+	var best_pos := Vector2.ZERO
+	var best_dist := INF
+	var pad := 10.0 / maxf(0.1, camera.zoom_level)
+	for u in snapshot.get("units", []):
+		if int(u.get("team", 1)) != BattleSim.PLAYER:
+			continue
+		var upos := _unit_pos(u)
+		var half := Vector2(float(u.get("body_width", 14.0)), float(u.get("body_height", 20.0))) * 0.5 + Vector2(pad, pad)
+		if Rect2(upos - half, half * 2.0).has_point(world_pos):
+			var d := upos.distance_to(world_pos)
+			if d < best_dist:
+				best_dist = d
+				best_id = int(u.get("id", -1))
+				best_route = String(u.get("route_id", ""))
+				best_pos = upos
+	if best_id >= 0:
+		if selected_ids.has(best_id):
+			# Second tap on an already selected unit selects nearby squadmates on the same route
+			var group: Array = []
+			for u in snapshot.get("units", []):
+				if int(u.get("team", 1)) != BattleSim.PLAYER:
+					continue
+				if String(u.get("route_id", "")) == best_route and _unit_pos(u).distance_to(best_pos) <= 70.0:
+					group.append(int(u.get("id", -1)))
+			selected_ids = group if not group.is_empty() else [best_id]
+		else:
+			selected_ids = [best_id]
+		_update_selection_view()
+		_play_ui("select_unit")
+		return
+	if not selected_ids.is_empty():
+		sim.queue_move_squad(selected_ids, world_pos)
+		_play_ui("order_move")
+		return
+	selected_ids.clear()
+	_update_selection_view()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_handle_back_request()
+	elif what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		if PlatformUIScript.is_android() and sim != null and not sim.is_finished() and pause_mode == PauseMode.NONE:
+			_set_pause_mode(PauseMode.MENU)
+
+
+func _handle_back_request() -> void:
+	if settings_panel != null and settings_panel.visible:
+		settings_panel.close()
+		return
+	if hud != null and hud.charter_open:
+		hud.close_charter()
+		_play_ui("ui_panel_close")
+		return
+	if hud != null and hud.panel_open:
+		hud.close_panel()
+		_play_ui("ui_panel_close")
+		return
+	if pause_mode == PauseMode.GUIDE:
+		_set_pause_mode(guide_return_mode)
+		return
+	if pause_mode == PauseMode.MENU:
+		_set_pause_mode(PauseMode.NONE)
+		return
+	if sim != null and not sim.is_finished():
+		_set_pause_mode(PauseMode.MENU)
 
 
 func _set_route(index: int) -> void:

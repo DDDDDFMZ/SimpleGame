@@ -4,6 +4,7 @@ extends Node
 ## backup restores, and corrupt-save recovery. Progress remains in save.json.
 
 signal audio_settings_changed
+signal display_settings_changed
 
 const DEFAULT_PATH := "user://settings.json"
 const CORRUPT_DIR := "user://corrupt"
@@ -34,6 +35,8 @@ func _defaults() -> Dictionary:
 		"bgm_volume": 0.70,
 		"sfx_volume": 0.85,
 		"muted": false,
+		"touch_ui": false,
+		"haptics": true,
 	}
 
 
@@ -136,6 +139,8 @@ func _validate(default_order: Array = []) -> void:
 	data["bgm_volume"] = clampf(float(data.get("bgm_volume", 0.70)), 0.0, 1.0)
 	data["sfx_volume"] = clampf(float(data.get("sfx_volume", 0.85)), 0.0, 1.0)
 	data["muted"] = bool(data.get("muted", false))
+	data["touch_ui"] = bool(data.get("touch_ui", false))
+	data["haptics"] = bool(data.get("haptics", true))
 	data["version"] = VERSION
 
 
@@ -239,6 +244,28 @@ func set_muted(value: bool) -> void:
 	audio_settings_changed.emit()
 
 
+func is_touch_ui_enabled() -> bool:
+	return bool(data.get("touch_ui", false))
+
+
+func set_touch_ui_enabled(value: bool) -> void:
+	data["touch_ui"] = value
+	_validate()
+	save_settings()
+	display_settings_changed.emit()
+
+
+func is_haptics_enabled() -> bool:
+	return bool(data.get("haptics", true))
+
+
+func set_haptics_enabled(value: bool) -> void:
+	data["haptics"] = value
+	_validate()
+	save_settings()
+	display_settings_changed.emit()
+
+
 func reset_defaults(default_order: Array = []) -> void:
 	data = _defaults()
 	data["station_order"] = default_order.duplicate()
@@ -249,7 +276,7 @@ func reset_defaults(default_order: Array = []) -> void:
 
 
 func apply_display() -> void:
-	if DisplayServer.get_name() == "headless":
+	if DisplayServer.get_name() == "headless" or OS.has_feature("android") or OS.get_name() == "Android":
 		return
 	var scale := get_window_scale()
 	if is_fullscreen():

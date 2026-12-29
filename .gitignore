@@ -9,6 +9,10 @@ build/
 dist/
 *.exe
 *.pck
+*.apk
+*.aab
+*.keystore
+*.jks
 
 # OS/editor
 .DS_Store

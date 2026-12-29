@@ -21,6 +21,7 @@ var snapshot: Dictionary = {}
 var active_route: int = 0
 var camera_pos: Vector2 = Vector2(800.0, 450.0)
 var zoom_level: float = 0.75
+var viewport_size: Vector2 = Vector2(640.0, 360.0)
 var _drag_active: bool = false
 var _drag_start: Vector2 = Vector2.ZERO
 var _drag_curr: Vector2 = Vector2.ZERO
@@ -33,11 +34,13 @@ func _ready() -> void:
 	size = Vector2(170.0, 96.0)
 
 
-func update_state(p_snapshot: Dictionary, p_active_route: int, p_cam_pos: Vector2, p_zoom: float) -> void:
+func update_state(p_snapshot: Dictionary, p_active_route: int, p_cam_pos: Vector2, p_zoom: float, p_viewport_size: Vector2 = Vector2(640.0, 360.0)) -> void:
 	snapshot = p_snapshot
 	active_route = p_active_route
 	camera_pos = p_cam_pos
 	zoom_level = maxf(0.1, p_zoom)
+	if p_viewport_size.x > 0.0 and p_viewport_size.y > 0.0:
+		viewport_size = p_viewport_size
 	queue_redraw()
 
 
@@ -98,7 +101,7 @@ func _draw() -> void:
 		var p := world_to_local(u.get("pos", []), world_w, world_h)
 		draw_circle(p, 1.8, Color("#6FA8DC") if int(u.get("team", 0)) == 0 else Color("#E06666"))
 
-	var half_view := Vector2(640.0, 360.0) / (2.0 * maxf(0.1, zoom_level))
+	var half_view := viewport_size / (2.0 * maxf(0.1, zoom_level))
 	var tl := world_to_local(camera_pos - half_view, world_w, world_h)
 	var br := world_to_local(camera_pos + half_view, world_w, world_h)
 	draw_rect(Rect2(tl, br - tl).abs(), Color("#E8D5A9"), false, 1.0)
@@ -121,11 +124,11 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var pos: Vector2 = event.position
 		if event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			if ZOOM_MINUS_RECT.has_point(pos):
+			if ZOOM_MINUS_RECT.grow(4.0).has_point(pos):
 				zoom_requested.emit(-0.1)
 				accept_event()
 				return
-			if ZOOM_PLUS_RECT.has_point(pos):
+			if ZOOM_PLUS_RECT.grow(4.0).has_point(pos):
 				zoom_requested.emit(0.1)
 				accept_event()
 				return

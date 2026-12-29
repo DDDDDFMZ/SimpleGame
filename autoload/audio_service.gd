@@ -66,6 +66,7 @@ var _last_tick_sfx_count: int = 0
 var _played_sfx_counts: Dictionary = {}
 var _played_bgm_history: Array = []
 var _settings_connected: bool = false
+var _app_backgrounded: bool = false
 
 
 func _ready() -> void:
@@ -181,6 +182,18 @@ func _connect_settings() -> void:
 			_settings_connected = true
 
 
+func _notification(what: int) -> void:
+	var platform_ui: Variant = load("res://ui/platform_ui.gd")
+	if platform_ui == null or not platform_ui.is_android():
+		return
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_app_backgrounded = true
+		apply_settings()
+	elif what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_app_backgrounded = false
+		apply_settings()
+
+
 func apply_settings() -> void:
 	if mode != MODE_ACTIVE:
 		return
@@ -194,10 +207,11 @@ func apply_settings() -> void:
 		bgm_lin = float(settings.get_bgm_volume())
 		sfx_lin = float(settings.get_sfx_volume())
 		muted = bool(settings.is_muted())
-	_apply_bus_volume(&"Master", master_lin, muted, 0.0)
-	_apply_bus_volume(&"BGM", bgm_lin, muted, _bus_duck_db)
-	_apply_bus_volume(&"SFX", sfx_lin, muted, 0.0)
-	_apply_bus_volume(&"UI", sfx_lin, muted, 0.0)
+	var effective_mute := muted or _app_backgrounded
+	_apply_bus_volume(&"Master", master_lin, effective_mute, 0.0)
+	_apply_bus_volume(&"BGM", bgm_lin, effective_mute, _bus_duck_db)
+	_apply_bus_volume(&"SFX", sfx_lin, effective_mute, 0.0)
+	_apply_bus_volume(&"UI", sfx_lin, effective_mute, 0.0)
 
 
 func _apply_bus_volume(bus_name: StringName, linear: float, force_mute: bool, extra_db: float) -> void:

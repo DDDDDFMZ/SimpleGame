@@ -5,6 +5,9 @@ extends RefCounted
 ## Medieval dark-slate & aged-parchment beveled StyleBoxFlat theme matching
 ## the dark-mist pixel master palette.
 
+const PlatformUIScript := preload("res://ui/platform_ui.gd")
+const PIXEL_FONT_PATH := "res://assets/fonts/fusion-pixel-10px-proportional-zh_hans.ttf"
+
 const BG_DARK := Color("#15121E")
 const BG_HEADER := Color("#0C0A12")
 const BG_PANEL := Color("#1B1826")
@@ -33,10 +36,29 @@ static func clear_cache() -> void:
 
 static func get_font() -> Font:
 	if _font == null:
-		var system_font := SystemFont.new()
-		system_font.font_names = PackedStringArray(["Microsoft YaHei", "Noto Sans CJK SC", "SimHei"])
-		_font = system_font
+		var sys_fallback := SystemFont.new()
+		sys_fallback.font_names = PackedStringArray(["Noto Sans CJK SC", "Microsoft YaHei", "Droid Sans Fallback", "SimHei"])
+		if ResourceLoader.exists(PIXEL_FONT_PATH):
+			var loaded: Variant = load(PIXEL_FONT_PATH)
+			if loaded is FontFile:
+				var pf: FontFile = (loaded as FontFile).duplicate()
+				pf.antialiasing = TextServer.FONT_ANTIALIASING_NONE
+				pf.hinting = TextServer.HINTING_NONE
+				pf.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
+				pf.fallbacks = [sys_fallback]
+				_font = pf
+		if _font == null:
+			_font = sys_fallback
 	return _font
+
+
+static func min_font_size(desktop_size: int) -> int:
+	if PlatformUIScript.is_touch_ui():
+		if desktop_size <= 7:
+			return 8
+		if desktop_size == 8:
+			return 9
+	return desktop_size
 
 
 static func make_panel_style(bg: Color = BG_DARK, border: Color = BORDER_MUTED, border_width: int = 1, radius: int = 2) -> StyleBoxFlat:

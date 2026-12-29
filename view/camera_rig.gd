@@ -34,6 +34,12 @@ func set_zoom_level(value: float) -> void:
 	position = _clamp_position(position)
 
 
+func set_zoom_continuous(value: float) -> void:
+	zoom_level = clampf(value, MIN_ZOOM, MAX_ZOOM)
+	_apply_zoom()
+	position = _clamp_position(position)
+
+
 func zoom_by(delta: float) -> void:
 	set_zoom_level(zoom_level + delta)
 
@@ -49,8 +55,18 @@ func _apply_limits() -> void:
 	limit_bottom = int(world_size.y)
 
 
+func _viewport_size() -> Vector2:
+	if is_inside_tree():
+		var vp := get_viewport()
+		if vp != null:
+			var r := vp.get_visible_rect().size
+			if r.x > 0.0 and r.y > 0.0:
+				return Vector2(maxf(VIEW_W, r.x), maxf(VIEW_H, r.y))
+	return Vector2(VIEW_W, VIEW_H)
+
+
 func _half_view() -> Vector2:
-	return Vector2(VIEW_W, VIEW_H) / (2.0 * zoom_level)
+	return _viewport_size() / (2.0 * zoom_level)
 
 
 func _clamp_position(value: Vector2) -> Vector2:

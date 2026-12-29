@@ -1,5 +1,6 @@
 extends Control
 
+const PlatformUIScript := preload("res://ui/platform_ui.gd")
 const AppThemeScript := preload("res://ui/theme/app_theme.gd")
 
 signal confirmed(patron_id: String, term_id: String, support_ids: Array)
@@ -17,6 +18,7 @@ var selected_term: String = ""
 var selected_support: Array = []
 var support_slots: int = 0
 
+var _panel: PanelContainer
 var _title_lbl: Label
 var _meta_lbl: Label
 var _brief_lbl: Label
@@ -31,6 +33,9 @@ func _ready() -> void:
 	visible = false
 	theme = AppThemeScript.get_theme()
 	_build_ui()
+	_relayout()
+	if get_viewport() != null and not get_viewport().size_changed.is_connected(_relayout):
+		get_viewport().size_changed.connect(_relayout)
 
 
 func _build_ui() -> void:
@@ -39,18 +44,18 @@ func _build_ui() -> void:
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 
-	var panel := PanelContainer.new()
-	panel.position = Vector2(20.0, 14.0)
-	panel.size = Vector2(600.0, 332.0)
-	panel.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(AppThemeScript.BG_DARK, AppThemeScript.BORDER_GOLD, 2))
-	add_child(panel)
+	_panel = PanelContainer.new()
+	_panel.position = Vector2(20.0, 14.0)
+	_panel.size = Vector2(600.0, 332.0)
+	_panel.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(AppThemeScript.BG_DARK, AppThemeScript.BORDER_GOLD, 2))
+	add_child(_panel)
 
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 12)
 	margin.add_theme_constant_override("margin_right", 12)
 	margin.add_theme_constant_override("margin_top", 8)
 	margin.add_theme_constant_override("margin_bottom", 8)
-	panel.add_child(margin)
+	_panel.add_child(margin)
 
 	var root_box := VBoxContainer.new()
 	root_box.add_theme_constant_override("separation", 6)
@@ -131,6 +136,7 @@ func open(p_contract_id: int, current_patron: String = "", current_term: String 
 	selected_patron = current_patron if faction_ids.has(current_patron) else (String(faction_ids[0]) if not faction_ids.is_empty() else "")
 	selected_term = current_term
 	selected_support = current_support.duplicate()
+	_relayout()
 	_refresh_options()
 	visible = true
 	var audio := _audio()
@@ -148,6 +154,7 @@ func open_endless(current_support: Array = []) -> void:
 	selected_patron = ""
 	selected_term = ""
 	selected_support = current_support.duplicate()
+	_relayout()
 	_refresh_options()
 	visible = true
 	var audio := _audio()
@@ -165,6 +172,22 @@ func close() -> void:
 		audio.play_ui("ui_panel_close")
 		audio.play_bgm("bgm_title_hub", 0.8)
 	closed.emit()
+
+
+func _relayout() -> void:
+	if _panel == null:
+		return
+	var vp := PlatformUIScript.viewport_size(self)
+	var safe := PlatformUIScript.safe_margins(self)
+	var avail_w := maxf(420.0, vp.x - float(safe["left"]) - float(safe["right"]) - 20.0)
+	var avail_h := maxf(260.0, vp.y - float(safe["top"]) - float(safe["bottom"]) - 14.0)
+	var w := minf(600.0, avail_w)
+	var h := minf(332.0, avail_h)
+	_panel.size = Vector2(w, h)
+	_panel.position = Vector2(
+		float(safe["left"]) + (vp.x - float(safe["left"]) - float(safe["right"]) - w) * 0.5,
+		float(safe["top"]) + (vp.y - float(safe["top"]) - float(safe["bottom"]) - h) * 0.5
+	)
 
 
 func _refresh_options() -> void:
