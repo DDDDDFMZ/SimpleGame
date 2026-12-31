@@ -14,6 +14,7 @@ static var _shader: Shader = null
 
 var data: Dictionary = {}
 var selected: bool = false
+var visual_paused: bool = false
 var prev_pos: Vector2 = Vector2.ZERO
 var curr_pos: Vector2 = Vector2.ZERO
 var _has_pos: bool = false
@@ -122,12 +123,14 @@ func update_data(p_data: Dictionary) -> void:
 		prev_pos = new_pos
 		curr_pos = new_pos
 		_has_pos = true
-		_facing_left = int(data.get("team", 0)) != 0
+		_facing_left = bool(data.get("facing_left", int(data.get("team", 0)) != 0))
 		_move_speed = 0.0
 	else:
 		var delta_pos := new_pos - curr_pos
 		_move_speed = delta_pos.length()
-		if absf(delta_pos.x) > 0.15:
+		if data.has("facing_left"):
+			_facing_left = bool(data["facing_left"])
+		elif absf(delta_pos.x) > 0.8:
 			_facing_left = delta_pos.x < 0.0
 		prev_pos = curr_pos
 		curr_pos = new_pos
@@ -161,6 +164,8 @@ func trigger_hit() -> void:
 
 
 func _process(delta: float) -> void:
+	if visual_paused:
+		return
 	_anim_time += delta
 	if _attack_timer > 0.0:
 		_attack_timer = maxf(0.0, _attack_timer - delta)

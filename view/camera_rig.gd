@@ -1,6 +1,10 @@
 class_name CameraRig
 extends Camera2D
 
+signal director_finished(interrupted: bool)
+
+enum DirectorState { IDLE, MOVING, HOLDING, RETURNING }
+
 const VIEW_W := 640.0
 const VIEW_H := 360.0
 const MIN_ZOOM := 0.5
@@ -10,6 +14,18 @@ const DEFAULT_ZOOM := 0.75
 
 var world_size: Vector2 = Vector2(1600.0, 900.0)
 var zoom_level: float = DEFAULT_ZOOM
+var director_state: int = DirectorState.IDLE
+var director_paused: bool = false
+var _dir_start_pos: Vector2 = Vector2.ZERO
+var _dir_target_pos: Vector2 = Vector2.ZERO
+var _dir_saved_pos: Vector2 = Vector2.ZERO
+var _dir_start_zoom: float = DEFAULT_ZOOM
+var _dir_target_zoom: float = DEFAULT_ZOOM
+var _dir_saved_zoom: float = DEFAULT_ZOOM
+var _dir_transition_s: float = 0.55
+var _dir_hold_s: float = 1.4
+var _dir_elapsed: float = 0.0
+var _dir_return_after: bool = true
 
 
 func _ready() -> void:
@@ -22,6 +38,10 @@ func _ready() -> void:
 	_apply_zoom()
 
 
+func _process(delta: float) -> void:
+	step_director(delta)
+
+
 func set_world_size(size: Vector2) -> void:
 	world_size = Vector2(maxf(VIEW_W, size.x), maxf(VIEW_H, size.y))
 	_apply_limits()
@@ -29,19 +49,100 @@ func set_world_size(size: Vector2) -> void:
 
 
 func set_zoom_level(value: float) -> void:
+	cancel_focus()
 	zoom_level = clampf(snappedf(value, ZOOM_STEP), MIN_ZOOM, MAX_ZOOM)
 	_apply_zoom()
 	position = _clamp_position(position)
 
 
 func set_zoom_continuous(value: float) -> void:
+	cancel_focus()
 	zoom_level = clampf(value, MIN_ZOOM, MAX_ZOOM)
 	_apply_zoom()
 	position = _clamp_position(position)
 
 
 func zoom_by(delta: float) -> void:
+	cancel_focus()
 	set_zoom_level(zoom_level + delta)
+
+
+func focus_world_point(world_pos: Vector2, target_zoom: float = -1.0, hold_sec: float = 1.4, transition_sec: float = 0.55, return_after: bool = true) -> void:
+	if director_state == DirectorState.IDLE:
+		_dir_saved_pos = position
+		_dir_saved_zoom = zoom_level
+	_dir_start_pos = position
+	_dir_start_zoom = zoom_level
+	_dir_target_zoom = clampf(target_zoom, MIN_ZOOM, MAX_ZOOM) if target_zoom > 0.0 else zoom_level
+	# Clamp target position using target zoom so arrival does not snap
+	var prev_zoom := zoom_level
+	zoom_level = _dir_target_zoom
+	_dir_target_pos = _clamp_position(world_pos)
+	zoom_level = prev_zoom
+	_dir_transition_s = maxf(0.05, transition_sec)
+	_dir_hold_s = maxf(0.0, hold_sec)
+	_dir_return_after = return_after
+	_dir_elapsed = 0.0
+	director_state = DirectorState.MOVING
+
+
+func cancel_focus() -> void:
+	if director_state == DirectorState.IDLE:
+		return
+	director_state = DirectorState.IDLE
+	_dir_elapsed = 0.0
+	director_finished.emit(true)
+
+
+func is_director_active() -> bool:
+	return director_state != DirectorState.IDLE
+
+
+func step_director(delta: float) -> void:
+	if director_state == DirectorState.IDLE or director_paused or delta <= 0.0:
+		return
+	match director_state:
+		DirectorState.MOVING:
+			_dir_elapsed += delta
+			var t := clampf(_dir_elapsed / _dir_transition_s, 0.0, 1.0)
+			var e := 1.0 - pow(1.0 - t, 3.0)
+			zoom_level = lerpf(_dir_start_zoom, _dir_target_zoom, e)
+			_apply_zoom()
+			position = _clamp_position(_dir_start_pos.lerp(_dir_target_pos, e))
+			if t >= 1.0:
+				_dir_elapsed = 0.0
+				if _dir_hold_s > 0.0:
+					director_state = DirectorState.HOLDING
+				elif _dir_return_after:
+					_dir_start_pos = position
+					_dir_start_zoom = zoom_level
+					director_state = DirectorState.RETURNING
+				else:
+					director_state = DirectorState.IDLE
+					director_finished.emit(false)
+		DirectorState.HOLDING:
+			_dir_elapsed += delta
+			position = _clamp_position(_dir_target_pos)
+			if _dir_elapsed >= _dir_hold_s:
+				_dir_elapsed = 0.0
+				if _dir_return_after:
+					_dir_start_pos = position
+					_dir_start_zoom = zoom_level
+					director_state = DirectorState.RETURNING
+				else:
+					director_state = DirectorState.IDLE
+					director_finished.emit(false)
+		DirectorState.RETURNING:
+			_dir_elapsed += delta
+			var t := clampf(_dir_elapsed / _dir_transition_s, 0.0, 1.0)
+			var e := 1.0 - pow(1.0 - t, 3.0)
+			zoom_level = lerpf(_dir_start_zoom, _dir_saved_zoom, e)
+			_apply_zoom()
+			position = _clamp_position(_dir_start_pos.lerp(_clamp_position(_dir_saved_pos), e))
+			if t >= 1.0:
+				director_state = DirectorState.IDLE
+				_dir_elapsed = 0.0
+				director_finished.emit(false)
 
 
 func _apply_zoom() -> void:
@@ -101,6 +202,7 @@ func focus_route(snapshot: Dictionary, route_index: int) -> void:
 
 
 func focus_base(team: int, snapshot: Dictionary = {}) -> void:
+	cancel_focus()
 	if not snapshot.is_empty():
 		var key := "player_base_x" if team == 0 else "enemy_base_x"
 		var key_y := "player_base_y" if team == 0 else "enemy_base_y"
@@ -110,6 +212,7 @@ func focus_base(team: int, snapshot: Dictionary = {}) -> void:
 
 
 func jump_to(value: Variant) -> void:
+	cancel_focus()
 	var target := world_size * 0.5
 	if value is Vector2:
 		target = value
@@ -123,10 +226,12 @@ func jump_to(value: Variant) -> void:
 
 
 func pan(delta: Vector2) -> void:
+	cancel_focus()
 	position = _clamp_position(position + delta)
 
 
 func pan_immediate(delta: Vector2) -> void:
+	cancel_focus()
 	position = _clamp_position(position + delta)
 	if has_method("reset_smoothing"):
 		reset_smoothing()

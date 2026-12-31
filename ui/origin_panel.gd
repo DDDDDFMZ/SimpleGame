@@ -36,7 +36,7 @@ func _build_ui() -> void:
 	_panel = PanelContainer.new()
 	_panel.position = Vector2(64.0, 28.0)
 	_panel.size = Vector2(512.0, 304.0)
-	_panel.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(AppThemeScript.BG_DARK, AppThemeScript.BORDER_MUTED, 1))
+	AppThemeScript.apply_panel_frame(_panel, AppThemeScript.BORDER_GOLD)
 	add_child(_panel)
 
 	var margin := MarginContainer.new()
@@ -62,10 +62,14 @@ func _build_ui() -> void:
 	subtitle.add_theme_color_override("font_color", AppThemeScript.TEXT_BODY)
 	root_box.add_child(subtitle)
 
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root_box.add_child(scroll)
 	_rows_box = VBoxContainer.new()
-	_rows_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rows_box.add_theme_constant_override("separation", 6)
-	root_box.add_child(_rows_box)
+	scroll.add_child(_rows_box)
 
 	var actions := HBoxContainer.new()
 	actions.alignment = BoxContainer.ALIGNMENT_END
@@ -138,6 +142,7 @@ func _rebuild_rows() -> void:
 		var btn := Button.new()
 		btn.custom_minimum_size = Vector2(0.0, 50.0)
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		btn.text = "%s%s  —  开局协会：%s\n%s" % [
 			String(def.get("name_cn", oid)), rec, guild_name, String(def.get("description_cn", ""))
 		]

@@ -26,6 +26,7 @@ var source_version: int = 3
 var id: String = "default_crossroads"
 var name: String = "Crossroads"
 var name_cn: String = "双路十字口"
+var atmosphere: String = ""
 var world_width: float = DEFAULT_WORLD_WIDTH
 var world_height: float = DEFAULT_WORLD_HEIGHT
 var cell_size: float = DEFAULT_CELL_SIZE
@@ -88,6 +89,7 @@ func reset_defaults() -> void:
 	id = "default_crossroads"
 	name = "Crossroads"
 	name_cn = "双路十字口"
+	atmosphere = ""
 	world_width = DEFAULT_WORLD_WIDTH
 	world_height = DEFAULT_WORLD_HEIGHT
 	cell_size = DEFAULT_CELL_SIZE
@@ -160,6 +162,7 @@ func apply_dict(source: Dictionary) -> void:
 	id = String(source.get("id", "untitled"))
 	name = String(source.get("name", id))
 	name_cn = String(source.get("name_cn", name))
+	atmosphere = String(source.get("atmosphere", ""))
 	var world: Dictionary = source.get("world", {})
 	world_width = clampf(float(world.get("width", DEFAULT_WORLD_WIDTH)), 480.0, 12000.0)
 	world_height = clampf(float(world.get("height", DEFAULT_WORLD_HEIGHT)), 360.0, 12000.0)
@@ -1093,7 +1096,7 @@ func to_dict() -> Dictionary:
 				"rect": [rect.position.x, rect.position.y, rect.size.x, rect.size.y],
 				"tags": (region.get("tags", []) as Array).duplicate(),
 			})
-		return {
+		var out_v4 := {
 			"version": 4,
 			"id": id,
 			"name": name,
@@ -1106,7 +1109,10 @@ func to_dict() -> Dictionary:
 			"spawns": spawns_out,
 			"props": props_out,
 		}
-	return {
+		if atmosphere != "":
+			out_v4["atmosphere"] = atmosphere
+		return out_v4
+	var out_v3 := {
 		"version": 3,
 		"id": id,
 		"name": name,
@@ -1117,6 +1123,9 @@ func to_dict() -> Dictionary:
 		"spawns": spawns_out,
 		"props": props_out,
 	}
+	if atmosphere != "":
+		out_v3["atmosphere"] = atmosphere
+	return out_v3
 
 
 func to_snapshot() -> Dictionary:
@@ -1176,6 +1185,7 @@ func to_snapshot() -> Dictionary:
 		"version": version,
 		"name": name,
 		"name_cn": name_cn,
+		"atmosphere": atmosphere,
 		"world_width": world_width,
 		"world_height": world_height,
 		"cell_size": cell_size,

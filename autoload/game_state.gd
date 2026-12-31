@@ -392,7 +392,29 @@ func star_for(contract_id: int) -> int:
 	return int(stars.get(str(contract_id), 0))
 
 
+func node_strategic_bonus(contract_id: int) -> Dictionary:
+	_ensure_data()
+	var total_gold := 0
+	var texts: Array = []
+	if game_data != null and contract_id > 0:
+		for node_id in game_data.campaign_order:
+			var nid := int(node_id)
+			var node: Dictionary = game_data.campaign_nodes.get(nid, {})
+			if int(node.get("bonus_for_node", 0)) == contract_id and star_for(nid) > 0:
+				var bg := int(node.get("bonus_gold", 0))
+				total_gold += bg
+				var bt := String(node.get("bonus_text_cn", ""))
+				if bt != "":
+					texts.append(bt)
+	return {
+		"gold": total_gold,
+		"texts": texts,
+		"text": "；".join(PackedStringArray(texts)),
+	}
+
+
 func profile() -> Dictionary:
+	var strat := node_strategic_bonus(selected_contract) if not endless_mode else {"gold": 0, "text": ""}
 	return {
 		"unlocked_guilds": unlocked_guilds.duplicate(),
 		"guild_favor": guild_favor.duplicate(),
@@ -405,6 +427,8 @@ func profile() -> Dictionary:
 		"contract_term": selected_contract_term,
 		"contract_text": String(contract_bonus().get("text", "")),
 		"contract_bonus": contract_bonus(),
+		"strategic_gold": int(strat.get("gold", 0)),
+		"strategic_text": String(strat.get("text", "")),
 		"preselected_support": selected_support_units.duplicate(),
 		"hero_level": hero_level,
 		"hero_xp": hero_xp,
@@ -610,6 +634,38 @@ func consume_requested_expedition() -> int:
 	return value
 
 
+func _compile_level_intel(level: Dictionary) -> Dictionary:
+	var unit_names: Array = []
+	var bounty_count := 0
+	var elite_count := 0
+	for wave in level.get("waves", []):
+		if typeof(wave) != TYPE_DICTIONARY:
+			continue
+		for sp in (wave as Dictionary).get("spawns", []):
+			if typeof(sp) != TYPE_DICTIONARY:
+				continue
+			var spd: Dictionary = sp
+			var uid := String(spd.get("unit", ""))
+			var cnt := maxi(1, int(spd.get("count", 1)))
+			if bool(spd.get("target", false)):
+				bounty_count += cnt
+			if bool(spd.get("elite", false)):
+				elite_count += cnt
+			if uid != "" and game_data != null and game_data.unit_defs.has(uid):
+				var uname := String(game_data.unit_defs[uid].get("display_name_cn", uid))
+				if not unit_names.has(uname):
+					unit_names.append(uname)
+	var guild_names: Array = []
+	for gid in level.get("available_guilds", []):
+		guild_names.append(guild_short_name(String(gid)))
+	return {
+		"enemy_units": unit_names,
+		"bounty_count": bounty_count,
+		"elite_count": elite_count,
+		"available_guilds": guild_names,
+	}
+
+
 func expedition_info(contract_id: int) -> Dictionary:
 	_ensure_data()
 	if game_data == null:
@@ -620,6 +676,10 @@ func expedition_info(contract_id: int) -> Dictionary:
 	var map_path := String(level.get("map", ""))
 	var map: MapData = game_data.map_for_level(level) if not level.is_empty() else null
 	var choice := String(node.get("issuer_type", "")) == "faction" and not (node.get("allowed_patrons", []) as Array).is_empty()
+	var strat := node_strategic_bonus(contract_id)
+	var intel := _compile_level_intel(level)
+	var brief_cn := String(level.get("brief_cn", level.get("brief", "")))
+	var node_stars := star_for(contract_id)
 	return {
 		"contract_id": contract_id,
 		"title": String(node.get("title_cn", level.get("name_cn", "委托"))),
@@ -627,14 +687,30 @@ func expedition_info(contract_id: int) -> Dictionary:
 		"issuer_id": String(node.get("issuer_id", "")),
 		"allowed_patrons": (node.get("allowed_patrons", []) as Array).duplicate(),
 		"choice": choice,
+		"optional": bool(node.get("optional", false)),
+		"tier": int(node.get("tier", 1)),
+		"cleared": node_stars > 0,
+		"stars": node_stars,
+		"star_thresholds": (level.get("star_thresholds", [12, 18]) as Array).duplicate(),
+		"strategic_gold": int(strat.get("gold", 0)),
+		"strategic_text": String(strat.get("text", "")),
+		"bonus_text_cn": String(node.get("bonus_text_cn", "")),
 		"level": level.duplicate(true),
 		"map_name": String(map.name_cn) if map != null else "",
 		"map_path": map_path,
+		"atmosphere": String(level.get("atmosphere", map.atmosphere if map != null else "")),
 		"waves": (level.get("waves", []) as Array).size(),
 		"starting_gold": int(level.get("starting_gold", 0)),
 		"stipend": float(level.get("stipend", 0.0)),
 		"base_hp": int(level.get("base_hp", 20)),
-		"brief": String(level.get("brief_cn", level.get("brief", ""))),
+		"brief": brief_cn,
+		"story_preview_cn": String(level.get("story_preview_cn", brief_cn)),
+		"story_full_cn": String(level.get("story_full_cn", brief_cn)),
+		"intel_cn": String(level.get("intel_cn", "")),
+		"enemy_units": intel["enemy_units"],
+		"bounty_count": int(intel["bounty_count"]),
+		"elite_count": int(intel["elite_count"]),
+		"available_guilds": intel["available_guilds"],
 	}
 
 
@@ -643,6 +719,8 @@ func endless_info() -> Dictionary:
 	var path := get_endless_path()
 	var level: Dictionary = game_data.level_defs.get(path, {}) if game_data != null else {}
 	var map: MapData = game_data.map_for_level(level) if game_data != null and not level.is_empty() else null
+	var intel := _compile_level_intel(level)
+	var brief_cn := String(level.get("brief_cn", "无尽模式：坚持更多波次，刷新最高分。"))
 	return {
 		"contract_id": 0,
 		"title": "无尽悬赏",
@@ -650,14 +728,30 @@ func endless_info() -> Dictionary:
 		"issuer_id": "",
 		"allowed_patrons": [],
 		"choice": false,
+		"optional": false,
+		"tier": 3,
+		"cleared": int(best_endless.get("waves", 0)) > 0,
+		"stars": 0,
+		"star_thresholds": [],
+		"strategic_gold": 0,
+		"strategic_text": "",
+		"bonus_text_cn": "",
 		"level": level.duplicate(true),
 		"map_name": String(map.name_cn) if map != null else "",
 		"map_path": String(level.get("map", "")),
+		"atmosphere": String(level.get("atmosphere", map.atmosphere if map != null else "")),
 		"waves": 0,
 		"starting_gold": int(level.get("starting_gold", 0)),
 		"stipend": float(level.get("stipend", 0.0)),
 		"base_hp": int(level.get("base_hp", 20)),
-		"brief": "无尽模式：坚持更多波次，刷新最高分。",
+		"brief": brief_cn,
+		"story_preview_cn": String(level.get("story_preview_cn", brief_cn)),
+		"story_full_cn": String(level.get("story_full_cn", brief_cn)),
+		"intel_cn": String(level.get("intel_cn", "双坛夜雾地形，无尽波次持续升温。")),
+		"enemy_units": ["剑士", "矛兵", "弓手", "盗贼", "骑士", "法师"],
+		"bounty_count": 0,
+		"elite_count": 0,
+		"available_guilds": intel["available_guilds"],
 	}
 
 
@@ -919,6 +1013,20 @@ func guild_bonus_text(guild_id: String) -> String:
 	var stat_per_level := float(game_data.get_balance("favor_level_hp_damage", 0.02)) * 100.0 if game_data != null else 2.0
 	var cost_per_level := float(game_data.get_balance("favor_level_cost", 0.01)) * 100.0 if game_data != null else 1.0
 	return "Lv.%d 属性 +%.0f%% · 费用 -%.0f%%（%d/%d）" % [level, level * stat_per_level, level * cost_per_level, points, next]
+
+
+func mark_tutorial_seen() -> void:
+	if tutorial_seen:
+		return
+	tutorial_seen = true
+	save(false)
+	progress_changed.emit()
+
+
+func reset_tutorial() -> void:
+	tutorial_seen = false
+	save(false)
+	progress_changed.emit()
 
 
 func reset_progress() -> void:

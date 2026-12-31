@@ -34,6 +34,7 @@ var _wave_banner_timer: float = 0.0
 var _wave_banner_num: int = 0
 var _world_size: Vector2 = Vector2(1600.0, 900.0)
 var _source_def_cache: Dictionary = {}
+var visual_paused: bool = false
 
 
 static func clear_cache() -> void:
@@ -213,6 +214,26 @@ func consume_events(events: Array, battle_view: Node) -> void:
 			"promoted":
 				_spawn_ring(pos, 52.0, 0.55, Color("#F5D46B", 0.95), 2.4)
 				_spawn_burst(pos, 12, Color("#F5D46B"), 40.0, 0.55, 2.4)
+			"forge_upgraded":
+				_spawn_ring(pos, 38.0, 0.45, Color("#F5D46B", 0.90), 2.0)
+				_spawn_burst(pos, 10, Color("#D9A441"), 44.0, 0.42, 2.2)
+			"tactical_order_used":
+				var oid := String(payload.get("order_id", ""))
+				var orad := maxf(24.0, float(payload.get("radius", 60.0)))
+				if oid == "field_heal":
+					_spawn_ring(pos, orad, 0.60, Color("#82DC96", 0.85), 2.2)
+					_spawn_heal_crosses(pos)
+				elif oid == "march_drum":
+					_spawn_ring(pos, orad, 0.55, Color("#F5D46B", 0.88), 2.4)
+					_spawn_burst(pos, 12, Color("#E08A3C"), 60.0, 0.40, 2.4)
+				elif oid == "signal_flare":
+					_spawn_ring(pos, orad, 0.65, Color("#9CE3D4", 0.90), 2.2)
+					_spawn_burst(pos, 14, Color("#D9FFF6"), 68.0, 0.45, 2.2)
+				else:
+					_spawn_ring(pos, 36.0, 0.45, Color("#F5D46B", 0.92), 2.2)
+					_spawn_burst(pos, 10, Color("#F5D46B"), 42.0, 0.40, 2.4)
+			"unit_dismissed":
+				_spawn_burst(pos, 6, Color("#C9B790"), 22.0, 0.32, 2.0)
 			"wave_started":
 				_wave_banner_timer = 0.85
 				_wave_banner_num = int(payload.get("wave", 0))
@@ -220,6 +241,8 @@ func consume_events(events: Array, battle_view: Node) -> void:
 
 
 func _process(delta: float) -> void:
+	if visual_paused:
+		return
 	var dirty := false
 	if _wave_banner_timer > 0.0:
 		_wave_banner_timer = maxf(0.0, _wave_banner_timer - delta)

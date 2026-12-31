@@ -151,6 +151,17 @@
       "shadow_ry": 2.5,
       "faction_mode": "native",
       "projectile_style": "none"
+    },
+    "emergency_veteran": {
+      "texture": "res://assets/art/units/company_veteran.png",
+      "frame_size": [24, 24],
+      "cols": 4,
+      "rows": 4,
+      "anchor": [12, 22],
+      "shadow_rx": 6.5,
+      "shadow_ry": 2.5,
+      "faction_mode": "native",
+      "projectile_style": "none"
     }
   },
   "props": {

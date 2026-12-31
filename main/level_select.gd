@@ -5,9 +5,11 @@ const AppThemeScript := preload("res://ui/theme/app_theme.gd")
 
 const VIEW_W := 640.0
 const VIEW_H := 360.0
-const NODE_W := 150.0
-const NODE_H := 68.0
-const TREE_TOP := 74.0
+const NODE_W := 138.0
+const NODE_H := 56.0
+const TREE_TOP := 68.0
+const CH01_BG_PATH := "res://assets/art/ui/ch01_region_bg.jpg"
+const WORLD_BG_PATH := "res://assets/art/ui/world_map_v4_bg.jpg"
 
 @onready var settings_panel: SettingsPanel = $SettingsPanel
 @onready var origin_panel = $OriginPanel
@@ -25,6 +27,22 @@ var backups: Array = []
 var selected_backup: int = 0
 var save_confirm: String = ""
 var selected_node: int = 0
+var hovered_node: int = 0
+var _node_scales: Dictionary = {}
+var _node_marker_rects: Dictionary = {}
+var _node_name_labels: Dictionary = {}
+var _node_star_labels: Dictionary = {}
+var _node_plates: Dictionary = {}
+var _hover_card: PanelContainer
+var _hover_title_lbl: Label
+var _hover_meta_lbl: Label
+var _hover_story_lbl: Label
+var _hover_hint_lbl: Label
+var _hover_anim: float = 0.0
+var _hover_target_node: int = 0
+var _bottom_dock: PanelContainer
+var _endless_card_normal: StyleBox
+var _endless_card_locked: StyleBox
 
 var _header: PanelContainer
 var _edge_layer: Control
@@ -46,6 +64,10 @@ var _save_confirm_lbl: Label
 var _back_press_ms: int = -10000
 var _save_btn: Button
 var _set_btn: Button
+var _world_btn: Button
+var _world_overlay: Control
+var _world_panel: PanelContainer
+var world_map_open: bool = false
 
 
 func _ready() -> void:
@@ -101,71 +123,132 @@ func _build_ui() -> void:
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
 
-	# Top header
+	var region_tex := AppThemeScript.load_ui_texture(CH01_BG_PATH)
+	if region_tex != null:
+		var region_bg := TextureRect.new()
+		region_bg.name = "RegionMapBg"
+		region_bg.texture = region_tex
+		region_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		region_bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		region_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		region_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(region_bg)
+		var scrim := ColorRect.new()
+		scrim.color = Color(0.05, 0.04, 0.07, 0.44)
+		scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(scrim)
+
+	# Top forged-iron header (50px height, strict 640px budget)
 	_header = PanelContainer.new()
 	_header.position = Vector2.ZERO
-	_header.size = Vector2(VIEW_W, 62.0)
-	_header.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(AppThemeScript.BG_HEADER, AppThemeScript.BORDER_MUTED, 1, 0))
+	_header.size = Vector2(VIEW_W, 50.0)
+	_header.clip_contents = true
+	AppThemeScript.apply_panel_frame(_header, AppThemeScript.BORDER_GOLD)
 	add_child(_header)
 
 	var hrow := HBoxContainer.new()
-	hrow.add_theme_constant_override("separation", 8)
+	hrow.add_theme_constant_override("separation", 6)
+	hrow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_header.add_child(hrow)
 
 	var title_box := VBoxContainer.new()
-	title_box.custom_minimum_size = Vector2(310.0, 0.0)
-	title_box.add_theme_constant_override("separation", 1)
+	title_box.custom_minimum_size = Vector2(174.0, 0.0)
+	title_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	title_box.add_theme_constant_override("separation", 0)
 	hrow.add_child(title_box)
 
 	var title_line := HBoxContainer.new()
-	title_line.add_theme_constant_override("separation", 8)
+	title_line.add_theme_constant_override("separation", 5)
 	title_box.add_child(title_line)
 	var title := Label.new()
 	title.text = "灰港委托"
-	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_font_size_override("font_size", 14)
 	title.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
 	title_line.add_child(title)
 	var sub := Label.new()
-	sub.text = "灰鸦小队 · 冒险者协会委托板"
-	sub.add_theme_color_override("font_color", AppThemeScript.TEXT_MUTED)
+	sub.text = "第一章·灰港魂账"
+	sub.add_theme_font_size_override("font_size", 8)
+	sub.add_theme_color_override("font_color", AppThemeScript.TEXT_BODY)
 	sub.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	sub.clip_text = true
 	title_line.add_child(sub)
 
 	var lead := Label.new()
-	lead.text = "沿着委托树推进；前期只接旧职工会的活。"
-	lead.add_theme_font_size_override("font_size", 9)
-	lead.add_theme_color_override("font_color", AppThemeScript.TEXT_BODY)
+	lead.text = "灰鸦小队 · 主线 5 / 可选支线 2"
+	lead.add_theme_font_size_override("font_size", 8)
+	lead.add_theme_color_override("font_color", AppThemeScript.TEXT_MUTED)
+	lead.clip_text = true
 	title_box.add_child(lead)
+
+	var status_panel := PanelContainer.new()
+	status_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	status_panel.clip_contents = true
+	var sp_sb := AppThemeScript.make_panel_style(Color(0.05, 0.04, 0.08, 0.72), Color("#6E5D46"), 1, 2)
+	sp_sb.content_margin_left = 6.0
+	sp_sb.content_margin_right = 6.0
+	sp_sb.content_margin_top = 2.0
+	sp_sb.content_margin_bottom = 2.0
+	status_panel.add_theme_stylebox_override("panel", sp_sb)
+	hrow.add_child(status_panel)
 
 	var status_box := VBoxContainer.new()
 	status_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status_box.add_theme_constant_override("separation", 1)
-	hrow.add_child(status_box)
+	status_panel.add_child(status_box)
 	_origin_lbl = Label.new()
-	_origin_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_ACCENT)
+	_origin_lbl.add_theme_font_size_override("font_size", 8)
+	_origin_lbl.add_theme_color_override("font_color", Color("#E6D6B5"))
+	_origin_lbl.clip_text = true
+	_origin_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	status_box.add_child(_origin_lbl)
 	_xp_lbl = Label.new()
-	_xp_lbl.add_theme_font_size_override("font_size", 7)
+	_xp_lbl.visible = false
+	_xp_lbl.add_theme_font_size_override("font_size", 8)
 	_xp_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_ACCENT)
 	status_box.add_child(_xp_lbl)
 	_faction_lbl = Label.new()
-	_faction_lbl.add_theme_font_size_override("font_size", 7)
-	_faction_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_ACCENT)
+	_faction_lbl.add_theme_font_size_override("font_size", 8)
+	_faction_lbl.add_theme_color_override("font_color", Color("#A7D1C6"))
+	_faction_lbl.clip_text = true
+	_faction_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	status_box.add_child(_faction_lbl)
 
+	var btn_bar := HBoxContainer.new()
+	btn_bar.add_theme_constant_override("separation", 4)
+	btn_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hrow.add_child(btn_bar)
+
+	_world_btn = Button.new()
+	_world_btn.text = "世界图"
+	_world_btn.tooltip_text = "世界全景地图 [M]"
+	_world_btn.custom_minimum_size = Vector2(66.0, 26.0)
+	_world_btn.clip_text = true
+	_world_btn.add_theme_font_size_override("font_size", 8)
+	AppThemeScript.apply_btn_icon(_world_btn, AppThemeScript.ICON_WORLD_MAP, 13)
+	_world_btn.pressed.connect(_open_world_map)
+	btn_bar.add_child(_world_btn)
+
 	_save_btn = Button.new()
-	_save_btn.text = "存档" if PlatformUIScript.is_touch_ui() else "存档 [S]"
+	_save_btn.text = "存档"
+	_save_btn.tooltip_text = "存档与备份 [S]"
 	_save_btn.custom_minimum_size = Vector2(56.0, 26.0)
-	_save_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_save_btn.clip_text = true
+	_save_btn.add_theme_font_size_override("font_size", 8)
+	AppThemeScript.apply_btn_icon(_save_btn, AppThemeScript.ICON_SAVE, 13)
 	_save_btn.pressed.connect(_open_save_panel)
-	hrow.add_child(_save_btn)
+	btn_bar.add_child(_save_btn)
 
 	_set_btn = Button.new()
-	_set_btn.text = "设置" if PlatformUIScript.is_touch_ui() else "设置 [O]"
+	_set_btn.text = "设置"
+	_set_btn.tooltip_text = "显示/音频/操作设置 [O]"
 	_set_btn.custom_minimum_size = Vector2(56.0, 26.0)
-	_set_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_set_btn.clip_text = true
+	_set_btn.add_theme_font_size_override("font_size", 8)
+	AppThemeScript.apply_btn_icon(_set_btn, AppThemeScript.ICON_SETTINGS, 13)
 	_set_btn.pressed.connect(_open_settings)
-	hrow.add_child(_set_btn)
+	btn_bar.add_child(_set_btn)
 
 	# Lightweight tree edge drawing layer
 	_edge_layer = _EdgeLayer.new()
@@ -187,58 +270,219 @@ func _build_ui() -> void:
 		var btn := Button.new()
 		btn.position = rect.position
 		btn.size = rect.size
-		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.flat = true
+		var empty_sb := StyleBoxEmpty.new()
+		btn.add_theme_stylebox_override("normal", empty_sb)
+		btn.add_theme_stylebox_override("hover", empty_sb)
+		btn.add_theme_stylebox_override("pressed", empty_sb)
+		btn.add_theme_stylebox_override("focus", empty_sb)
 		btn.pressed.connect(func() -> void:
 			selected_node = cid
 			_start_contract(cid)
 		)
+		btn.mouse_entered.connect(func() -> void:
+			hovered_node = cid
+			_hover_target_node = cid
+			_update_hover_card_content(cid)
+		)
+		btn.mouse_exited.connect(func() -> void:
+			if hovered_node == cid:
+				hovered_node = 0
+		)
 		_node_layer.add_child(btn)
-		_node_buttons[cid] = btn
 
-	# Bottom status & endless bar
+		var marker := TextureRect.new()
+		marker.name = "MarkerIcon_%d" % cid
+		marker.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		marker.custom_minimum_size = Vector2(34.0, 34.0)
+		marker.size = Vector2(34.0, 34.0)
+		marker.position = Vector2((rect.size.x - 34.0) * 0.5, 0.0)
+		marker.pivot_offset = Vector2(17.0, 17.0)
+		marker.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		marker.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn.add_child(marker)
+
+		var plate := PanelContainer.new()
+		plate.position = Vector2((rect.size.x - 96.0) * 0.5, 34.0)
+		plate.size = Vector2(96.0, 22.0)
+		plate.clip_contents = true
+		plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var psb := AppThemeScript.make_panel_style(Color(0.08, 0.06, 0.10, 0.84), Color("#8C7248"), 1, 2)
+		psb.content_margin_left = 4.0
+		psb.content_margin_right = 4.0
+		psb.content_margin_top = 1.0
+		psb.content_margin_bottom = 1.0
+		plate.add_theme_stylebox_override("panel", psb)
+		btn.add_child(plate)
+
+		var pv := VBoxContainer.new()
+		pv.add_theme_constant_override("separation", 0)
+		pv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		plate.add_child(pv)
+
+		var nlbl := Label.new()
+		nlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		nlbl.clip_text = true
+		nlbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		nlbl.add_theme_font_size_override("font_size", 8)
+		nlbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
+		nlbl.add_theme_constant_override("shadow_offset_y", 1)
+		nlbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pv.add_child(nlbl)
+
+		var slbl := Label.new()
+		slbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		slbl.add_theme_font_size_override("font_size", 7)
+		slbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
+		slbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pv.add_child(slbl)
+
+		_node_buttons[cid] = btn
+		_node_marker_rects[cid] = marker
+		_node_name_labels[cid] = nlbl
+		_node_star_labels[cid] = slbl
+		_node_plates[cid] = plate
+		_node_scales[cid] = 1.0
+
+	# Floating hover description card (animates open when hovering a scroll/banner marker)
+	_hover_card = PanelContainer.new()
+	_hover_card.name = "NodeHoverCard"
+	_hover_card.custom_minimum_size = Vector2(228.0, 0.0)
+	_hover_card.size = Vector2(228.0, 98.0)
+	_hover_card.clip_contents = true
+	_hover_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hover_card.visible = false
+	AppThemeScript.apply_panel_frame(_hover_card, AppThemeScript.BORDER_GOLD)
+	add_child(_hover_card)
+	var hcv := VBoxContainer.new()
+	hcv.custom_minimum_size = Vector2(212.0, 0.0)
+	hcv.add_theme_constant_override("separation", 2)
+	hcv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hover_card.add_child(hcv)
+	_hover_title_lbl = Label.new()
+	_hover_title_lbl.add_theme_font_size_override("font_size", 9)
+	_hover_title_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
+	_hover_title_lbl.clip_text = true
+	_hover_title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hcv.add_child(_hover_title_lbl)
+	_hover_meta_lbl = Label.new()
+	_hover_meta_lbl.add_theme_font_size_override("font_size", 8)
+	_hover_meta_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_ACCENT)
+	_hover_meta_lbl.clip_text = true
+	_hover_meta_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hcv.add_child(_hover_meta_lbl)
+	_hover_story_lbl = Label.new()
+	_hover_story_lbl.custom_minimum_size = Vector2(212.0, 0.0)
+	_hover_story_lbl.add_theme_font_size_override("font_size", 8)
+	_hover_story_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_BODY)
+	_hover_story_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hover_story_lbl.clip_text = false
+	_hover_story_lbl.max_lines_visible = -1
+	_hover_story_lbl.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	_hover_story_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_hover_story_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hcv.add_child(_hover_story_lbl)
+	_hover_hint_lbl = Label.new()
+	_hover_hint_lbl.add_theme_font_size_override("font_size", 7)
+	_hover_hint_lbl.add_theme_color_override("font_color", AppThemeScript.BORDER_GOLD)
+	_hover_hint_lbl.text = "点击展开准备页面与完整公开情报"
+	_hover_hint_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hcv.add_child(_hover_hint_lbl)
+
+	# Unified forged-iron bottom command dock (68px height)
+	_endless_card_normal = AppThemeScript.make_tex_style(AppThemeScript.HUD_CARD_NORMAL_TEX, 5, 8.0, 4.0, 8.0, 4.0, true)
+	_endless_card_locked = AppThemeScript.make_tex_style(AppThemeScript.HUD_CARD_LOCKED_TEX, 5, 8.0, 4.0, 8.0, 4.0, true)
+
+	_bottom_dock = PanelContainer.new()
+	_bottom_dock.name = "BottomCommandDock"
+	_bottom_dock.position = Vector2(0.0, VIEW_H - 68.0)
+	_bottom_dock.size = Vector2(VIEW_W, 68.0)
+	_bottom_dock.clip_contents = true
+	AppThemeScript.apply_panel_frame(_bottom_dock, AppThemeScript.BORDER_GOLD)
+	add_child(_bottom_dock)
+
+	var dock_v := VBoxContainer.new()
+	dock_v.add_theme_constant_override("separation", 3)
+	_bottom_dock.add_child(dock_v)
+
+	var dock_top := HBoxContainer.new()
+	dock_top.add_theme_constant_override("separation", 8)
+	dock_top.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	dock_v.add_child(dock_top)
+
+	var dock_left := VBoxContainer.new()
+	dock_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dock_left.add_theme_constant_override("separation", 3)
+	dock_top.add_child(dock_left)
+
+	var sel_row := HBoxContainer.new()
+	sel_row.add_theme_constant_override("separation", 4)
+	dock_left.add_child(sel_row)
+	var sel_icon_tex := AppThemeScript.make_hud_icon(AppThemeScript.ICON_SCROLL)
+	if sel_icon_tex != null:
+		var sel_icon := TextureRect.new()
+		sel_icon.texture = sel_icon_tex
+		sel_icon.custom_minimum_size = Vector2(12.0, 12.0)
+		sel_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		sel_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		sel_icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		sel_row.add_child(sel_icon)
 	_selected_hint_lbl = Label.new()
-	_selected_hint_lbl.position = Vector2(30.0, 278.0)
-	_selected_hint_lbl.size = Vector2(390.0, 16.0)
-	_selected_hint_lbl.add_theme_font_size_override("font_size", 7)
-	add_child(_selected_hint_lbl)
+	_selected_hint_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_selected_hint_lbl.clip_text = true
+	_selected_hint_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_selected_hint_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
+	_selected_hint_lbl.add_theme_font_size_override("font_size", 8)
+	sel_row.add_child(_selected_hint_lbl)
 
 	_favor_box = HBoxContainer.new()
-	_favor_box.position = Vector2(30.0, 298.0)
-	_favor_box.size = Vector2(390.0, 20.0)
-	_favor_box.add_theme_constant_override("separation", 10)
-	add_child(_favor_box)
+	_favor_box.add_theme_constant_override("separation", 6)
+	dock_left.add_child(_favor_box)
 
 	_endless_btn = Button.new()
-	_endless_btn.position = Vector2(430.0, 294.0)
-	_endless_btn.size = Vector2(180.0, 30.0)
+	_endless_btn.custom_minimum_size = Vector2(164.0, 34.0)
+	_endless_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_endless_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_endless_btn.clip_text = true
+	_endless_btn.add_theme_font_size_override("font_size", 8)
+	AppThemeScript.apply_btn_icon(_endless_btn, AppThemeScript.ICON_ENDLESS, 14)
 	_endless_btn.pressed.connect(_start_endless)
-	add_child(_endless_btn)
+	dock_top.add_child(_endless_btn)
 
-	_msg_lbl = Label.new()
-	_msg_lbl.position = Vector2(330.0, 326.0)
-	_msg_lbl.size = Vector2(290.0, 14.0)
-	_msg_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_RED)
-	_msg_lbl.add_theme_font_size_override("font_size", 8)
-	add_child(_msg_lbl)
+	var dock_foot := HBoxContainer.new()
+	dock_foot.add_theme_constant_override("separation", 6)
+	dock_v.add_child(dock_foot)
 
 	_footer_lbl = Label.new()
-	_footer_lbl.position = Vector2(30.0, 338.0)
-	_footer_lbl.size = Vector2(580.0, 16.0)
-	_footer_lbl.add_theme_color_override("font_color", Color("#6B6B6B"))
+	_footer_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_footer_lbl.clip_text = true
+	_footer_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_footer_lbl.add_theme_color_override("font_color", Color("#9A90A6"))
+	_footer_lbl.add_theme_font_size_override("font_size", 8)
 	_update_footer_text()
-	add_child(_footer_lbl)
+	dock_foot.add_child(_footer_lbl)
+
+	_msg_lbl = Label.new()
+	_msg_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_msg_lbl.custom_minimum_size = Vector2(140.0, 0.0)
+	_msg_lbl.clip_text = true
+	_msg_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_RED)
+	_msg_lbl.add_theme_font_size_override("font_size", 8)
+	dock_foot.add_child(_msg_lbl)
 
 	_build_save_modal()
+	_build_world_map_modal()
 
 
 func _update_footer_text() -> void:
 	if _footer_lbl == null:
 		return
 	if PlatformUIScript.is_touch_ui():
-		_footer_lbl.text = "点击委托节点出征 · 顶部可管理存档与设置 · 通关终局解锁无尽悬赏 · 返回键退出"
+		_footer_lbl.text = "点击节点出征 · 蓝虚线为可选支线 · 顶部可查世界图/存档/设置 · 返回键退出"
 	else:
-		_footer_lbl.text = "1-5 选择 · 方向键选中 · Enter 出征 · E 无尽 · S 存档/备份 · O 设置 · Esc 退出" + (" · F3 地图编辑器（调试）" if (OS.is_debug_build() and not PlatformUIScript.is_android()) else "")
+		_footer_lbl.text = "1-7 选择 · 方向键选中 · Enter 出征 · M 世界图 · E 无尽 · S 存档 · O 设置 · Esc 退出" + (" · F3 编辑器" if (OS.is_debug_build() and not PlatformUIScript.is_android()) else "")
 
 
 func _build_save_modal() -> void:
@@ -255,7 +499,7 @@ func _build_save_modal() -> void:
 	_save_panel = PanelContainer.new()
 	_save_panel.position = Vector2(56.0, 68.0)
 	_save_panel.size = Vector2(528.0, 242.0)
-	_save_panel.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(Color(0.06, 0.05, 0.09, 0.99), AppThemeScript.BORDER_GOLD, 2))
+	AppThemeScript.apply_panel_frame(_save_panel, AppThemeScript.BORDER_GOLD)
 	_save_overlay.add_child(_save_panel)
 
 	var margin := MarginContainer.new()
@@ -365,10 +609,164 @@ func _build_save_modal() -> void:
 	foot.add_child(close_btn)
 
 
+func _build_world_map_modal() -> void:
+	_world_overlay = Control.new()
+	_world_overlay.name = "WorldMapOverlay"
+	_world_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_world_overlay.visible = false
+	add_child(_world_overlay)
+
+	var dim := ColorRect.new()
+	dim.color = Color(0.0, 0.0, 0.0, 0.72)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_world_overlay.add_child(dim)
+
+	_world_panel = PanelContainer.new()
+	_world_panel.position = Vector2(24.0, 18.0)
+	_world_panel.size = Vector2(592.0, 324.0)
+	AppThemeScript.apply_panel_frame(_world_panel, AppThemeScript.BORDER_GOLD)
+	_world_overlay.add_child(_world_panel)
+
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 8)
+	margin.add_theme_constant_override("margin_right", 8)
+	margin.add_theme_constant_override("margin_top", 6)
+	margin.add_theme_constant_override("margin_bottom", 6)
+	_world_panel.add_child(margin)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 5)
+	margin.add_child(box)
+
+	var hdr := HBoxContainer.new()
+	box.add_child(hdr)
+	var title := Label.new()
+	title.text = "《灰港契约：雾潮纪元》次大陆全景 ｜ 比例尺 1 : 5,000,000"
+	title.add_theme_font_size_override("font_size", 11)
+	title.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr.add_child(title)
+	var close_btn := Button.new()
+	close_btn.text = "关闭"
+	close_btn.custom_minimum_size = Vector2(56.0, 22.0)
+	close_btn.pressed.connect(_close_world_map)
+	hdr.add_child(close_btn)
+
+	var map_frame := Control.new()
+	map_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	map_frame.clip_contents = true
+	box.add_child(map_frame)
+
+	var world_tex := AppThemeScript.load_ui_texture(WORLD_BG_PATH)
+	if world_tex != null:
+		var world_img := TextureRect.new()
+		world_img.name = "WorldMapTexture"
+		world_img.texture = world_tex
+		world_img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		world_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		world_img.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		map_frame.add_child(world_img)
+
+	var note := Label.new()
+	note.text = "▶ 当前已开放：第 1 章《灰港魂账》（灰港—雾沼 30×17 km 战区） ｜ 第 2–10 章规划中"
+	note.add_theme_font_size_override("font_size", 9)
+	note.add_theme_color_override("font_color", AppThemeScript.TEXT_ACCENT)
+	box.add_child(note)
+
+
+func _open_world_map() -> void:
+	_play_ui("ui_panel_open")
+	save_panel_open = false
+	save_confirm = ""
+	if _save_overlay != null:
+		_save_overlay.visible = false
+	world_map_open = true
+	if _world_overlay != null:
+		_world_overlay.visible = true
+
+
+func _close_world_map() -> void:
+	if not world_map_open:
+		return
+	_play_ui("ui_panel_close")
+	world_map_open = false
+	if _world_overlay != null:
+		_world_overlay.visible = false
+
+
 func _move_modals_to_front() -> void:
-	for modal in [settings_panel, origin_panel, expedition_panel]:
+	for modal in [_hover_card, _world_overlay, settings_panel, origin_panel, expedition_panel]:
 		if modal != null:
 			move_child(modal, get_child_count() - 1)
+
+
+func _process(delta: float) -> void:
+	for cid in _node_marker_rects:
+		var marker: TextureRect = _node_marker_rects[cid]
+		var is_active := int(cid) == hovered_node or (hovered_node == 0 and int(cid) == selected_node)
+		var target_sc := 1.16 if int(cid) == hovered_node else (1.06 if is_active else 1.0)
+		var cur_sc := lerpf(float(_node_scales.get(cid, 1.0)), target_sc, minf(1.0, delta * 12.0))
+		_node_scales[cid] = cur_sc
+		marker.scale = Vector2(cur_sc, cur_sc)
+	var modal_busy: bool = world_map_open or save_panel_open or (settings_panel != null and settings_panel.visible) or (origin_panel != null and origin_panel.visible) or (expedition_panel != null and expedition_panel.visible)
+	var want_card: bool = hovered_node > 0 and not modal_busy
+	_hover_anim = clampf(_hover_anim + (delta * 8.0 if want_card else -delta * 10.0), 0.0, 1.0)
+	if _hover_card != null:
+		if _hover_anim <= 0.01:
+			_hover_card.visible = false
+		else:
+			_hover_card.visible = true
+			var e := 1.0 - pow(1.0 - _hover_anim, 3.0)
+			_hover_card.modulate = Color(1.0, 1.0, 1.0, e)
+			_hover_card.size = Vector2(228.0, lerpf(32.0, 98.0, e))
+			_position_hover_card(_hover_target_node)
+
+
+func _update_hover_card_content(cid: int) -> void:
+	if _hover_card == null or cid <= 0:
+		return
+	var info := GameState.expedition_info(cid)
+	if info.is_empty():
+		return
+	var is_opt := bool(info.get("optional", false))
+	var unlocked := GameState.is_contract_unlocked(cid)
+	var cleared := bool(info.get("cleared", false))
+	var stars := int(info.get("stars", 0))
+	var tag := "[支线]" if is_opt else "[主线]"
+	var star_txt := "★".repeat(stars) + "☆".repeat(maxi(0, 3 - stars))
+	_hover_title_lbl.text = "%s %s  %s" % [tag, String(info.get("title", "")), star_txt]
+	_hover_meta_lbl.text = "%s · %d波 · 起始%d金 · 基地%d" % [
+		String(info.get("map_name", "")), int(info.get("waves", 0)), int(info.get("starting_gold", 0)), int(info.get("base_hp", 20))
+	]
+	if cleared:
+		_hover_story_lbl.text = "【已通关·完整卷宗已解锁】" + _truncate(String(info.get("story_full_cn", "")), 46)
+	elif unlocked:
+		_hover_story_lbl.text = "【预告】" + _truncate(String(info.get("story_preview_cn", "")), 52)
+	else:
+		_hover_story_lbl.text = "未解锁（前置：%s）\n" % _requires_text(GameState.campaign_node(cid)) + _truncate(String(info.get("story_preview_cn", "")), 40)
+	_hover_hint_lbl.text = "点击打开出征准备与全部公开情报" if unlocked else "完成前置委托后可出征"
+	_position_hover_card(cid)
+
+
+func _position_hover_card(cid: int) -> void:
+	if _hover_card == null or cid <= 0:
+		return
+	var vp := PlatformUIScript.viewport_size(self)
+	var safe := PlatformUIScript.safe_margins(self)
+	var sl := float(safe["left"])
+	var st := float(safe["top"])
+	var sr := float(safe["right"])
+	var sb := float(safe["bottom"])
+	var nrect := _node_rect(cid)
+	var world_rect := Rect2(_node_layer.position + nrect.position, nrect.size)
+	var cw := maxf(_hover_card.size.x, _hover_card.get_combined_minimum_size().x)
+	var ch := maxf(98.0, maxf(_hover_card.size.y, _hover_card.get_combined_minimum_size().y))
+	var px := world_rect.end.x + 6.0
+	if px + cw > vp.x - sr - 8.0:
+		px = world_rect.position.x - cw - 6.0
+	px = clampf(px, sl + 8.0, maxf(sl + 8.0, vp.x - sr - cw - 8.0))
+	var py := clampf(world_rect.position.y - 10.0, st + 54.0, maxf(st + 54.0, vp.y - sb - 72.0 - ch))
+	_hover_card.position = Vector2(px, py)
 
 
 func queue_redraw_compat() -> void:
@@ -378,31 +776,64 @@ func queue_redraw_compat() -> void:
 func _refresh_ui() -> void:
 	if _origin_lbl == null:
 		return
-	_origin_lbl.text = "旧职：%s · 凯尔 Lv.%d" % [GameState.origin_name(), GameState.hero_level]
+	_origin_lbl.text = "旧职：%s · 凯尔 Lv.%d (%d/%d)" % [GameState.origin_name(), GameState.hero_level, GameState.hero_xp, GameState.hero_xp_to_next()]
 	_xp_lbl.text = "XP %d/%d" % [GameState.hero_xp, GameState.hero_xp_to_next()]
 	_faction_lbl.text = _faction_line()
 	_msg_lbl.text = message
 
 	for cid in _node_buttons:
+		var cid_i := int(cid)
 		var btn: Button = _node_buttons[cid]
-		var node := GameState.campaign_node(int(cid))
-		var level: Dictionary = levels_by_id.get(int(cid), {})
-		var unlocked := GameState.is_contract_unlocked(int(cid))
-		var stars := GameState.star_for(int(cid))
-		var selected := int(cid) == selected_node
+		var marker: TextureRect = _node_marker_rects[cid]
+		var nlbl: Label = _node_name_labels[cid]
+		var slbl: Label = _node_star_labels[cid]
+		var plate: PanelContainer = _node_plates[cid]
+		var node := GameState.campaign_node(cid_i)
+		var level: Dictionary = levels_by_id.get(cid_i, {})
+		var unlocked := GameState.is_contract_unlocked(cid_i)
+		var stars := GameState.star_for(cid_i)
+		var cleared := stars > 0
+		var selected := cid_i == selected_node
 		var title := String(node.get("title_cn", ""))
 		if title == "":
-			title = String(level.get("name_cn", level.get("name", "委托 %d" % int(cid))))
+			title = String(level.get("name_cn", level.get("name", "委托 %d" % cid_i)))
+		var is_opt := bool(node.get("optional", false))
+		var is_boss := cid_i == 5 or int(node.get("tier", 1)) >= 3
+		var marker_idx := AppThemeScript.MARKER_SCROLL_LOCKED
+		if unlocked:
+			if is_boss:
+				marker_idx = AppThemeScript.MARKER_BANNER_BOSS
+			elif is_opt:
+				marker_idx = AppThemeScript.MARKER_BANNER_OPT_DONE if cleared else AppThemeScript.MARKER_BANNER_OPT_OPEN
+			else:
+				marker_idx = AppThemeScript.MARKER_SCROLL_DONE if cleared else AppThemeScript.MARKER_SCROLL_OPEN
+		marker.texture = AppThemeScript.make_campaign_marker(marker_idx)
+		marker.modulate = Color.WHITE if unlocked else Color(0.82, 0.80, 0.86, 0.90)
+		var border := Color("#4C4758")
+		if selected:
+			border = Color("#F5D46B")
+		elif unlocked and is_boss:
+			border = Color("#C85A4A")
+		elif unlocked and is_opt:
+			border = Color("#5FA8A0")
+		elif unlocked and cleared:
+			border = Color("#C49A45")
+		elif unlocked:
+			border = Color("#8C7248")
+		var psb := AppThemeScript.make_panel_style(Color(0.08, 0.06, 0.10, 0.86), border, 2 if selected else 1, 2)
+		psb.content_margin_left = 4.0
+		psb.content_margin_right = 4.0
+		psb.content_margin_top = 1.0
+		psb.content_margin_bottom = 1.0
+		plate.add_theme_stylebox_override("panel", psb)
+		nlbl.text = title
+		var title_col := Color("#8B8596") if not unlocked else (Color("#B7ECE4") if is_opt else Color("#F2E4C2"))
+		nlbl.add_theme_color_override("font_color", title_col)
 		var star_text := "★".repeat(stars) + "☆".repeat(maxi(0, 3 - stars))
-		var tier := int(node.get("tier", 1))
-		var status := "T%d·完成" % tier if stars > 0 else ("T%d·可接" % tier if unlocked else "T%d·需 %s" % [tier, _requires_text(node)])
-		var brief := _truncate(String(level.get("brief_cn", level.get("brief", ""))), 18)
-		btn.text = "%s\n发布：%s\n%s  %s\n%s" % [title, _issuer_text(node), star_text, status, brief]
+		slbl.text = (star_text if cleared else ("支线可选" if is_opt else "主线可接")) if unlocked else "未解锁"
+		var sub_col := Color("#F5D46B") if cleared else (Color("#76C8BF") if (unlocked and is_opt) else (Color("#C2B496") if unlocked else Color("#6C6678")))
+		slbl.add_theme_color_override("font_color", sub_col)
 		btn.disabled = false
-		var border := Color("#F0C75E") if selected else (AppThemeScript.TEXT_BLUE if stars > 0 else AppThemeScript.BORDER_MUTED)
-		var bg := AppThemeScript.BG_PANEL if unlocked else Color("#121019")
-		btn.add_theme_stylebox_override("normal", AppThemeScript.make_button_style(bg, border, 2 if selected else 1))
-		btn.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD if unlocked else Color("#6B6B6B"))
 
 	var sel_node := GameState.campaign_node(selected_node)
 	_selected_hint_lbl.text = "" if sel_node.is_empty() else "选中：%s · 发布：%s · 前置：%s" % [
@@ -413,19 +844,28 @@ func _refresh_ui() -> void:
 		c.queue_free()
 	var guild_ids: Array = GameState.game_data.guild_order if GameState.game_data != null else ["iron", "verdant", "arcane"]
 	for gid in guild_ids:
+		var gstr := String(gid)
+		var pill := PanelContainer.new()
+		var g_sb := AppThemeScript.make_panel_style(Color(0.06, 0.05, 0.09, 0.80), Color("#6E5D46"), 1, 2)
+		g_sb.content_margin_left = 5.0
+		g_sb.content_margin_right = 5.0
+		g_sb.content_margin_top = 1.0
+		g_sb.content_margin_bottom = 1.0
+		pill.add_theme_stylebox_override("panel", g_sb)
 		var lbl := Label.new()
-		lbl.text = "%s Lv.%d %d/%d" % [GameState.guild_short_name(String(gid)), GameState.favor_level(String(gid)), int(GameState.guild_favor.get(String(gid), 0)), GameState.favor_next_threshold(String(gid))]
-		lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_BLUE)
-		lbl.add_theme_font_size_override("font_size", 7)
-		_favor_box.add_child(lbl)
+		lbl.text = "%s Lv.%d  %d/%d" % [GameState.guild_short_name(gstr), GameState.favor_level(gstr), int(GameState.guild_favor.get(gstr, 0)), GameState.favor_next_threshold(gstr)]
+		lbl.add_theme_color_override("font_color", Color("#DFD2B5"))
+		lbl.add_theme_font_size_override("font_size", 8)
+		pill.add_child(lbl)
+		_favor_box.add_child(pill)
 
 	var best := GameState.best_endless
-	var detail := ("最佳 %d 分 / %d 波" % [int(best.get("score", 0)), int(best.get("waves", 0))]) if GameState.endless_unlocked else "通关终局后解锁"
+	var detail := ("最佳 %d 分 · %d 波" % [int(best.get("score", 0)), int(best.get("waves", 0))]) if GameState.endless_unlocked else "通关终局后解锁"
 	_endless_btn.text = "无尽悬赏 [E]\n%s" % detail
-	_endless_btn.add_theme_stylebox_override("normal", AppThemeScript.make_button_style(
-		AppThemeScript.BG_PANEL if GameState.endless_unlocked else Color("#121019"),
-		AppThemeScript.TEXT_BLUE if GameState.endless_unlocked else Color("#2A2635"), 1
-	))
+	var e_style: StyleBox = _endless_card_normal if GameState.endless_unlocked else _endless_card_locked
+	if e_style != null:
+		_endless_btn.add_theme_stylebox_override("normal", e_style)
+	_endless_btn.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD if GameState.endless_unlocked else Color("#8A8498"))
 	_edge_layer.queue_redraw()
 
 
@@ -584,6 +1024,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if origin_panel.visible or expedition_panel.visible or settings_panel.visible:
 		return
+	if world_map_open:
+		if event.keycode == KEY_ESCAPE or event.keycode == KEY_M:
+			_close_world_map()
+		return
 	if save_panel_open:
 		if event.keycode == KEY_ESCAPE:
 			save_panel_open = false
@@ -591,11 +1035,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_save_overlay.visible = false
 		return
 	match event.keycode:
-		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
+		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7:
 			var index: int = event.keycode - KEY_1
 			if index >= 0 and index < contract_ids.size():
 				selected_node = int(contract_ids[index])
 				_start_contract(int(contract_ids[index]))
+		KEY_M:
+			_open_world_map()
 		KEY_LEFT, KEY_UP:
 			_move_selection(-1)
 		KEY_RIGHT, KEY_DOWN:
@@ -636,31 +1082,33 @@ func _relayout() -> void:
 	var sb := float(safe["bottom"])
 	var usable_w := maxf(VIEW_W - 20.0, vp.x - sl - sr)
 	_header.position = Vector2(sl, st)
-	_header.size = Vector2(usable_w, 62.0)
+	_header.size = Vector2(usable_w, 50.0)
+	var foot_h := 68.0
+	var foot_y := vp.y - sb
+	if _bottom_dock != null:
+		_bottom_dock.position = Vector2(sl, foot_y - foot_h)
+		_bottom_dock.size = Vector2(usable_w, foot_h)
+	var mid_h := maxf(220.0, foot_y - foot_h - (st + 50.0))
 	var tree_x := sl + (usable_w - VIEW_W) * 0.5
-	var tree_y := st + (vp.y - st - sb - VIEW_H) * 0.5
+	var tree_y := st + 50.0 + (mid_h - 220.0) * 0.5 - 50.0
 	_edge_layer.position = Vector2(tree_x, tree_y)
 	_node_layer.position = Vector2(tree_x, tree_y)
-	var foot_y := vp.y - sb
-	_selected_hint_lbl.position = Vector2(sl + 30.0, foot_y - 82.0)
-	_selected_hint_lbl.size = Vector2(maxf(280.0, usable_w - 230.0), 16.0)
-	_favor_box.position = Vector2(sl + 30.0, foot_y - 62.0)
-	_favor_box.size = Vector2(maxf(280.0, usable_w - 230.0), 20.0)
-	_endless_btn.position = Vector2(sl + usable_w - 210.0, foot_y - 66.0)
-	_endless_btn.size = Vector2(180.0, 30.0)
-	_msg_lbl.position = Vector2(sl + usable_w - 320.0, foot_y - 34.0)
-	_msg_lbl.size = Vector2(290.0, 14.0)
-	_footer_lbl.position = Vector2(sl + 30.0, foot_y - 22.0)
-	_footer_lbl.size = Vector2(maxf(320.0, usable_w - 60.0), 16.0)
 	if _save_panel != null:
 		var sw := minf(528.0, usable_w - 24.0)
 		var sh := minf(242.0, vp.y - st - sb - 24.0)
 		_save_panel.size = Vector2(sw, sh)
 		_save_panel.position = Vector2(sl + (usable_w - sw) * 0.5, st + (vp.y - st - sb - sh) * 0.5)
+	if _world_panel != null:
+		var ww := minf(592.0, usable_w - 16.0)
+		var wh := minf(324.0, vp.y - st - sb - 16.0)
+		_world_panel.size = Vector2(ww, wh)
+		_world_panel.position = Vector2(sl + (usable_w - ww) * 0.5, st + (vp.y - st - sb - wh) * 0.5)
+	if _world_btn != null:
+		_world_btn.text = "世界图"
 	if _save_btn != null:
-		_save_btn.text = "存档" if PlatformUIScript.is_touch_ui() else "存档 [S]"
+		_save_btn.text = "存档"
 	if _set_btn != null:
-		_set_btn.text = "设置" if PlatformUIScript.is_touch_ui() else "设置 [O]"
+		_set_btn.text = "设置"
 	_update_footer_text()
 
 
@@ -679,6 +1127,9 @@ func _handle_back_request() -> void:
 	if origin_panel.visible:
 		if origin_panel.allow_cancel:
 			origin_panel.close()
+		return
+	if world_map_open:
+		_close_world_map()
 		return
 	if save_panel_open:
 		save_panel_open = false
@@ -775,12 +1226,20 @@ class _EdgeLayer extends Control:
 		for edge in GameState.game_data.campaign_edges:
 			var from_id := int(edge[0])
 			var to_id := int(edge[1])
+			var from_node := GameState.campaign_node(from_id)
+			var to_node := GameState.campaign_node(to_id)
+			var is_opt := bool(from_node.get("optional", false)) or bool(to_node.get("optional", false))
 			var from_rect: Rect2 = owner_select._node_rect(from_id)
 			var to_rect: Rect2 = owner_select._node_rect(to_id)
-			var start := from_rect.position + Vector2(from_rect.size.x, from_rect.size.y * 0.5)
-			var finish := to_rect.position + Vector2(0.0, to_rect.size.y * 0.5)
-			var color := Color("#D9A441") if (GameState.star_for(from_id) > 0 and GameState.star_for(to_id) > 0) else Color("#4A4658")
-			draw_line(start, finish, color, 1.5)
+			var start := from_rect.position + Vector2(from_rect.size.x * 0.5, 18.0)
+			var finish := to_rect.position + Vector2(to_rect.size.x * 0.5, 18.0)
+			if is_opt:
+				var ocol := Color("#69B8B2") if GameState.star_for(from_id) > 0 else Color("#4A6668")
+				draw_dashed_line(start, finish, ocol, 1.8, 5.0)
+			else:
+				var color := Color("#D9A441") if (GameState.star_for(from_id) > 0 and GameState.star_for(to_id) > 0) else Color("#8A7658")
+				draw_line(start, finish, Color(0.06, 0.04, 0.07, 0.78), 4.0)
+				draw_line(start, finish, color, 2.0)
 
 
 func _audio() -> Node:

@@ -8,9 +8,23 @@
       "issuer_type": "origin_guild",
       "issuer_id": "",
       "tier": 1,
-      "title_cn": "旧职工会：界田血税",
-      "x": 40,
-      "y": 84
+      "sort_order": 1,
+      "title_cn": "1-1 界田血税",
+      "x": 16,
+      "y": 82
+    },
+    {
+      "id": 6,
+      "path": "res://data/levels/level_06.json",
+      "requires": [1],
+      "issuer_type": "origin_guild",
+      "issuer_id": "",
+      "optional": true,
+      "tier": 1,
+      "sort_order": 2,
+      "title_cn": "1-2S 巷尾旧友",
+      "x": 16,
+      "y": 168
     },
     {
       "id": 2,
@@ -19,9 +33,26 @@
       "issuer_type": "origin_guild",
       "issuer_id": "",
       "tier": 1,
-      "title_cn": "旧职工会：雾驿断踪",
-      "x": 40,
-      "y": 178
+      "sort_order": 3,
+      "title_cn": "1-2 雾驿断踪",
+      "x": 174,
+      "y": 128
+    },
+    {
+      "id": 7,
+      "path": "res://data/levels/level_07.json",
+      "requires": [2],
+      "issuer_type": "other_guild",
+      "issuer_id": "",
+      "optional": true,
+      "bonus_for_node": 5,
+      "bonus_gold": 25,
+      "bonus_text_cn": "夜袭黑仓截断补给：终局起始金 +25",
+      "tier": 2,
+      "sort_order": 4,
+      "title_cn": "1-3S 夜袭黑仓",
+      "x": 332,
+      "y": 66
     },
     {
       "id": 3,
@@ -30,9 +61,10 @@
       "issuer_type": "other_guild",
       "issuer_id": "",
       "tier": 2,
-      "title_cn": "协会委托：沉沼血猎",
-      "x": 236,
-      "y": 96
+      "sort_order": 5,
+      "title_cn": "1-3A 沉沼血猎",
+      "x": 332,
+      "y": 136
     },
     {
       "id": 4,
@@ -42,8 +74,9 @@
       "issuer_id": "",
       "allowed_patrons": ["crown", "freeports"],
       "tier": 2,
-      "title_cn": "港廷委托：魂账堤道",
-      "x": 236,
+      "sort_order": 6,
+      "title_cn": "1-3B 魂账堤道",
+      "x": 332,
       "y": 206
     },
     {
@@ -53,17 +86,21 @@
       "issuer_type": "origin_guild",
       "issuer_id": "",
       "tier": 3,
-      "title_cn": "第一幕终局：外环魂契清算",
-      "x": 442,
-      "y": 146
+      "sort_order": 7,
+      "title_cn": "1-4 外环清算",
+      "x": 490,
+      "y": 136
     }
   ],
   "edges": [
+    [1, 6],
     [1, 2],
+    [2, 7],
     [2, 3],
     [2, 4],
     [3, 5],
-    [4, 5]
+    [4, 5],
+    [7, 5]
   ],
   "unlock_guilds": [
     {"after_node": 2, "guild": "verdant"},

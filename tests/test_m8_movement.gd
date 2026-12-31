@@ -18,6 +18,7 @@ func _initialize() -> void:
 	_test_group_move(data, level)
 	_test_front_back(data, level)
 	_test_narrow_bridge(data)
+	_test_no_backward_start_and_no_180_flip(data, level)
 	if failures == 0:
 		print("M8 MOVEMENT TESTS PASS")
 		quit(0)
@@ -151,3 +152,53 @@ func _test_front_back(data: GameData, level: Dictionary) -> void:
 	var catapult_slot: Dictionary = slots.get(catapult_id, {})
 	_check(int(archer_slot.get("row", -1)) > 0, "archer is behind the first row")
 	_check(int(catapult_slot.get("row", -1)) >= int(archer_slot.get("row", 0)), "catapult is at least as far back as the archer")
+
+
+func _test_no_backward_start_and_no_180_flip(data: GameData, level: Dictionary) -> void:
+	var sim := _make_sim(data, level)
+	for def_id in ["swordsman", "swordsman", "archer", "mage"]:
+		_spawn(sim, def_id)
+	for i in range(6):
+		sim.tick()
+	var ids: Array = []
+	var avg_x_start := 0.0
+	for u in sim.units:
+		ids.append(u.id)
+		avg_x_start += u.pos.x
+	avg_x_start /= float(sim.units.size())
+	sim.queue_move_squad(ids, Vector2(760, 450))
+	sim.tick()
+	var prev_avg_x := 0.0
+	for u in sim.units:
+		prev_avg_x += u.pos.x
+	prev_avg_x /= float(sim.units.size())
+	var backward := false
+	for i in range(10):
+		sim.tick()
+		var avg_x := 0.0
+		for u in sim.units:
+			avg_x += u.pos.x
+		avg_x /= float(sim.units.size())
+		if avg_x + 0.5 < avg_x_start:
+			backward = true
+		prev_avg_x = avg_x
+	_check(not backward, "squad average x does not pull backward on move start")
+
+	var sq = sim.squad_controller.states.values()[0] if not sim.squad_controller.states.is_empty() else null
+	if sq != null:
+		var fwd: Vector2 = sq.forward
+		var slots: Array = sim.squad_controller._terminal_slots(sq, sim.units)
+		var front_sum := Vector2.ZERO
+		var front_n := 0
+		var back_sum := Vector2.ZERO
+		var back_n := 0
+		for s in slots:
+			if int(s.get("row", 0)) == 0:
+				front_sum += Vector2(s.get("world", Vector2.ZERO))
+				front_n += 1
+			else:
+				back_sum += Vector2(s.get("world", Vector2.ZERO))
+				back_n += 1
+		if front_n > 0 and back_n > 0:
+			var facing := (front_sum / float(front_n)) - (back_sum / float(back_n))
+			_check(facing.dot(fwd) > -0.1, "terminal formation never flips 180 degrees against forward")

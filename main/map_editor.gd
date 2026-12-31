@@ -4,11 +4,16 @@ const AppThemeScript := preload("res://ui/theme/app_theme.gd")
 const TerrainDefsScript := preload("res://sim/terrain_defs.gd")
 const MapRendererScript := preload("res://view/map_renderer.gd")
 
+enum EditMode { TERRAIN, ROUTE }
+
 const VIEW_W := 640.0
 const VIEW_H := 360.0
 const TOP_H := 32.0
-const WORLD_RECT := Rect2(0.0, TOP_H, 446.0, VIEW_H - TOP_H)
-const PANEL_RECT := Rect2(448.0, TOP_H, 192.0, VIEW_H - TOP_H)
+const BOTTOM_H := 20.0
+const PANEL_W := 208.0
+const DEFAULT_CP_RADIUS := 85.0
+const MIN_CP_RADIUS := 35.0
+const MAX_CP_RADIUS := 180.0
 
 var map: MapData
 var terrain_defs: RefCounted
@@ -19,8 +24,13 @@ var validation_errors: Array = []
 var palette: Array = []
 var selected_terrain: String = "."
 var brush_size: int = 1
+var edit_mode: int = EditMode.TERRAIN
+var selected_enemy_spawn_id: String = ""
+var selected_checkpoint_index: int = -1
+var hover_cell: Vector2i = Vector2i(-1, -1)
 var view_zoom: float = 1.0
 var view_center: Vector2 = Vector2(800, 450)
+var world_rect: Rect2 = Rect2(0.0, TOP_H, VIEW_W - PANEL_W - 2.0, VIEW_H - TOP_H - BOTTOM_H)
 var painting: bool = false
 var erasing: bool = false
 var panning: bool = false
@@ -28,10 +38,23 @@ var drag_marker: Dictionary = {}
 var last_paint_cell: Vector2i = Vector2i(-999, -999)
 var message: String = ""
 
+var _header: PanelContainer
+var _tool_panel: PanelContainer
+var _bottom_bar: PanelContainer
 var _canvas_host: Control
 var _map_renderer: Node2D
 var _overlay: _MarkerOverlay
+var _hint_lbl: Label
 var _map_title_lbl: Label
+var _mode_terrain_btn: Button
+var _mode_route_btn: Button
+var _terrain_section: VBoxContainer
+var _route_section: VBoxContainer
+var _tile_info_lbl: Label
+var _tile_swatch: ColorRect
+var _enemy_routes_box: VBoxContainer
+var _cp_info_lbl: Label
+var _hover_lbl: Label
 var _status_lbl: Label
 var _errors_box: VBoxContainer
 var _levels_lbl: Label
@@ -45,6 +68,9 @@ func _ready() -> void:
 	terrain_defs = TerrainDefsScript.new()
 	palette = terrain_defs.as_array()
 	_build_ui()
+	_relayout()
+	if get_viewport() != null and not get_viewport().size_changed.is_connected(_relayout):
+		get_viewport().size_changed.connect(_relayout)
 	_scan_maps()
 	if not map_paths.is_empty():
 		_load_map(String(map_paths[0]))
@@ -58,11 +84,17 @@ func _build_ui() -> void:
 
 	# World viewport clipping container hosting MapRenderer (TileMapLayer) + marker overlay
 	_canvas_host = Control.new()
-	_canvas_host.position = WORLD_RECT.position
-	_canvas_host.size = WORLD_RECT.size
+	_canvas_host.position = world_rect.position
+	_canvas_host.size = world_rect.size
 	_canvas_host.clip_contents = true
 	_canvas_host.mouse_filter = Control.MOUSE_FILTER_STOP
 	_canvas_host.gui_input.connect(_on_canvas_gui_input)
+	_canvas_host.mouse_exited.connect(func() -> void:
+		hover_cell = Vector2i(-1, -1)
+		_refresh_hover_label()
+		if _overlay != null:
+			_overlay.queue_redraw()
+	)
 	add_child(_canvas_host)
 
 	_map_renderer = MapRendererScript.new()
@@ -76,55 +108,116 @@ func _build_ui() -> void:
 	_canvas_host.add_child(_overlay)
 
 	# Top bar
-	var header := PanelContainer.new()
-	header.position = Vector2(0.0, 0.0)
-	header.size = Vector2(VIEW_W, TOP_H)
-	header.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(AppThemeScript.BG_HEADER, AppThemeScript.BORDER_MUTED, 1, 0))
-	add_child(header)
+	_header = PanelContainer.new()
+	_header.position = Vector2(0.0, 0.0)
+	_header.size = Vector2(VIEW_W, TOP_H)
+	AppThemeScript.apply_panel_frame(_header, AppThemeScript.BORDER_MUTED)
+	add_child(_header)
 	var hrow := HBoxContainer.new()
-	hrow.add_theme_constant_override("separation", 8)
-	header.add_child(hrow)
+	hrow.add_theme_constant_override("separation", 6)
+	_header.add_child(hrow)
 	var title := Label.new()
-	title.text = "地图编辑器（调试）"
-	title.add_theme_font_size_override("font_size", 11)
+	title.text = "地图编辑器"
+	title.add_theme_font_size_override("font_size", 10)
 	title.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
 	hrow.add_child(title)
-	var hint := Label.new()
-	hint.text = "左画 · 右擦 · 中拖平移 · 滚轮缩放 · 拖动基地/出生口"
-	hint.add_theme_color_override("font_color", AppThemeScript.TEXT_MUTED)
-	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hrow.add_child(hint)
+	_hint_lbl = Label.new()
+	_hint_lbl.add_theme_font_size_override("font_size", 8)
+	_hint_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_MUTED)
+	_hint_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hint_lbl.clip_text = true
+	hrow.add_child(_hint_lbl)
 	_map_title_lbl = Label.new()
+	_map_title_lbl.add_theme_font_size_override("font_size", 8)
 	_map_title_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_BLUE)
 	hrow.add_child(_map_title_lbl)
 
-	# Right tool panel
-	var panel := PanelContainer.new()
-	panel.position = PANEL_RECT.position
-	panel.size = PANEL_RECT.size
-	panel.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(AppThemeScript.BG_PANEL, AppThemeScript.BORDER_MUTED, 1, 0))
-	add_child(panel)
+	# Bottom hover readout bar
+	_bottom_bar = PanelContainer.new()
+	_bottom_bar.position = Vector2(0.0, VIEW_H - BOTTOM_H)
+	_bottom_bar.size = Vector2(VIEW_W - PANEL_W - 2.0, BOTTOM_H)
+	var bb_sb := AppThemeScript.make_panel_style(AppThemeScript.BG_HEADER, AppThemeScript.BORDER_MUTED, 1, 0)
+	bb_sb.content_margin_left = 6.0
+	bb_sb.content_margin_right = 6.0
+	bb_sb.content_margin_top = 1.0
+	bb_sb.content_margin_bottom = 1.0
+	_bottom_bar.add_theme_stylebox_override("panel", bb_sb)
+	add_child(_bottom_bar)
+	_hover_lbl = Label.new()
+	_hover_lbl.add_theme_font_size_override("font_size", 8)
+	_hover_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_ACCENT)
+	_hover_lbl.clip_text = true
+	_hover_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_bottom_bar.add_child(_hover_lbl)
+
+	# Right tool panel (scrollable so nothing clips at 640x360)
+	_tool_panel = PanelContainer.new()
+	_tool_panel.position = Vector2(VIEW_W - PANEL_W, TOP_H)
+	_tool_panel.size = Vector2(PANEL_W, VIEW_H - TOP_H)
+	AppThemeScript.apply_panel_frame(_tool_panel, AppThemeScript.BORDER_GOLD)
+	add_child(_tool_panel)
+
+	var outer_vbox := VBoxContainer.new()
+	outer_vbox.add_theme_constant_override("separation", 3)
+	_tool_panel.add_child(outer_vbox)
+
+	# Mode switcher
+	var mode_row := HBoxContainer.new()
+	mode_row.add_theme_constant_override("separation", 3)
+	outer_vbox.add_child(mode_row)
+	_mode_terrain_btn = Button.new()
+	_mode_terrain_btn.name = "ModeTerrainButton"
+	_mode_terrain_btn.text = "地形 [1]"
+	_mode_terrain_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mode_terrain_btn.custom_minimum_size = Vector2(0.0, 22.0)
+	_mode_terrain_btn.add_theme_font_size_override("font_size", 8)
+	AppThemeScript.apply_btn_icon(_mode_terrain_btn, AppThemeScript.ICON_EDITOR_BRUSH, 12)
+	_mode_terrain_btn.pressed.connect(func() -> void: set_edit_mode(EditMode.TERRAIN))
+	mode_row.add_child(_mode_terrain_btn)
+	_mode_route_btn = Button.new()
+	_mode_route_btn.name = "ModeRouteButton"
+	_mode_route_btn.text = "敌线 [2]"
+	_mode_route_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mode_route_btn.custom_minimum_size = Vector2(0.0, 22.0)
+	_mode_route_btn.add_theme_font_size_override("font_size", 8)
+	AppThemeScript.apply_btn_icon(_mode_route_btn, AppThemeScript.ICON_EDITOR_ROUTE, 12)
+	_mode_route_btn.pressed.connect(func() -> void: set_edit_mode(EditMode.ROUTE))
+	mode_row.add_child(_mode_route_btn)
+
+	var panel_scroll := ScrollContainer.new()
+	panel_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	outer_vbox.add_child(panel_scroll)
 
 	var vbox := VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vbox.add_theme_constant_override("separation", 4)
-	panel.add_child(vbox)
+	panel_scroll.add_child(vbox)
+
+	# --- Terrain Section ---
+	_terrain_section = VBoxContainer.new()
+	_terrain_section.add_theme_constant_override("separation", 3)
+	vbox.add_child(_terrain_section)
 
 	var pal_lbl := Label.new()
 	pal_lbl.text = "地形调色板"
+	pal_lbl.add_theme_font_size_override("font_size", 8)
 	pal_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
-	vbox.add_child(pal_lbl)
+	_terrain_section.add_child(pal_lbl)
 
 	var grid := GridContainer.new()
 	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 3)
-	grid.add_theme_constant_override("v_separation", 3)
-	vbox.add_child(grid)
+	grid.add_theme_constant_override("h_separation", 2)
+	grid.add_theme_constant_override("v_separation", 2)
+	_terrain_section.add_child(grid)
 	for entry in palette:
 		var ch := String(entry.get("char", "."))
 		var btn := Button.new()
-		btn.text = "%s [%s]" % [String(entry.get("name_cn", ch)), ch]
+		btn.text = "%s [%s]" % [String(entry.get("name_cn", ch)).left(4), ch]
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.custom_minimum_size = Vector2(0.0, 18.0)
+		btn.clip_text = true
+		btn.add_theme_font_size_override("font_size", 8)
 		btn.pressed.connect(func() -> void:
 			selected_terrain = ch
 			_refresh_palette()
@@ -132,10 +225,35 @@ func _build_ui() -> void:
 		grid.add_child(btn)
 		_palette_buttons[ch] = btn
 
+	# Selected tile property inspector card
+	var prop_card := PanelContainer.new()
+	var psb := AppThemeScript.make_panel_style(Color(0.07, 0.06, 0.10, 0.92), AppThemeScript.BORDER_MUTED, 1, 2)
+	psb.content_margin_left = 4.0
+	psb.content_margin_right = 4.0
+	psb.content_margin_top = 3.0
+	psb.content_margin_bottom = 3.0
+	prop_card.add_theme_stylebox_override("panel", psb)
+	_terrain_section.add_child(prop_card)
+	var prow := HBoxContainer.new()
+	prow.add_theme_constant_override("separation", 5)
+	prop_card.add_child(prow)
+	_tile_swatch = ColorRect.new()
+	_tile_swatch.custom_minimum_size = Vector2(12.0, 28.0)
+	_tile_swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	prow.add_child(_tile_swatch)
+	_tile_info_lbl = Label.new()
+	_tile_info_lbl.name = "TilePropertyLabel"
+	_tile_info_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tile_info_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tile_info_lbl.add_theme_font_size_override("font_size", 8)
+	_tile_info_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_BODY)
+	prow.add_child(_tile_info_lbl)
+
 	var brow := HBoxContainer.new()
 	brow.add_theme_constant_override("separation", 4)
-	vbox.add_child(brow)
+	_terrain_section.add_child(brow)
 	_brush_lbl = Label.new()
+	_brush_lbl.add_theme_font_size_override("font_size", 8)
 	_brush_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	brow.add_child(_brush_lbl)
 	var b_dec := Button.new()
@@ -155,52 +273,235 @@ func _build_ui() -> void:
 	)
 	brow.add_child(b_inc)
 
+	# --- Enemy Route Section ---
+	_route_section = VBoxContainer.new()
+	_route_section.add_theme_constant_override("separation", 3)
+	_route_section.visible = false
+	vbox.add_child(_route_section)
+
+	var r_lbl := Label.new()
+	r_lbl.text = "敌方路线编辑（Team 1）"
+	r_lbl.add_theme_font_size_override("font_size", 8)
+	r_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
+	_route_section.add_child(r_lbl)
+
+	_enemy_routes_box = VBoxContainer.new()
+	_enemy_routes_box.add_theme_constant_override("separation", 2)
+	_route_section.add_child(_enemy_routes_box)
+
+	var r_mgmt := HBoxContainer.new()
+	r_mgmt.add_theme_constant_override("separation", 3)
+	_route_section.add_child(r_mgmt)
+	var add_route_btn := Button.new()
+	add_route_btn.text = "+ 新增敌线"
+	add_route_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_route_btn.custom_minimum_size = Vector2(0.0, 20.0)
+	add_route_btn.add_theme_font_size_override("font_size", 8)
+	add_route_btn.pressed.connect(add_enemy_route)
+	r_mgmt.add_child(add_route_btn)
+	var del_route_btn := Button.new()
+	del_route_btn.text = "- 删除敌线"
+	del_route_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	del_route_btn.custom_minimum_size = Vector2(0.0, 20.0)
+	del_route_btn.add_theme_font_size_override("font_size", 8)
+	del_route_btn.add_theme_color_override("font_color", AppThemeScript.TEXT_RED)
+	del_route_btn.pressed.connect(remove_selected_enemy_route)
+	r_mgmt.add_child(del_route_btn)
+
+	_cp_info_lbl = Label.new()
+	_cp_info_lbl.name = "CheckpointInfoLabel"
+	_cp_info_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_cp_info_lbl.add_theme_font_size_override("font_size", 8)
+	_cp_info_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_ACCENT)
+	_route_section.add_child(_cp_info_lbl)
+
+	var rad_row := HBoxContainer.new()
+	rad_row.add_theme_constant_override("separation", 3)
+	_route_section.add_child(rad_row)
+	var rad_lbl := Label.new()
+	rad_lbl.text = "路点半径"
+	rad_lbl.add_theme_font_size_override("font_size", 8)
+	rad_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rad_row.add_child(rad_lbl)
+	var r_dec := Button.new()
+	r_dec.text = "-10"
+	r_dec.custom_minimum_size = Vector2(30.0, 18.0)
+	r_dec.add_theme_font_size_override("font_size", 8)
+	r_dec.pressed.connect(func() -> void: adjust_selected_checkpoint_radius(-10.0))
+	rad_row.add_child(r_dec)
+	var r_inc := Button.new()
+	r_inc.text = "+10"
+	r_inc.custom_minimum_size = Vector2(30.0, 18.0)
+	r_inc.add_theme_font_size_override("font_size", 8)
+	r_inc.pressed.connect(func() -> void: adjust_selected_checkpoint_radius(10.0))
+	rad_row.add_child(r_inc)
+
+	var cp_btns := HBoxContainer.new()
+	cp_btns.add_theme_constant_override("separation", 3)
+	_route_section.add_child(cp_btns)
+	var undo_cp_btn := Button.new()
+	undo_cp_btn.text = "撤销末点"
+	undo_cp_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	undo_cp_btn.custom_minimum_size = Vector2(0.0, 18.0)
+	undo_cp_btn.add_theme_font_size_override("font_size", 8)
+	undo_cp_btn.pressed.connect(pop_enemy_checkpoint)
+	cp_btns.add_child(undo_cp_btn)
+	var clear_cp_btn := Button.new()
+	clear_cp_btn.text = "清空路径"
+	clear_cp_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	clear_cp_btn.custom_minimum_size = Vector2(0.0, 18.0)
+	clear_cp_btn.add_theme_font_size_override("font_size", 8)
+	clear_cp_btn.pressed.connect(clear_enemy_checkpoints)
+	cp_btns.add_child(clear_cp_btn)
+
+	# --- Actions ---
 	var actions := GridContainer.new()
 	actions.columns = 2
-	actions.add_theme_constant_override("h_separation", 4)
-	actions.add_theme_constant_override("v_separation", 3)
+	actions.add_theme_constant_override("h_separation", 3)
+	actions.add_theme_constant_override("v_separation", 2)
 	vbox.add_child(actions)
 	for pair in [
-		["保存 [F5]", _save_map],
-		["校验 [F8]", _validate_map],
-		["重载 [F9]", func() -> void: _load_map(map.source_path) if map != null else null],
-		["切图 [Tab]", _next_map],
+		["保存 [F5]", _save_map, AppThemeScript.ICON_SAVE],
+		["校验 [F8]", _validate_map, -1],
+		["重载 [F9]", func() -> void: _load_map(map.source_path) if map != null else null, -1],
+		["切图 [Tab]", _next_map, AppThemeScript.ICON_WORLD_MAP],
 	]:
 		var btn := Button.new()
 		btn.text = pair[0]
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.custom_minimum_size = Vector2(0.0, 20.0)
+		btn.add_theme_font_size_override("font_size", 8)
+		if int(pair[2]) >= 0:
+			AppThemeScript.apply_btn_icon(btn, int(pair[2]), 11)
 		btn.pressed.connect(pair[1])
 		actions.add_child(btn)
 
+	var draft_btn := Button.new()
+	draft_btn.text = "+ 新建空白草图"
+	draft_btn.custom_minimum_size = Vector2(0.0, 20.0)
+	draft_btn.add_theme_font_size_override("font_size", 8)
+	draft_btn.pressed.connect(create_blank_draft_map)
+	vbox.add_child(draft_btn)
+
 	_status_lbl = Label.new()
 	_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status_lbl.add_theme_font_size_override("font_size", 8)
 	_status_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_ACCENT)
 	vbox.add_child(_status_lbl)
 
 	var err_lbl := Label.new()
 	err_lbl.text = "校验结果"
+	err_lbl.add_theme_font_size_override("font_size", 8)
 	err_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
 	vbox.add_child(err_lbl)
 
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_child(scroll)
 	_errors_box = VBoxContainer.new()
 	_errors_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(_errors_box)
+	vbox.add_child(_errors_box)
 
 	_levels_lbl = Label.new()
 	_levels_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_levels_lbl.add_theme_font_size_override("font_size", 7)
+	_levels_lbl.add_theme_font_size_override("font_size", 8)
 	_levels_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_MUTED)
 	vbox.add_child(_levels_lbl)
 
 	var back_btn := Button.new()
 	back_btn.text = "返回委托 [Esc]"
 	back_btn.custom_minimum_size = Vector2(0.0, 20.0)
+	back_btn.add_theme_font_size_override("font_size", 8)
 	back_btn.pressed.connect(func() -> void: get_tree().change_scene_to_file("res://main/level_select.tscn"))
-	vbox.add_child(back_btn)
+	outer_vbox.add_child(back_btn)
+
+	_refresh_mode_ui()
+
+
+func _relayout() -> void:
+	var vp := get_viewport().get_visible_rect().size if is_inside_tree() and get_viewport() != null else Vector2(VIEW_W, VIEW_H)
+	var vw := maxf(VIEW_W, vp.x)
+	var vh := maxf(VIEW_H, vp.y)
+	world_rect = Rect2(0.0, TOP_H, maxf(240.0, vw - PANEL_W - 2.0), maxf(180.0, vh - TOP_H - BOTTOM_H))
+	if _header != null:
+		_header.position = Vector2.ZERO
+		_header.size = Vector2(vw, TOP_H)
+	if _canvas_host != null:
+		_canvas_host.position = world_rect.position
+		_canvas_host.size = world_rect.size
+	if _bottom_bar != null:
+		_bottom_bar.position = Vector2(0.0, vh - BOTTOM_H)
+		_bottom_bar.size = Vector2(world_rect.size.x, BOTTOM_H)
+	if _tool_panel != null:
+		_tool_panel.position = Vector2(vw - PANEL_W, TOP_H)
+		_tool_panel.size = Vector2(PANEL_W, vh - TOP_H)
+	_sync_camera_transform()
+
+
+func set_edit_mode(mode: int) -> void:
+	edit_mode = mode
+	painting = false
+	erasing = false
+	drag_marker = {}
+	_refresh_mode_ui()
+	_refresh_enemy_routes_ui()
+	if _overlay != null:
+		_overlay.queue_redraw()
+
+
+func _refresh_mode_ui() -> void:
+	var is_terrain := edit_mode == EditMode.TERRAIN
+	if _terrain_section != null:
+		_terrain_section.visible = is_terrain
+	if _route_section != null:
+		_route_section.visible = not is_terrain
+	if _mode_terrain_btn != null:
+		_mode_terrain_btn.add_theme_stylebox_override("normal", AppThemeScript.make_button_style(
+			AppThemeScript.BG_BUTTON_ACTIVE if is_terrain else AppThemeScript.BG_BUTTON,
+			AppThemeScript.BORDER_GOLD if is_terrain else AppThemeScript.BORDER_MUTED,
+			2 if is_terrain else 1
+		))
+	if _mode_route_btn != null:
+		_mode_route_btn.add_theme_stylebox_override("normal", AppThemeScript.make_button_style(
+			AppThemeScript.BG_BUTTON_ACTIVE if not is_terrain else AppThemeScript.BG_BUTTON,
+			AppThemeScript.BORDER_GOLD if not is_terrain else AppThemeScript.BORDER_MUTED,
+			2 if not is_terrain else 1
+		))
+	if _hint_lbl != null:
+		if is_terrain:
+			_hint_lbl.text = "左画 · 右擦 · 中拖平移 · 滚轮缩放 · 拖基地/出生口"
+		else:
+			_hint_lbl.text = "左点空地加路点 · 拖路点/出生口 · 右点删路点 · [/] 调半径"
+
+
+func format_terrain_properties(ch: String) -> String:
+	var entry: Dictionary = _terrain_entry(ch)
+	if entry.is_empty():
+		return "未知瓦片 [%s]" % ch
+	var walkable := bool(entry.get("walkable", false))
+	var lines: Array = [
+		"%s [%s] · %s" % [String(entry.get("name_cn", ch)), ch, "可通行" if walkable else "不可通行（阻挡）"],
+	]
+	if walkable:
+		lines.append("移速 ×%.2f · 寻路代价 %.2f" % [float(entry.get("speed_mult", 1.0)), float(entry.get("nav_cost", 1.0))])
+		var traits: Array = []
+		if bool(entry.get("concealment", false)):
+			traits.append("隐蔽伏击×1.35")
+		if float(entry.get("damage_mult", 1.0)) > 1.0:
+			traits.append("高地增伤×%.2f" % float(entry.get("damage_mult", 1.0)))
+		if String(entry.get("id", "")) == "bridge":
+			traits.append("窄道纵队")
+		elif String(entry.get("id", "")) == "swamp":
+			traits.append("重装迟滞")
+		if not traits.is_empty():
+			lines.append("特性：" + " · ".join(PackedStringArray(traits)))
+	else:
+		lines.append("用途：封堵路径、塑造咽喉与多线绕行")
+	return "\n".join(PackedStringArray(lines))
+
+
+func _terrain_entry(ch: String) -> Dictionary:
+	for entry in palette:
+		if String(entry.get("char", "")) == ch:
+			return entry
+	return {}
 
 
 func _scan_maps() -> void:
@@ -225,12 +526,15 @@ func _load_map(path: String) -> void:
 	view_zoom = 1.0
 	view_center = Vector2(map.world_width, map.world_height) * 0.5
 	validation_errors.clear()
+	_ensure_selected_enemy_spawn()
 	_find_levels()
 	_map_renderer.load_map(map.to_snapshot())
 	_sync_camera_transform()
 	_validate_map()
 	message = ""
 	_refresh_palette()
+	_refresh_enemy_routes_ui()
+	_refresh_hover_label()
 	_refresh_status()
 
 
@@ -239,6 +543,261 @@ func _next_map() -> void:
 		return
 	map_index = (map_index + 1) % map_paths.size()
 	_load_map(String(map_paths[map_index]))
+
+
+func create_blank_draft_map() -> String:
+	var n := 1
+	var path := "res://data/maps/draft_custom_%02d.json" % n
+	while FileAccess.file_exists(path):
+		n += 1
+		path = "res://data/maps/draft_custom_%02d.json" % n
+	var draft := MapData.new()
+	draft.set_terrain_defs(terrain_defs)
+	draft.id = "draft_custom_%02d" % n
+	draft.name = "Custom Draft %02d" % n
+	draft.name_cn = "自定义草图 %02d" % n
+	draft.source_path = path
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		message = "无法创建草图文件"
+		_refresh_status()
+		return ""
+	file.store_string(JSON.stringify(draft.to_dict(), "\t"))
+	file.close()
+	_scan_maps()
+	_load_map(path)
+	set_edit_mode(EditMode.ROUTE)
+	message = "已新建草图：" + path.get_file()
+	_refresh_status()
+	return path
+
+
+func _ensure_selected_enemy_spawn() -> void:
+	if map == null:
+		selected_enemy_spawn_id = ""
+		selected_checkpoint_index = -1
+		return
+	var found := false
+	var first_id := ""
+	for s in map.spawns:
+		if int(s.get("team", 0)) != 1:
+			continue
+		var sid := String(s.get("id", ""))
+		if first_id == "":
+			first_id = sid
+		if sid == selected_enemy_spawn_id:
+			found = true
+	if not found:
+		selected_enemy_spawn_id = first_id
+		selected_checkpoint_index = -1
+
+
+func _selected_enemy_spawn() -> Dictionary:
+	if map == null:
+		return {}
+	for s in map.spawns:
+		if int(s.get("team", 0)) == 1 and String(s.get("id", "")) == selected_enemy_spawn_id:
+			return s
+	return {}
+
+
+func _enemy_spawns() -> Array:
+	var out: Array = []
+	if map == null:
+		return out
+	for s in map.spawns:
+		if int(s.get("team", 0)) == 1:
+			out.append(s)
+	return out
+
+
+func _select_enemy_route(spawn_id: String) -> void:
+	selected_enemy_spawn_id = spawn_id
+	var sp := _selected_enemy_spawn()
+	var cps: Array = sp.get("checkpoints", [])
+	selected_checkpoint_index = cps.size() - 1 if not cps.is_empty() else -1
+	_refresh_enemy_routes_ui()
+	if _overlay != null:
+		_overlay.queue_redraw()
+
+
+func add_enemy_route() -> String:
+	if map == null:
+		return ""
+	var idx := _enemy_spawns().size() + 1
+	var sid := "enemy_lane_%d" % idx
+	var existing := {}
+	for s in map.spawns:
+		existing[String(s.get("id", ""))] = true
+	while existing.has(sid):
+		idx += 1
+		sid = "enemy_lane_%d" % idx
+	var base_pos := Vector2(map.world_width - 140.0, map.world_height * 0.5)
+	var base_id := "e_base"
+	for b in map.bases:
+		if int(b.get("team", 0)) == 1:
+			base_pos = b.get("pos", base_pos)
+			base_id = String(b.get("id", "e_base"))
+			break
+	var y_off := ((idx % 3) - 1) * 140.0
+	var sp_pos := Vector2(clampf(base_pos.x - 80.0, 40.0, map.world_width - 40.0), clampf(base_pos.y + y_off, 60.0, map.world_height - 60.0))
+	var rally_pos := Vector2(clampf(sp_pos.x - 100.0, 40.0, map.world_width - 40.0), sp_pos.y)
+	var new_spawn := {
+		"id": sid,
+		"team": 1,
+		"base": base_id,
+		"pos": sp_pos,
+		"has_rally": true,
+		"rally": rally_pos,
+		"checkpoints": [],
+		"name": "Enemy Lane %d" % idx,
+		"name_cn": "敌路 %d" % idx,
+	}
+	map.spawns.append(new_spawn)
+	map.spawn_by_id[sid] = new_spawn
+	selected_enemy_spawn_id = sid
+	selected_checkpoint_index = -1
+	message = "已新增敌线：" + sid
+	_refresh_enemy_routes_ui()
+	_refresh_status()
+	if _overlay != null:
+		_overlay.queue_redraw()
+	return sid
+
+
+func remove_selected_enemy_route() -> bool:
+	if map == null:
+		return false
+	if _enemy_spawns().size() <= 1:
+		message = "至少保留 1 条敌方出生线"
+		_refresh_status()
+		return false
+	for i in range(map.spawns.size()):
+		var s: Dictionary = map.spawns[i]
+		if int(s.get("team", 0)) == 1 and String(s.get("id", "")) == selected_enemy_spawn_id:
+			map.spawn_by_id.erase(selected_enemy_spawn_id)
+			map.spawns.remove_at(i)
+			message = "已删除敌线：" + selected_enemy_spawn_id
+			_ensure_selected_enemy_spawn()
+			_refresh_enemy_routes_ui()
+			_refresh_status()
+			if _overlay != null:
+				_overlay.queue_redraw()
+			return true
+	return false
+
+
+func append_enemy_checkpoint(world_pos: Vector2, radius: float = DEFAULT_CP_RADIUS) -> int:
+	var sp := _selected_enemy_spawn()
+	if sp.is_empty():
+		return -1
+	var cps: Array = sp.get("checkpoints", [])
+	var clamped := Vector2(clampf(world_pos.x, 20.0, map.world_width - 20.0), clampf(world_pos.y, 20.0, map.world_height - 20.0))
+	cps.append({"pos": clamped, "radius": clampf(radius, MIN_CP_RADIUS, MAX_CP_RADIUS)})
+	sp["checkpoints"] = cps
+	selected_checkpoint_index = cps.size() - 1
+	message = "已添加路点 #%d" % (selected_checkpoint_index + 1)
+	_refresh_enemy_routes_ui()
+	_refresh_status()
+	if _overlay != null:
+		_overlay.queue_redraw()
+	return selected_checkpoint_index
+
+
+func adjust_selected_checkpoint_radius(delta: float) -> bool:
+	var sp := _selected_enemy_spawn()
+	if sp.is_empty():
+		return false
+	var cps: Array = sp.get("checkpoints", [])
+	if selected_checkpoint_index < 0 or selected_checkpoint_index >= cps.size():
+		return false
+	var cp: Dictionary = cps[selected_checkpoint_index]
+	cp["radius"] = clampf(float(cp.get("radius", DEFAULT_CP_RADIUS)) + delta, MIN_CP_RADIUS, MAX_CP_RADIUS)
+	_refresh_enemy_routes_ui()
+	if _overlay != null:
+		_overlay.queue_redraw()
+	return true
+
+
+func remove_enemy_checkpoint(spawn_id: String, cp_idx: int) -> bool:
+	for s in map.spawns:
+		if int(s.get("team", 0)) == 1 and String(s.get("id", "")) == spawn_id:
+			var cps: Array = s.get("checkpoints", [])
+			if cp_idx >= 0 and cp_idx < cps.size():
+				cps.remove_at(cp_idx)
+				s["checkpoints"] = cps
+				selected_enemy_spawn_id = spawn_id
+				selected_checkpoint_index = mini(cp_idx, cps.size() - 1)
+				message = "已删除路点"
+				_refresh_enemy_routes_ui()
+				_refresh_status()
+				if _overlay != null:
+					_overlay.queue_redraw()
+				return true
+	return false
+
+
+func pop_enemy_checkpoint() -> bool:
+	var sp := _selected_enemy_spawn()
+	if sp.is_empty():
+		return false
+	var cps: Array = sp.get("checkpoints", [])
+	if cps.is_empty():
+		return false
+	return remove_enemy_checkpoint(selected_enemy_spawn_id, cps.size() - 1)
+
+
+func clear_enemy_checkpoints() -> void:
+	var sp := _selected_enemy_spawn()
+	if sp.is_empty():
+		return
+	sp["checkpoints"] = []
+	selected_checkpoint_index = -1
+	message = "已清空当前敌线路点"
+	_refresh_enemy_routes_ui()
+	_refresh_status()
+	if _overlay != null:
+		_overlay.queue_redraw()
+
+
+func _refresh_enemy_routes_ui() -> void:
+	if _enemy_routes_box == null:
+		return
+	for c in _enemy_routes_box.get_children():
+		c.queue_free()
+	var espawns := _enemy_spawns()
+	for sp in espawns:
+		var sid := String(sp.get("id", ""))
+		var label_name := String(sp.get("name_cn", sid))
+		var cps: Array = sp.get("checkpoints", [])
+		var btn := Button.new()
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.custom_minimum_size = Vector2(0.0, 20.0)
+		btn.clip_text = true
+		btn.add_theme_font_size_override("font_size", 8)
+		btn.text = "%s · %d点" % [label_name, cps.size()]
+		var is_sel := sid == selected_enemy_spawn_id
+		btn.add_theme_stylebox_override("normal", AppThemeScript.make_button_style(
+			AppThemeScript.BG_BUTTON_ACTIVE if is_sel else AppThemeScript.BG_BUTTON,
+			AppThemeScript.BORDER_GOLD if is_sel else AppThemeScript.BORDER_MUTED,
+			2 if is_sel else 1
+		))
+		btn.pressed.connect(func() -> void: _select_enemy_route(sid))
+		_enemy_routes_box.add_child(btn)
+	if _cp_info_lbl != null:
+		var cur := _selected_enemy_spawn()
+		if cur.is_empty():
+			_cp_info_lbl.text = "当前无敌方出生线"
+		else:
+			var cps: Array = cur.get("checkpoints", [])
+			if selected_checkpoint_index >= 0 and selected_checkpoint_index < cps.size():
+				var cp: Dictionary = cps[selected_checkpoint_index]
+				var p: Vector2 = cp.get("pos", Vector2.ZERO)
+				_cp_info_lbl.text = "选中路点 #%d (%.0f, %.0f) · 半径 r=%.0f\n提示：左点空地追加，右点路点删除" % [
+					selected_checkpoint_index + 1, p.x, p.y, float(cp.get("radius", DEFAULT_CP_RADIUS))
+				]
+			else:
+				_cp_info_lbl.text = "敌线 %s 共 %d 个路点\n点击地图空白处追加区域路点" % [selected_enemy_spawn_id, cps.size()]
 
 
 func _find_levels() -> void:
@@ -259,25 +818,26 @@ func _find_levels() -> void:
 func _view_scale() -> float:
 	if map == null:
 		return 1.0
-	return minf(WORLD_RECT.size.x / maxf(1.0, map.world_width), WORLD_RECT.size.y / maxf(1.0, map.world_height)) * view_zoom
+	return minf(world_rect.size.x / maxf(1.0, map.world_width), world_rect.size.y / maxf(1.0, map.world_height)) * view_zoom
 
 
 func _sync_camera_transform() -> void:
 	if _map_renderer == null or map == null:
 		return
 	var sc := _view_scale()
-	var center := WORLD_RECT.size * 0.5
+	var center := world_rect.size * 0.5
 	_map_renderer.scale = Vector2(sc, sc)
 	_map_renderer.position = center - view_center * sc
-	_overlay.queue_redraw()
+	if _overlay != null:
+		_overlay.queue_redraw()
 
 
 func _world_to_local(world: Vector2) -> Vector2:
-	return WORLD_RECT.size * 0.5 + (world - view_center) * _view_scale()
+	return world_rect.size * 0.5 + (world - view_center) * _view_scale()
 
 
 func _local_to_world(local: Vector2) -> Vector2:
-	return view_center + (local - WORLD_RECT.size * 0.5) / maxf(0.01, _view_scale())
+	return view_center + (local - world_rect.size * 0.5) / maxf(0.01, _view_scale())
 
 
 func _set_cell(cell: Vector2i, ch: String) -> void:
@@ -344,6 +904,32 @@ func _refresh_palette() -> void:
 			AppThemeScript.BORDER_GOLD if ch == selected_terrain else AppThemeScript.BORDER_MUTED,
 			2 if ch == selected_terrain else 1
 		))
+	if _tile_info_lbl != null:
+		_tile_info_lbl.text = format_terrain_properties(selected_terrain)
+	if _tile_swatch != null:
+		var entry := _terrain_entry(selected_terrain)
+		_tile_swatch.color = Color(String(entry.get("color", "#6E6453")))
+
+
+func _refresh_hover_label() -> void:
+	if _hover_lbl == null:
+		return
+	if map == null or hover_cell.x < 0 or hover_cell.y < 0 or hover_cell.y >= map.terrain_rows.size():
+		_hover_lbl.text = "移动鼠标到地图查看格坐标与地形性质"
+		return
+	var row := String(map.terrain_rows[hover_cell.y])
+	if hover_cell.x >= row.length():
+		_hover_lbl.text = "悬停格越界"
+		return
+	var ch := row.substr(hover_cell.x, 1)
+	var entry := _terrain_entry(ch)
+	var walkable := bool(entry.get("walkable", false))
+	var traits := "可通行 · 移速×%.2f · 代价%.2f" % [float(entry.get("speed_mult", 1.0)), float(entry.get("nav_cost", 1.0))] if walkable else "不可通行"
+	if bool(entry.get("concealment", false)):
+		traits += " · 隐蔽"
+	if float(entry.get("damage_mult", 1.0)) > 1.0:
+		traits += " · 高地"
+	_hover_lbl.text = "格 (%d,%d)：%s [%s] · %s" % [hover_cell.x, hover_cell.y, String(entry.get("name_cn", ch)), ch, traits]
 
 
 func _refresh_status() -> void:
@@ -368,6 +954,7 @@ func _refresh_errors() -> void:
 	if validation_errors.is_empty():
 		var ok := Label.new()
 		ok.text = "✓ 地图校验通过"
+		ok.add_theme_font_size_override("font_size", 8)
 		ok.add_theme_color_override("font_color", AppThemeScript.TEXT_ACCENT)
 		_errors_box.add_child(ok)
 	else:
@@ -375,6 +962,7 @@ func _refresh_errors() -> void:
 			var l := Label.new()
 			l.text = "• " + String(err)
 			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			l.add_theme_font_size_override("font_size", 8)
 			l.add_theme_color_override("font_color", AppThemeScript.TEXT_RED)
 			_errors_box.add_child(l)
 
@@ -394,36 +982,90 @@ func _on_canvas_gui_input(event: InputEvent) -> void:
 		elif event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed:
 				var world := _local_to_world(event.position)
-				var marker := _hit_marker(world)
-				if not marker.is_empty():
-					drag_marker = marker
+				if edit_mode == EditMode.ROUTE:
+					var cp_hit := _hit_checkpoint(world)
+					if not cp_hit.is_empty():
+						selected_enemy_spawn_id = String(cp_hit["spawn_id"])
+						selected_checkpoint_index = int(cp_hit["index"])
+						drag_marker = cp_hit
+						_refresh_enemy_routes_ui()
+						_overlay.queue_redraw()
+					else:
+						var marker := _hit_marker(world)
+						if not marker.is_empty():
+							drag_marker = marker
+							var sp_id := String(marker.get("spawn_id", ""))
+							if sp_id != "" and int(marker.get("team", 0)) == 1:
+								selected_enemy_spawn_id = sp_id
+								selected_checkpoint_index = -1
+								_refresh_enemy_routes_ui()
+								_overlay.queue_redraw()
+						else:
+							append_enemy_checkpoint(world)
 				else:
-					painting = true
-					last_paint_cell = Vector2i(-999, -999)
-					_paint_at(world, selected_terrain)
+					var marker := _hit_marker(world)
+					if not marker.is_empty():
+						drag_marker = marker
+					else:
+						painting = true
+						last_paint_cell = Vector2i(-999, -999)
+						_paint_at(world, selected_terrain)
 			else:
 				painting = false
 				drag_marker = {}
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			erasing = event.pressed
-			if erasing:
-				last_paint_cell = Vector2i(-999, -999)
-				_paint_at(_local_to_world(event.position), ",")
+			if edit_mode == EditMode.ROUTE:
+				if event.pressed:
+					var cp_hit := _hit_checkpoint(_local_to_world(event.position))
+					if not cp_hit.is_empty():
+						remove_enemy_checkpoint(String(cp_hit["spawn_id"]), int(cp_hit["index"]))
+			else:
+				erasing = event.pressed
+				if erasing:
+					last_paint_cell = Vector2i(-999, -999)
+					_paint_at(_local_to_world(event.position), ",")
 	elif event is InputEventMouseMotion:
+		var world_hover := _local_to_world(event.position)
+		hover_cell = map.world_to_cell(world_hover)
+		_refresh_hover_label()
 		if panning:
 			view_center -= event.relative / maxf(0.01, _view_scale())
 			_sync_camera_transform()
 		elif not drag_marker.is_empty():
-			var wp := _local_to_world(event.position)
+			var wp := world_hover
 			wp.x = clampf(wp.x, 10.0, map.world_width - 10.0)
 			wp.y = clampf(wp.y, 10.0, map.world_height - 10.0)
 			var obj: Dictionary = drag_marker["ref"]
 			obj[String(drag_marker["field"])] = wp
+			if edit_mode == EditMode.ROUTE:
+				_refresh_enemy_routes_ui()
 			_overlay.queue_redraw()
-		elif painting:
-			_paint_at(_local_to_world(event.position), selected_terrain)
-		elif erasing:
-			_paint_at(_local_to_world(event.position), ",")
+		elif edit_mode == EditMode.TERRAIN and painting:
+			_paint_at(world_hover, selected_terrain)
+		elif edit_mode == EditMode.TERRAIN and erasing:
+			_paint_at(world_hover, ",")
+		else:
+			_overlay.queue_redraw()
+
+
+func _hit_checkpoint(world: Vector2) -> Dictionary:
+	# Check selected enemy spawn first for easier editing on overlapping routes
+	var ordered: Array = []
+	var sel := _selected_enemy_spawn()
+	if not sel.is_empty():
+		ordered.append(sel)
+	for s in _enemy_spawns():
+		if String(s.get("id", "")) != selected_enemy_spawn_id:
+			ordered.append(s)
+	for sp in ordered:
+		var cps: Array = sp.get("checkpoints", [])
+		for i in range(cps.size()):
+			var cp: Dictionary = cps[i]
+			var cp_pos: Vector2 = cp.get("pos", Vector2.ZERO)
+			var hit_r := maxf(18.0, 14.0 / maxf(0.2, _view_scale()))
+			if world.distance_to(cp_pos) <= hit_r:
+				return {"ref": cp, "field": "pos", "spawn_id": String(sp.get("id", "")), "index": i}
+	return {}
 
 
 func _hit_marker(world: Vector2) -> Dictionary:
@@ -432,9 +1074,9 @@ func _hit_marker(world: Vector2) -> Dictionary:
 			return {"ref": b, "field": "pos"}
 	for s in map.spawns:
 		if world.distance_to(s.get("pos", Vector2.ZERO)) <= 16.0:
-			return {"ref": s, "field": "pos"}
+			return {"ref": s, "field": "pos", "spawn_id": String(s.get("id", "")), "team": int(s.get("team", 0))}
 		if world.distance_to(s.get("rally", Vector2.ZERO)) <= 14.0:
-			return {"ref": s, "field": "rally"}
+			return {"ref": s, "field": "rally", "spawn_id": String(s.get("id", "")), "team": int(s.get("team", 0))}
 	return {}
 
 
@@ -442,6 +1084,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
 	match event.keycode:
+		KEY_1: set_edit_mode(EditMode.TERRAIN)
+		KEY_2: set_edit_mode(EditMode.ROUTE)
+		KEY_BRACKETLEFT: adjust_selected_checkpoint_radius(-10.0)
+		KEY_BRACKETRIGHT: adjust_selected_checkpoint_radius(10.0)
 		KEY_F5: _save_map()
 		KEY_F8: _validate_map()
 		KEY_F9:
@@ -454,28 +1100,71 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 class _MarkerOverlay extends Control:
 	var editor: Control
+
+	func _draw_arrow(from_p: Vector2, to_p: Vector2, col: Color, width: float) -> void:
+		draw_line(from_p, to_p, col, width)
+		var dir := to_p - from_p
+		var len_d := dir.length()
+		if len_d < 12.0:
+			return
+		var n := dir / len_d
+		var mid := from_p + dir * 0.55
+		var perp := Vector2(-n.y, n.x)
+		draw_line(mid, mid - n * 6.0 + perp * 3.5, col, width)
+		draw_line(mid, mid - n * 6.0 - perp * 3.5, col, width)
+
 	func _draw() -> void:
 		if editor == null or editor.map == null:
 			return
 		var sc: float = editor._view_scale()
+		var font := AppThemeScript.get_font()
+		var player_base_pos := Vector2(140.0, 450.0)
 		for base in editor.map.bases:
-			var p: Vector2 = editor._world_to_local(base.get("pos", Vector2.ZERO))
+			var bp: Vector2 = base.get("pos", Vector2.ZERO)
+			if int(base.get("team", 0)) == 0:
+				player_base_pos = bp
+			var p: Vector2 = editor._world_to_local(bp)
 			var col := Color("#6FA8DC") if int(base.get("team", 0)) == 0 else Color("#E06666")
 			draw_circle(p, float(base.get("radius", 24.0)) * sc, Color(col, 0.35))
 			draw_circle(p, float(base.get("radius", 24.0)) * sc, col, false, 1.5)
+
 		for spawn in editor.map.spawns:
+			var sid := String(spawn.get("id", ""))
+			var is_enemy := int(spawn.get("team", 0)) == 1
+			var is_sel: bool = is_enemy and sid == editor.selected_enemy_spawn_id
 			var p: Vector2 = editor._world_to_local(spawn.get("pos", Vector2.ZERO))
 			var r: Vector2 = editor._world_to_local(spawn.get("rally", Vector2.ZERO))
-			var col := Color("#6FA8DC") if int(spawn.get("team", 0)) == 0 else Color("#E06666")
+			var col := Color("#6FA8DC") if not is_enemy else (Color("#FF9B6B") if is_sel else Color("#C85C5C"))
+			var alpha_mult := 1.0 if (is_sel or editor.edit_mode == editor.EditMode.TERRAIN) else 0.42
 			var prev_p := p
 			var cps: Array = spawn.get("checkpoints", [])
-			for cp in cps:
+			for i in range(cps.size()):
+				var cp: Dictionary = cps[i]
 				var cp_pos: Vector2 = editor._world_to_local(cp.get("pos", Vector2.ZERO))
 				var cp_rad := float(cp.get("radius", 85.0)) * sc
-				draw_line(prev_p, cp_pos, Color("#E06666", 0.45), 1.0)
-				draw_circle(cp_pos, cp_rad, Color("#E06666", 0.14))
-				draw_circle(cp_pos, cp_rad, Color("#E06666", 0.55), false, 1.0)
+				_draw_arrow(prev_p, cp_pos, Color(col, 0.72 * alpha_mult), 1.8 if is_sel else 1.0)
+				draw_circle(cp_pos, cp_rad, Color(col, (0.20 if is_sel else 0.08) * alpha_mult))
+				var is_sel_cp: bool = is_sel and i == editor.selected_checkpoint_index
+				draw_circle(cp_pos, cp_rad, Color("#F5D46B") if is_sel_cp else Color(col, 0.65 * alpha_mult), false, 1.8 if is_sel_cp else 1.0)
+				draw_circle(cp_pos, 6.5 if is_sel else 4.5, Color("#14101C", 0.9 * alpha_mult))
+				draw_circle(cp_pos, 5.5 if is_sel else 3.5, Color("#F5D46B" if is_sel_cp else col, alpha_mult))
+				if is_sel and font != null:
+					draw_string(font, cp_pos + Vector2(-3.0, 3.0), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color("#14101C"))
+					if is_sel_cp:
+						draw_string(font, cp_pos + Vector2(8.0, -6.0), "r=%d" % int(round(float(cp.get("radius", 85.0)))), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color("#F5D46B"))
 				prev_p = cp_pos
-			draw_line(p, r, Color(col, 0.5), 1.0)
-			draw_circle(p, 4.0, col)
-			draw_circle(r, 3.0, Color("#D9A441"), false, 1.0)
+			if is_enemy and (is_sel or not cps.is_empty()):
+				var pb_local: Vector2 = editor._world_to_local(player_base_pos)
+				draw_dashed_line(prev_p, pb_local, Color(col, 0.45 * alpha_mult), 1.2 if is_sel else 0.9, 5.0)
+			draw_line(p, r, Color(col, 0.5 * alpha_mult), 1.0)
+			draw_circle(p, 5.5 if is_sel else 4.0, Color(col, alpha_mult))
+			if is_sel:
+				draw_circle(p, 7.5, Color("#F5D46B"), false, 1.4)
+			draw_circle(r, 3.0, Color("#D9A441", alpha_mult), false, 1.0)
+
+		# Subtle cell hover highlight in terrain mode
+		if editor.edit_mode == editor.EditMode.TERRAIN and editor.hover_cell.x >= 0 and editor.hover_cell.y >= 0:
+			var cs: float = editor.map.cell_size
+			var tl: Vector2 = editor._world_to_local(Vector2(editor.hover_cell.x * cs, editor.hover_cell.y * cs))
+			var sz := Vector2(cs * sc, cs * sc)
+			draw_rect(Rect2(tl, sz), Color("#F5D46B", 0.75), false, 1.0)

@@ -132,6 +132,18 @@ Write-Host "Unit tests: $passedTests / $($tests.Count) passed"
 # Stage 3: 3-origin autoplay
 if (-not $SkipAutoplay) {
 	Write-Host "`n[Stage 3] 3-Origin Autoplay" -ForegroundColor Yellow
+	$expectedNodes = 5
+	$campaignPath = Join-Path $ProjectDir "data\campaign.json"
+	if (Test-Path $campaignPath) {
+		try {
+			$campaignObj = Get-Content -Path $campaignPath -Raw -Encoding UTF8 | ConvertFrom-Json
+			if ($null -ne $campaignObj.nodes -and $campaignObj.nodes.Count -gt 0) {
+				$expectedNodes = [int]$campaignObj.nodes.Count
+			}
+		} catch {
+			$expectedNodes = 5
+		}
+	}
 	$origins = @("iron_veteran", "verdant_ranger", "arcane_scholar")
 	$autoResults = @()
 	if ($ParallelAutoplay) {
@@ -193,15 +205,15 @@ if (-not $SkipAutoplay) {
 				$endlessWave = [int]$Matches[1]
 			}
 		}
-		if ($ar.ExitCode -ne 0 -or $viol.Count -gt 0 -or $wins -lt 5 -or $endlessWave -lt 10) {
-			Write-Host "FAIL autoplay [$($ar.Origin)] exit=$($ar.ExitCode) wins=$wins/5 endless=$endlessWave [$($nodeLines -join ', ')]" -ForegroundColor Red
+		if ($ar.ExitCode -ne 0 -or $viol.Count -gt 0 -or $wins -lt $expectedNodes -or $endlessWave -lt 10) {
+			Write-Host "FAIL autoplay [$($ar.Origin)] exit=$($ar.ExitCode) wins=$wins/$expectedNodes endless=$endlessWave [$($nodeLines -join ', ')]" -ForegroundColor Red
 			foreach ($v in $viol) { Write-Host "  $v" -ForegroundColor Red }
-			if ($ar.ExitCode -ne 0 -or $wins -lt 5) {
+			if ($ar.ExitCode -ne 0 -or $wins -lt $expectedNodes) {
 				Write-Host (($ar.StdOut -split "`r?`n" | Select-Object -Last 20) -join "`n")
 			}
 			$failedCount++
 		} else {
-			Write-Host "PASS autoplay [$($ar.Origin)] wins=$wins/5 endless=$endlessWave [$($nodeLines -join ', ')]" -ForegroundColor Green
+			Write-Host "PASS autoplay [$($ar.Origin)] wins=$wins/$expectedNodes endless=$endlessWave [$($nodeLines -join ', ')]" -ForegroundColor Green
 		}
 	}
 }

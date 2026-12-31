@@ -1,0 +1,56 @@
+{
+  "id": "contract_06",
+  "contract": 6,
+  "name": "South Harbor Reunion: Dockside Brawl",
+  "name_cn": "突发遭遇：巷尾旧友",
+  "brief": "旧酒馆碰上昔日老友，却撞见黑市混混砸场！此战无关主线，适合演练框选编队、集火拉扯、战地指令与裁撤退兵。",
+  "brief_cn": "盐仓旧酒馆偶遇昔日队友，偏逢黑市混混砸场！非主线可选遭遇：专练框选编队、拉扯集火、战术指令与裁撤退兵。",
+  "story_preview_cn": "趁着出征间隙，你绕去南港盐仓的旧酒馆见几位散伙已久的老队友。酒还没温热，一帮黑市混混便踹开了木门砸场子——看来今晚得顺手活动活动筋骨了。",
+  "story_full_cn": "木桶与断棍散了一地，黑市包打听灰溜溜地丢下赔银逃出栈道。老酒保笑骂着给你添满麦酒，悄悄塞来一张南港地下通道的草图：“以后城里要是再闹雾，记住还有这班老骨头在。”",
+  "intel_cn": "可选战斗演练关（3 波）：开阔石码头，专练拖框编队、战术令 [Z/X/C/V] 与裁撤轮换。",
+  "map": "res://data/maps/greyhaven_docks.json",
+  "atmosphere": "harbor_dusk",
+  "mode": "defense",
+  "base_hp": 20,
+  "base_damage": 1,
+  "starting_gold": 220,
+  "stipend": 3.2,
+  "star_thresholds": [12, 18],
+  "available_guilds": ["iron"],
+  "intro_message": "Dockside brawl! Practice drag-select squads, pausing, tactical orders, and unit rotation.",
+  "intro_message_cn": "码头混战开打！拖框编队调防两巷，善用暂停、[Z/X/C/V]指令与裁撤轮换。",
+  "waves": [
+    {
+      "time": 20,
+      "message": "Wave 1: Street toughs push the tavern lane.",
+      "message_cn": "第 1 波：地痞抄棍砸向酒馆石巷！拖框拉出剑士顶住正面。",
+      "spawns": [
+        {"unit": "swordsman", "count": 3, "route": "enemy_north"},
+        {"unit": "swordsman", "count": 1, "target": true, "route": "enemy_north"}
+      ],
+      "route": "enemy_north"
+    },
+    {
+      "time": 60,
+      "message": "Wave 2: Alley bruisers try the south salt piers.",
+      "message_cn": "第 2 波：暗巷打手溜进盐仓木栈！试试晋升声望与战地急救。",
+      "spawns": [
+        {"unit": "swordsman", "count": 2, "route": "enemy_north"},
+        {"unit": "rogue", "count": 2, "route": "enemy_south"},
+        {"unit": "rogue", "count": 1, "target": true, "route": "enemy_south"}
+      ],
+      "route": "enemy_south"
+    },
+    {
+      "time": 105,
+      "message": "Wave 3: The black-market fixer brings crossbows to settle the tab.",
+      "message_cn": "第 3 波：黑市包打听带冷箭来算旧账！切后排一举收场。",
+      "spawns": [
+        {"unit": "swordsman", "count": 3, "route": "enemy_north"},
+        {"unit": "archer", "count": 2, "route": "enemy_south"},
+        {"unit": "swordsman", "count": 1, "elite": true, "target": true, "route": "enemy_north"}
+      ],
+      "route": "enemy_north"
+    }
+  ]
+}

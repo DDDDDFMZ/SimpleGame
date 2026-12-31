@@ -2,7 +2,9 @@ extends SceneTree
 
 const LEVELS := [
 	{"id": 1, "path": "res://data/levels/level_01.json", "guilds": ["iron"]},
+	{"id": 6, "path": "res://data/levels/level_06.json", "guilds": ["iron"]},
 	{"id": 2, "path": "res://data/levels/level_02.json", "guilds": ["iron", "verdant"]},
+	{"id": 7, "path": "res://data/levels/level_07.json", "guilds": ["iron", "verdant", "arcane"]},
 	{"id": 3, "path": "res://data/levels/level_03.json", "guilds": ["iron", "verdant", "arcane"]},
 	{"id": 4, "path": "res://data/levels/level_04.json", "guilds": ["iron", "verdant", "arcane"], "patron": "crown", "patron_bonus": {"gold": 10, "pop": 0}},
 	{"id": 5, "path": "res://data/levels/level_05.json", "guilds": ["iron", "verdant", "arcane"]},
@@ -24,7 +26,10 @@ func _initialize() -> void:
 	var origin_id := _origin_from_args()
 	var patron_override := _arg_value("--patron")
 	var term_override := _arg_value("--term")
-	print("origin=%s patron=%s term=%s" % [origin_id, patron_override if patron_override != "" else "default", term_override])
+	var strategy := _arg_value("--strategy")
+	if strategy == "":
+		strategy = "promo_first"
+	print("origin=%s patron=%s term=%s strategy=%s" % [origin_id, patron_override if patron_override != "" else "default", term_override, strategy])
 	var all_won := true
 	for entry in LEVELS:
 		var level := _load_json(String(entry["path"]))
@@ -47,7 +52,7 @@ func _initialize() -> void:
 		if node_id == 4 and patron == "freeports" and term_override != "":
 			term = term_override
 		var contract_bonus: Dictionary = CONTRACT_BONUS.get(term, {})
-		var result := _run_level(level, run_guilds, origin_id, patron, patron_bonus, term, contract_bonus)
+		var result := _run_level(level, run_guilds, origin_id, patron, patron_bonus, term, contract_bonus, strategy)
 		print("node %d %s: finished=%s winner=%d t=%.1f base=%s wave=%d/%d gold=%.1f cap=%d/%d" % [
 			node_id, String(entry["path"]).get_file(), result["finished"], result["winner"], result["elapsed"],
 			str(result["base"]), result["wave"], result["wave_count"], result["gold"],
@@ -65,7 +70,7 @@ func _initialize() -> void:
 		"available_guilds": ["iron", "verdant", "arcane"],
 		"waves": [],
 	}
-	var endless := _run_level(endless_level, ["iron", "verdant", "arcane"], origin_id)
+	var endless := _run_level(endless_level, ["iron", "verdant", "arcane"], origin_id, "", {}, "", {}, strategy)
 	print("endless: waves=%d finished=%s winner=%d base=%s score=%d" % [
 		endless["endless_wave"], endless["finished"], endless["winner"], str(endless["base"]), endless["score"],
 	])
@@ -100,7 +105,7 @@ func _arg_value(name: String) -> String:
 	return ""
 
 
-func _run_level(level: Dictionary, guilds: Array, origin_id: String, patron: String = "", patron_bonus: Dictionary = {}, term: String = "", contract_bonus: Dictionary = {}) -> Dictionary:
+func _run_level(level: Dictionary, guilds: Array, origin_id: String, patron: String = "", patron_bonus: Dictionary = {}, term: String = "", contract_bonus: Dictionary = {}, strategy: String = "promo_first") -> Dictionary:
 	var profile := {
 		"unlocked_guilds": guilds,
 		"origin_id": origin_id,
@@ -128,17 +133,55 @@ func _run_level(level: Dictionary, guilds: Array, origin_id: String, patron: Str
 		for guild_id in guilds:
 			if int(sim.guild_tier.get(String(guild_id), -1)) < 0:
 				sim.queue_guild_action(String(guild_id))
-		if sim.gold > 60.0:
+		var reserve_promo := 0
+		if sim.rep_rank < sim.promo_kills.size() and sim.fame >= int(sim.promo_kills[sim.rep_rank]):
+			var p_cost := int(sim.promo_cost[sim.rep_rank])
+			if sim.gold >= p_cost:
+				sim.queue_promote()
+			elif strategy == "promo_first":
+				reserve_promo = p_cost
+		if sim.gold > 60.0 + float(reserve_promo):
 			for guild_id in guilds:
 				if int(sim.guild_tier.get(String(guild_id), -1)) < 2:
 					sim.queue_guild_action(String(guild_id))
 					break
-		if sim.rep_rank < sim.promo_kills.size() and sim.gold > 120.0 and sim.fame >= int(sim.promo_kills[sim.rep_rank]):
-			sim.queue_promote()
+		# Opportunistically forge unlocked guilds at R2+.
+		if sim.rep_rank >= 2 and sim.gold > 150.0 + float(reserve_promo):
+			for guild_id in guilds:
+				var gid := String(guild_id)
+				if int(sim.guild_tier.get(gid, -1)) >= 0 and sim.economy.forge_level(gid) < 3:
+					var f_levels: Array = sim.guild_defs.get(gid, {}).get("forge_levels", [])
+					var flv: int = sim.economy.forge_level(gid)
+					if flv < f_levels.size() and sim.gold >= int(f_levels[flv].get("cost", 999)) + reserve_promo:
+						sim.queue_forge(gid)
+						break
+		# Periodically exercise tactical orders when enemies are present.
+		if sim.rep_rank >= 1 and (i % 40 == 0):
+			var first_enemy: SimUnit = null
+			var injured_ally: SimUnit = null
+			var first_ally: SimUnit = null
+			for u in sim.units:
+				if not u.alive:
+					continue
+				if u.team == BattleSim.ENEMY and first_enemy == null:
+					first_enemy = u
+				elif u.team == BattleSim.PLAYER:
+					if first_ally == null:
+						first_ally = u
+					if injured_ally == null and u.hp < u.max_hp * 0.72:
+						injured_ally = u
+			if first_enemy != null:
+				if injured_ally != null and sim.economy.order_cooldown("field_heal") <= 0.0 and sim.gold >= sim.economy.order_cost("field_heal") + reserve_promo:
+					sim.queue_order("field_heal", injured_ally.pos)
+				elif first_ally != null and sim.economy.order_cooldown("march_drum") <= 0.0 and sim.gold >= sim.economy.order_cost("march_drum") + reserve_promo + 50:
+					sim.queue_order("march_drum", first_ally.pos)
+				elif sim.rep_rank >= 3 and sim.get_pop_used() < sim.pop_max and sim.economy.order_cooldown("emergency_veteran") <= 0.0 and sim.gold >= sim.economy.order_cost("emergency_veteran") + reserve_promo:
+					sim.queue_order("emergency_veteran", Vector2.ZERO, 0)
 
-		for def_id in SPAM:
-			for route_index in range(use_routes):
-				sim.queue_spawn(BattleSim.PLAYER, route_index, String(def_id))
+		if reserve_promo == 0 or sim.gold > float(reserve_promo) + 40.0:
+			for def_id in SPAM:
+				for route_index in range(use_routes):
+					sim.queue_spawn(BattleSim.PLAYER, route_index, String(def_id))
 		sim.tick()
 		if sim.is_finished():
 			break

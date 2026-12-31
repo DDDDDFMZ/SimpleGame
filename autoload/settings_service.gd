@@ -37,6 +37,8 @@ func _defaults() -> Dictionary:
 		"muted": false,
 		"touch_ui": false,
 		"haptics": true,
+		"hud_opacity": 0.82,
+		"hud_panels": {},
 	}
 
 
@@ -141,6 +143,27 @@ func _validate(default_order: Array = []) -> void:
 	data["muted"] = bool(data.get("muted", false))
 	data["touch_ui"] = bool(data.get("touch_ui", false))
 	data["haptics"] = bool(data.get("haptics", true))
+	data["hud_opacity"] = clampf(float(data.get("hud_opacity", 0.82)), 0.45, 1.0)
+	var clean_panels: Dictionary = {}
+	var raw_panels: Variant = data.get("hud_panels", {})
+	if typeof(raw_panels) == TYPE_DICTIONARY:
+		for pid in raw_panels:
+			var entry: Variant = raw_panels[pid]
+			if typeof(entry) != TYPE_DICTIONARY:
+				continue
+			var dock := String(entry.get("dock", "NE"))
+			if not (dock in ["NE", "NW", "SW", "SE", "custom"]):
+				dock = "NE"
+			var pos_arr: Array = []
+			var raw_pos: Variant = entry.get("pos", [])
+			if raw_pos is Array and (raw_pos as Array).size() >= 2:
+				pos_arr = [float(raw_pos[0]), float(raw_pos[1])]
+			clean_panels[String(pid)] = {
+				"dock": dock,
+				"pos": pos_arr,
+				"collapsed": bool(entry.get("collapsed", false)),
+			}
+	data["hud_panels"] = clean_panels
 	data["version"] = VERSION
 
 
@@ -266,6 +289,44 @@ func set_haptics_enabled(value: bool) -> void:
 	display_settings_changed.emit()
 
 
+func get_hud_opacity() -> float:
+	return clampf(float(data.get("hud_opacity", 0.82)), 0.45, 1.0)
+
+
+func set_hud_opacity(value: float) -> void:
+	data["hud_opacity"] = clampf(value, 0.45, 1.0)
+	_validate()
+	save_settings()
+	display_settings_changed.emit()
+
+
+func get_hud_panel_layout(panel_id: String) -> Dictionary:
+	var panels: Variant = data.get("hud_panels", {})
+	if typeof(panels) == TYPE_DICTIONARY and (panels as Dictionary).has(panel_id):
+		return ((panels as Dictionary)[panel_id] as Dictionary).duplicate(true)
+	return {}
+
+
+func set_hud_panel_layout(panel_id: String, layout: Dictionary) -> void:
+	if panel_id == "":
+		return
+	var panels: Dictionary = {}
+	if typeof(data.get("hud_panels", null)) == TYPE_DICTIONARY:
+		panels = (data["hud_panels"] as Dictionary).duplicate(true)
+	panels[panel_id] = layout.duplicate(true)
+	data["hud_panels"] = panels
+	_validate()
+	save_settings()
+	display_settings_changed.emit()
+
+
+func reset_hud_panels() -> void:
+	data["hud_panels"] = {}
+	_validate()
+	save_settings()
+	display_settings_changed.emit()
+
+
 func reset_defaults(default_order: Array = []) -> void:
 	data = _defaults()
 	data["station_order"] = default_order.duplicate()
@@ -273,6 +334,7 @@ func reset_defaults(default_order: Array = []) -> void:
 	save_settings()
 	apply_display()
 	audio_settings_changed.emit()
+	display_settings_changed.emit()
 
 
 func apply_display() -> void:

@@ -25,6 +25,10 @@ var guide_return_mode: int = PauseMode.NONE
 var last_pointer_world := Vector2.ZERO
 var _last_player_base_hp: int = -1
 var _last_rep_rank: int = -1
+var _tutorial_contract: int = 0
+var _last_wave_index_seen: int = 0
+var _altar_intro_done: bool = false
+var _altar_finale_done: bool = false
 
 
 func _ready() -> void:
@@ -33,6 +37,11 @@ func _ready() -> void:
 	hud.spawn_requested.connect(_on_hud_spawn)
 	hud.charter_requested.connect(_on_charter_spawn)
 	hud.guild_action_requested.connect(_on_guild_action)
+	hud.guild_panel_opened.connect(_on_guild_panel_opened)
+	hud.forge_requested.connect(_on_forge_requested)
+	hud.order_requested.connect(_on_order_requested)
+	hud.order_mode_changed.connect(_on_order_mode_changed)
+	hud.dismiss_requested.connect(_on_dismiss_requested)
 	hud.promote_requested.connect(_on_promote)
 	hud.minimap_clicked.connect(_on_minimap_clicked)
 	hud.minimap_select.connect(_on_minimap_select)
@@ -54,10 +63,14 @@ func _ready() -> void:
 	hud.follow_toggle_requested.connect(_on_follow_toggle_requested)
 	hud.home_requested.connect(_on_home_requested)
 	hud.world_touch_tap.connect(_on_world_touch_tap)
+	hud.guide_close_requested.connect(_on_guide_close_requested)
 	hud.station_order_changed.connect(_on_station_order_changed)
 	settings_panel.station_order_changed.connect(_on_station_order_changed)
 	settings_panel.formation_mode_changed.connect(_on_formation_mode_changed)
 	settings_panel.closed.connect(_on_settings_closed)
+	if hud.tutorial_overlay != null:
+		hud.tutorial_overlay.step_started.connect(_on_tutorial_step_started)
+		hud.tutorial_overlay.sequence_finished.connect(_on_tutorial_sequence_finished)
 	_reset_and_start()
 
 
@@ -86,6 +99,7 @@ func _reset_and_start() -> void:
 	runner.setup(sim)
 	runner.paused = false
 	view.reset_view()
+	view.set_visual_paused(false)
 	view.set_active_route(active_route)
 	view.set_selected(selected_ids)
 	camera.set_world_size(Vector2(sim.world_width, sim.world_height))
@@ -103,6 +117,17 @@ func _reset_and_start() -> void:
 	var init_hp: Array = init_snap.get("base_hp", [20, 20])
 	_last_player_base_hp = int(init_hp[0]) if not init_hp.is_empty() else 20
 	_last_rep_rank = int(init_snap.get("rep_rank", 0))
+	_tutorial_contract = 0
+	_last_wave_index_seen = 0
+	_altar_intro_done = false
+	_altar_finale_done = false
+	camera.cancel_focus()
+	camera.director_paused = false
+	hud.clear_story_cue()
+	if hud.tutorial_overlay != null:
+		hud.tutorial_overlay.clear_sequence()
+		hud.tutorial_overlay.set_paused_state(false)
+	_setup_level_tutorial_and_cues(init_snap)
 	var audio := _audio()
 	if audio != null:
 		audio.reset_battle_state()
@@ -124,11 +149,15 @@ func _process(delta: float) -> void:
 		follow_camera = false
 		camera.pan(pan.normalized() * 600.0 * delta)
 		hud.set_camera(camera.camera_pos(), camera.zoom_level, follow_camera)
+	if hud.active_order_id != "":
+		var wp := _screen_to_world(get_viewport().get_mouse_position())
+		var info := _order_preview_style(hud.active_order_id)
+		view.set_order_preview(true, wp, float(info["radius"]), info["color"])
 
 
 func _on_ticked(snapshot: Dictionary) -> void:
 	_clean_selection(snapshot)
-	if follow_camera and pause_mode == PauseMode.NONE:
+	if follow_camera and pause_mode == PauseMode.NONE and not camera.is_director_active():
 		camera.focus_route(snapshot, active_route)
 	hud.set_camera(camera.camera_pos(), camera.zoom_level, follow_camera)
 	hud.set_selection(selected_ids)
@@ -145,7 +174,17 @@ func _on_ticked(snapshot: Dictionary) -> void:
 	var cur_rank := int(snapshot.get("rep_rank", 0))
 	if _last_rep_rank >= 0 and cur_rank > _last_rep_rank:
 		PlatformUIScript.haptic(25)
+		_notify_tutorial("promote_rank")
 	_last_rep_rank = cur_rank
+	var wave_idx := int(snapshot.get("wave_index", 0))
+	if wave_idx > _last_wave_index_seen:
+		_last_wave_index_seen = wave_idx
+		if not GameState.endless_mode and GameState.selected_contract == 5 and wave_idx >= 6 and not _altar_finale_done:
+			_altar_finale_done = true
+			var altar_pos := _find_prop_pos(snapshot, "altar")
+			if altar_pos != Vector2.ZERO:
+				camera.focus_world_point(altar_pos, -1.0, 1.1, 0.5, true)
+			hud.show_story_cue("白冠回响", "外环石印裂开了——但地底还有更深的声音在应和！", 5.0)
 
 	if bool(snapshot.get("finished", false)) and not result_recorded:
 		result_recorded = true
@@ -181,11 +220,17 @@ func _route_id(index: int) -> String:
 func _on_hud_spawn(def_id: String) -> void:
 	if sim != null and pause_mode == PauseMode.NONE and not sim.is_finished():
 		sim.queue_spawn(BattleSim.PLAYER, active_route, def_id)
+		if def_id != "":
+			_notify_tutorial("recruit_unit")
 
 
 func _on_charter_spawn(def_id: String) -> void:
 	if sim != null and pause_mode == PauseMode.NONE and not sim.is_finished():
 		sim.queue_charter_spawn(def_id, active_route)
+
+
+func _on_guild_panel_opened() -> void:
+	_notify_tutorial("open_guild")
 
 
 func _on_guild_action(guild_id: String) -> void:
@@ -196,11 +241,53 @@ func _on_guild_action(guild_id: String) -> void:
 func _on_promote() -> void:
 	if sim != null and pause_mode == PauseMode.NONE:
 		sim.queue_promote()
+		_notify_tutorial("promote_rank")
+
+
+func _on_forge_requested(guild_id: String) -> void:
+	if sim != null and pause_mode == PauseMode.NONE:
+		sim.queue_forge(guild_id)
+		_play_ui("ui_click")
+
+
+func _on_order_requested(order_id: String, world_pos: Vector2) -> void:
+	if sim != null and pause_mode == PauseMode.NONE and not sim.is_finished():
+		sim.queue_order(order_id, world_pos, active_route)
+		_play_ui("order_move")
+		_notify_tutorial("tactical_order")
+
+
+func _on_order_mode_changed(order_id: String, radius: float) -> void:
+	if order_id == "":
+		view.set_order_preview(false)
+	else:
+		var info := _order_preview_style(order_id)
+		var wp := _screen_to_world(get_viewport().get_mouse_position())
+		view.set_order_preview(true, wp, radius if radius > 0.0 else float(info["radius"]), info["color"])
+
+
+func _order_preview_style(order_id: String) -> Dictionary:
+	var od: Dictionary = sim.economy.order_def(order_id) if sim != null else {}
+	var r := float(od.get("radius", 140.0))
+	var col := Color("#F5D46B")
+	if order_id == "field_heal":
+		col = Color("#82DC96")
+	elif order_id == "signal_flare":
+		col = Color("#9CE3D4")
+	return {"radius": r, "color": col}
+
+
+func _on_dismiss_requested(unit_ids: Array) -> void:
+	if sim != null and pause_mode == PauseMode.NONE and not unit_ids.is_empty():
+		sim.queue_dismiss(unit_ids)
+		_play_ui("ui_click")
+		_notify_tutorial("dismiss_rotate")
 
 
 func _on_minimap_clicked(world_pos: Vector2) -> void:
 	if pause_mode != PauseMode.NONE:
 		return
+	camera.cancel_focus()
 	follow_camera = false
 	camera.jump_to(world_pos)
 	hud.set_camera(camera.camera_pos(), camera.zoom_level, follow_camera)
@@ -232,13 +319,17 @@ func _on_minimap_order(world_pos: Vector2, shift: bool) -> void:
 	if shift:
 		sim.queue_set_rally(active_route, world_pos)
 		_play_ui("order_rally")
+		_notify_tutorial("command_squad")
 	elif not selected_ids.is_empty():
 		sim.queue_move_squad(selected_ids, world_pos)
 		_play_ui("order_move")
+		_notify_tutorial("command_squad")
 
 
 func _on_drag_started(screen_pos: Vector2) -> void:
 	if pause_mode != PauseMode.NONE:
+		return
+	if hud.active_order_id != "":
 		return
 	drag_world_start = _screen_to_world(screen_pos)
 	last_pointer_world = drag_world_start
@@ -246,6 +337,8 @@ func _on_drag_started(screen_pos: Vector2) -> void:
 
 
 func _on_drag_updated(screen_pos: Vector2) -> void:
+	if hud.active_order_id != "":
+		return
 	last_pointer_world = _screen_to_world(screen_pos)
 	view.set_drag_rect(Rect2(drag_world_start, last_pointer_world - drag_world_start).abs(), true)
 
@@ -255,6 +348,16 @@ func _on_drag_finished(screen_pos: Vector2, additive: bool) -> void:
 		view.set_drag_rect(Rect2(), false)
 		return
 	var end := _screen_to_world(screen_pos)
+	if hud.active_order_id != "":
+		var oid := hud.active_order_id
+		hud.clear_active_order()
+		view.set_order_preview(false)
+		view.set_drag_rect(Rect2(), false)
+		if sim != null and not sim.is_finished():
+			sim.queue_order(oid, end, active_route)
+			_play_ui("order_move")
+			_notify_tutorial("tactical_order")
+		return
 	var rect := Rect2(drag_world_start, end - drag_world_start).abs()
 	view.set_drag_rect(Rect2(), false)
 	if sim == null:
@@ -305,18 +408,25 @@ func _select_at(world_pos: Vector2, additive: bool, snapshot: Dictionary) -> voi
 func _on_world_right_click(screen_pos: Vector2, shift: bool) -> void:
 	if sim == null or pause_mode != PauseMode.NONE:
 		return
+	if hud.active_order_id != "":
+		hud.clear_active_order()
+		view.set_order_preview(false)
+		return
 	var world_pos := _screen_to_world(screen_pos)
 	if shift:
 		sim.queue_set_rally(active_route, world_pos)
 		_play_ui("order_rally")
+		_notify_tutorial("command_squad")
 	elif not selected_ids.is_empty():
 		sim.queue_move_squad(selected_ids, world_pos)
 		_play_ui("order_move")
+		_notify_tutorial("command_squad")
 
 
 func _on_world_pan_dragged(screen_delta: Vector2) -> void:
 	if pause_mode != PauseMode.NONE or sim == null or sim.is_finished():
 		return
+	camera.cancel_focus()
 	follow_camera = false
 	var world_delta := -screen_delta / maxf(0.1, camera.zoom_level)
 	camera.pan_immediate(world_delta)
@@ -391,6 +501,7 @@ func _screen_to_world(screen_pos: Vector2) -> Vector2:
 func _on_zoom_requested(delta: float) -> void:
 	if pause_mode == PauseMode.RESULT:
 		return
+	camera.cancel_focus()
 	camera.zoom_by(delta)
 	hud.set_camera(camera.camera_pos(), camera.zoom_level, follow_camera)
 
@@ -398,6 +509,7 @@ func _on_zoom_requested(delta: float) -> void:
 func _on_pinch_zoom_requested(new_zoom: float) -> void:
 	if pause_mode == PauseMode.RESULT:
 		return
+	camera.cancel_focus()
 	camera.set_zoom_continuous(new_zoom)
 	hud.set_camera(camera.camera_pos(), camera.zoom_level, follow_camera)
 
@@ -416,6 +528,7 @@ func _on_order_hold_requested() -> void:
 		return
 	sim.queue_hold_squad(selected_ids)
 	_play_ui("order_hold")
+	_notify_tutorial("command_squad")
 
 
 func _on_order_return_requested() -> void:
@@ -423,9 +536,11 @@ func _on_order_return_requested() -> void:
 		return
 	sim.queue_return_squad(selected_ids)
 	_play_ui("order_return")
+	_notify_tutorial("command_squad")
 
 
 func _on_follow_toggle_requested() -> void:
+	camera.cancel_focus()
 	follow_camera = not follow_camera
 	if follow_camera and sim != null:
 		camera.focus_route(sim.get_snapshot(), active_route)
@@ -435,6 +550,7 @@ func _on_follow_toggle_requested() -> void:
 func _on_home_requested() -> void:
 	if sim == null:
 		return
+	camera.cancel_focus()
 	follow_camera = false
 	camera.focus_base(BattleSim.PLAYER, sim.get_snapshot())
 	hud.set_camera(camera.camera_pos(), camera.zoom_level, follow_camera)
@@ -444,6 +560,14 @@ func _on_world_touch_tap(screen_pos: Vector2) -> void:
 	if sim == null or pause_mode != PauseMode.NONE:
 		return
 	var world_pos := _screen_to_world(screen_pos)
+	if hud.active_order_id != "":
+		var oid := hud.active_order_id
+		hud.clear_active_order()
+		view.set_order_preview(false)
+		sim.queue_order(oid, world_pos, active_route)
+		_play_ui("order_move")
+		_notify_tutorial("tactical_order")
+		return
 	var snapshot := sim.get_snapshot()
 	var best_id := -1
 	var best_route := ""
@@ -480,6 +604,7 @@ func _on_world_touch_tap(screen_pos: Vector2) -> void:
 	if not selected_ids.is_empty():
 		sim.queue_move_squad(selected_ids, world_pos)
 		_play_ui("order_move")
+		_notify_tutorial("command_squad")
 		return
 	selected_ids.clear()
 	_update_selection_view()
@@ -519,6 +644,7 @@ func _set_route(index: int) -> void:
 	var count := _route_count()
 	if count <= 0:
 		return
+	camera.cancel_focus()
 	active_route = posmod(index, count)
 	view.set_active_route(active_route)
 	follow_camera = true
@@ -534,7 +660,10 @@ func _spawn_by_index(index: int, other_route: bool) -> void:
 	if index < 0 or index >= 8 or sim == null:
 		return
 	var route := (active_route + 1) % maxi(1, _route_count()) if other_route else active_route
-	sim.queue_spawn(BattleSim.PLAYER, route, _catalog_id(index))
+	var def_id := _catalog_id(index)
+	sim.queue_spawn(BattleSim.PLAYER, route, def_id)
+	if def_id != "":
+		_notify_tutorial("recruit_unit")
 
 
 func _catalog_id(index: int) -> String:
@@ -550,9 +679,13 @@ func _set_pause_mode(mode: int) -> void:
 	var prev_mode := pause_mode
 	pause_mode = mode
 	runner.paused = mode != PauseMode.NONE or (sim != null and sim.is_finished())
+	camera.director_paused = mode != PauseMode.NONE
+	view.set_visual_paused(mode != PauseMode.NONE)
 	hud.set_paused(mode == PauseMode.MENU)
 	hud.set_pause_menu(mode == PauseMode.MENU)
 	hud.set_guide(mode == PauseMode.GUIDE)
+	if hud.tutorial_overlay != null:
+		hud.tutorial_overlay.set_paused_state(mode != PauseMode.NONE)
 	if mode != PauseMode.NONE:
 		view.set_drag_rect(Rect2(), false)
 	var audio := _audio()
@@ -563,6 +696,13 @@ func _set_pause_mode(mode: int) -> void:
 			_play_ui("ui_panel_open")
 		elif mode == PauseMode.NONE and (prev_mode == PauseMode.MENU or prev_mode == PauseMode.GUIDE):
 			_play_ui("ui_panel_close")
+
+
+func _on_guide_close_requested() -> void:
+	if pause_mode == PauseMode.GUIDE:
+		_set_pause_mode(guide_return_mode)
+	else:
+		hud.set_guide(false)
 
 
 func _on_pause_action(action: String) -> void:
@@ -658,12 +798,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		if not selected_ids.is_empty():
 			sim.queue_hold_squad(selected_ids)
 			_play_ui("order_hold")
+			_notify_tutorial("command_squad")
 	elif event.is_action_pressed("order_return"):
 		if event.ctrl_pressed:
 			_set_pause_mode(PauseMode.MENU)
 		elif not selected_ids.is_empty():
 			sim.queue_return_squad(selected_ids)
 			_play_ui("order_return")
+			_notify_tutorial("command_squad")
 	elif event.is_action_pressed("cam_follow"):
 		follow_camera = not follow_camera
 		if follow_camera and sim != null:
@@ -687,8 +829,24 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("pause_menu"):
 		if sim != null and not sim.is_finished():
 			_set_pause_mode(PauseMode.MENU)
+	elif event.keycode == KEY_P:
+		_on_promote()
+	elif event.keycode == KEY_Z:
+		hud.trigger_order_by_id("field_heal")
+	elif event.keycode == KEY_X:
+		hud.trigger_order_by_id("march_drum")
+	elif event.keycode == KEY_C:
+		hud.trigger_order_by_id("signal_flare")
+	elif event.keycode == KEY_V:
+		hud.trigger_order_by_id("emergency_veteran")
+	elif event.keycode == KEY_DELETE:
+		if not selected_ids.is_empty():
+			hud.request_dismiss_selected()
 	elif event.is_action_pressed("ui_cancel"):
-		if hud.charter_open:
+		if hud.active_order_id != "":
+			hud.clear_active_order()
+			view.set_order_preview(false)
+		elif hud.charter_open:
 			hud.close_charter()
 			_play_ui("ui_panel_close")
 		elif not hud.panel_open:
@@ -700,6 +858,121 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _audio() -> Node:
 	return get_node_or_null("/root/AudioService")
+
+
+func _notify_tutorial(action_name: String) -> void:
+	if hud != null and hud.tutorial_overlay != null:
+		hud.tutorial_overlay.notify_action(action_name)
+
+
+func _setup_level_tutorial_and_cues(init_snap: Dictionary) -> void:
+	if GameState.endless_mode:
+		return
+	var cid := int(GameState.selected_contract)
+	if cid == 1:
+		hud.show_story_cue("灰鸦老兵", "赤旗沿北石道压境，先联络铁誓会拉起防线。", 5.0)
+		if not GameState.tutorial_seen and hud.tutorial_overlay != null:
+			_tutorial_contract = 1
+			hud.tutorial_overlay.start_sequence([
+				{
+					"id": "open_guild",
+					"title": "联络协会分会",
+					"pc_popup": "按 [B] 或点击左上「协会」按钮，查看并升级可用分会、锻造军械。",
+					"touch_popup": "点击左上「协会」按钮，查看并升级可用分会、锻造军械。",
+					"pc_docked": "按 [B] 或点「协会」打开分会面板",
+					"touch_docked": "点击左上「协会」打开分会面板",
+					"action": "open_guild",
+				},
+				{
+					"id": "recruit_unit",
+					"title": "招募防线士兵",
+					"pc_popup": "按 [1-8] 或点击底部兵种卡，在当前路线征募士兵迎敌。",
+					"touch_popup": "点击底部兵种卡，在当前路线征募士兵迎敌。",
+					"pc_docked": "按 [1-8] 或点兵种卡招募 1 名士兵",
+					"touch_docked": "点击底部任意兵种卡招募士兵",
+					"action": "recruit_unit",
+				},
+				{
+					"id": "command_squad",
+					"title": "调度小队与集结点",
+					"pc_popup": "左键/拖框选兵，右键短按移动；或 [Shift+右键] 设置集结点，[H] 驻守。",
+					"touch_popup": "点己方士兵选中后再点地面移动；或长按地面设置集结点。",
+					"pc_docked": "下达一次移动/驻守/集结指令",
+					"touch_docked": "点地面移动或长按设置集结点",
+					"action": "command_squad",
+				},
+				{
+					"id": "promote_rank",
+					"title": "晋级声望",
+					"pc_popup": "击杀金色悬赏目标获取功勋，金币足够后按 [P] 或点顶部晋级按钮。",
+					"touch_popup": "击杀金色悬赏目标获取功勋，金币足够后点顶部晋级按钮。",
+					"pc_docked": "按 [P] 或点顶部「晋级」提升声望",
+					"touch_docked": "点击顶部「晋级」按钮提升声望",
+					"action": "promote_rank",
+				},
+			], cid)
+	elif cid == 6:
+		hud.show_story_cue("旧友酒保", "黑市混混堵在盐仓巷口，正好演练战术令与裁撤轮换！", 4.8)
+		camera.focus_world_point(Vector2(sim.world_width * 0.55, sim.world_height * 0.48), -1.0, 0.9, 0.5, true)
+		if not GameState.tutorial_seen and hud.tutorial_overlay != null:
+			_tutorial_contract = 6
+			hud.tutorial_overlay.start_sequence([
+				{
+					"id": "tactical_order",
+					"title": "使用战术令",
+					"pc_popup": "晋级 R1 后可按 [Z/X/C/V] 释放包扎/战鼓/照明/老兵等战术令。",
+					"touch_popup": "晋级 R1 后点击左下战术令按钮（包扎/战鼓/照明/老兵）。",
+					"pc_docked": "按 [Z/X/C/V] 或点击释放 1 次战术令",
+					"touch_docked": "点击左下任意战术令并释放",
+					"action": "tactical_order",
+				},
+				{
+					"id": "dismiss_rotate",
+					"title": "裁撤轮换兵力",
+					"pc_popup": "选中多余士兵后按 [Del] 或点「遣散」退还金币并腾出人口上限。",
+					"touch_popup": "选中多余士兵后点击面板「遣散」退还金币并腾出人口。",
+					"pc_docked": "选中士兵后按 [Del] 或点「遣散」",
+					"touch_docked": "选中士兵后点击「遣散」轮换",
+					"action": "dismiss_rotate",
+				},
+			], cid)
+	elif cid == 5 and not _altar_intro_done:
+		_altar_intro_done = true
+		var altar_pos := _find_prop_pos(init_snap, "altar")
+		if altar_pos != Vector2.ZERO:
+			camera.focus_world_point(altar_pos, -1.0, 1.2, 0.55, true)
+		hud.show_story_cue("外环祭坛", "黑雾正从石印裂缝渗出，守住三条暗道直至黎明。", 5.0)
+
+
+func _on_tutorial_step_started(step_id: String, _step: Dictionary) -> void:
+	if _tutorial_contract == 1 and step_id == "command_squad" and sim != null:
+		var focus_pos := _find_enemy_spawn_pos("enemy_north")
+		camera.focus_world_point(focus_pos, -1.0, 1.0, 0.5, true)
+
+
+func _on_tutorial_sequence_finished(_skipped: bool) -> void:
+	if _tutorial_contract == 1:
+		GameState.mark_tutorial_seen()
+
+
+func _find_enemy_spawn_pos(route_id: String) -> Vector2:
+	if sim != null:
+		var snap := sim.get_snapshot()
+		for r in snap.get("enemy_spawns", []):
+			if String(r.get("id", "")) == route_id:
+				var p: Variant = r.get("pos", [])
+				if p is Array and (p as Array).size() >= 2:
+					return Vector2(float(p[0]), float(p[1]))
+	return Vector2(sim.world_width * 0.72, sim.world_height * 0.34) if sim != null else Vector2(1152.0, 306.0)
+
+
+func _find_prop_pos(snap: Dictionary, prop_type: String) -> Vector2:
+	for prop in snap.get("map", {}).get("props", []):
+		if String(prop.get("type", "")) == prop_type:
+			var p: Variant = prop.get("pos", [])
+			if p is Array and (p as Array).size() >= 2:
+				return Vector2(float(p[0]), float(p[1]))
+	return Vector2.ZERO
 
 
 func _play_ui(sfx_id: String) -> void:

@@ -70,3 +70,26 @@ static func return_squad(p_ids: Array) -> RefCounted:
 	c.type = "return_squad"
 	c.unit_ids = p_ids.duplicate()
 	return c
+
+
+static func forge_guild(p_guild_id: String) -> RefCounted:
+	var c := new()
+	c.type = "forge_guild"
+	c.guild_id = p_guild_id
+	return c
+
+
+static func tactical_order(p_order_id: String, p_world_pos: Vector2, p_route: Variant = 0) -> RefCounted:
+	var c := new()
+	c.type = "tactical_order"
+	c.def_id = p_order_id
+	c.world_pos = p_world_pos
+	c.route = p_route
+	return c
+
+
+static func dismiss_units(p_ids: Array) -> RefCounted:
+	var c := new()
+	c.type = "dismiss_units"
+	c.unit_ids = p_ids.duplicate()
+	return c

@@ -52,10 +52,17 @@ var stationary_time: float = 0.0
 var is_elite: bool = false
 var is_target: bool = false
 var spawn_wave: int = 0
+var paid_cost: int = 0
+var spawn_time: float = -999.0
 var manual_order: bool = false
 var target_point: Vector2 = Vector2.ZERO
 var hold_position: bool = false
+var explicit_hold: bool = false
+var guard_pos: Vector2 = Vector2.ZERO
+var has_guard_pos: bool = false
 var at_base: bool = false
+var facing_left: bool = false
+var _facing_flip_ticks: int = 0
 var combat_cooldown: float = 0.0
 var heal_cd: float = 0.0
 var heal_amount: float = 0.0
@@ -93,6 +100,7 @@ func _init(p_id: int, p_team: int, p_def_id: String, p_def: Dictionary, p_pos: V
 	y = p_pos.y
 	is_elite = p_elite
 	is_target = p_target
+	facing_left = p_team != 0
 
 	max_hp = float(def.get("hp", 100.0))
 	if is_elite:
@@ -156,3 +164,18 @@ func prune_modifiers(now: float) -> void:
 		if not mod.is_expired(now):
 			kept.append(mod)
 	modifiers = kept
+
+
+func effective_speed(now: float) -> float:
+	if modifiers.is_empty():
+		return speed
+	var add_sum := 0.0
+	var mul_prod := 1.0
+	for mod in modifiers:
+		if mod.stat != "speed" or mod.is_expired(now):
+			continue
+		if mod.op == "add":
+			add_sum += float(mod.value)
+		else:
+			mul_prod *= float(mod.value)
+	return maxf(5.0, (speed + add_sum) * mul_prod)

@@ -11,6 +11,12 @@
       "hp_mult": 1.10
     },
     "t3_bonus_text_cn": "古铁壁誓 · 全军生命 +10%",
+    "forge_name_cn": "铁誓锻炉",
+    "forge_levels": [
+      { "cost": 90, "hp_mult": 1.08, "damage_mult": 1.00, "range_mult": 1.00, "heal_mult": 1.00, "cost_mult": 0.96, "text_cn": "生命 +8% · 造价 -4%" },
+      { "cost": 140, "hp_mult": 1.16, "damage_mult": 1.05, "range_mult": 1.00, "heal_mult": 1.00, "cost_mult": 0.93, "text_cn": "生命 +16% · 伤害 +5% · 造价 -7%" },
+      { "cost": 200, "hp_mult": 1.25, "damage_mult": 1.10, "range_mult": 1.00, "heal_mult": 1.00, "cost_mult": 0.90, "text_cn": "生命 +25% · 伤害 +10% · 造价 -10%" }
+    ],
     "tiers": [
       {
         "cost": 28,
@@ -46,6 +52,12 @@
       "damage_mult": 1.10
     },
     "t3_bonus_text_cn": "穿雾猎印 · 全军伤害 +10%",
+    "forge_name_cn": "绿荫矢坊",
+    "forge_levels": [
+      { "cost": 95, "hp_mult": 1.00, "damage_mult": 1.08, "range_mult": 1.08, "heal_mult": 1.00, "cost_mult": 1.00, "text_cn": "伤害 +8% · 射程 +8%" },
+      { "cost": 145, "hp_mult": 1.00, "damage_mult": 1.15, "range_mult": 1.14, "heal_mult": 1.00, "cost_mult": 0.95, "text_cn": "伤害 +15% · 射程 +14% · 造价 -5%" },
+      { "cost": 210, "hp_mult": 1.00, "damage_mult": 1.24, "range_mult": 1.20, "heal_mult": 1.00, "cost_mult": 0.92, "text_cn": "伤害 +24% · 射程 +20% · 造价 -8%" }
+    ],
     "tiers": [
       {
         "cost": 34,
@@ -82,6 +94,12 @@
       "heal_mult": 1.15
     },
     "t3_bonus_text_cn": "双星共鸣 · 全军伤害 +8%、治疗 +15%",
+    "forge_name_cn": "星环铭坛",
+    "forge_levels": [
+      { "cost": 100, "hp_mult": 1.00, "damage_mult": 1.08, "range_mult": 1.08, "heal_mult": 1.10, "cost_mult": 1.00, "text_cn": "伤害 +8% · 治疗 +10% · 射程 +8%" },
+      { "cost": 150, "hp_mult": 1.00, "damage_mult": 1.15, "range_mult": 1.12, "heal_mult": 1.18, "cost_mult": 0.95, "text_cn": "伤害 +15% · 治疗 +18% · 射程 +12% · 造价 -5%" },
+      { "cost": 220, "hp_mult": 1.00, "damage_mult": 1.24, "range_mult": 1.18, "heal_mult": 1.28, "cost_mult": 0.92, "text_cn": "伤害 +24% · 治疗 +28% · 射程 +18% · 造价 -8%" }
+    ],
     "tiers": [
       {
         "cost": 42,

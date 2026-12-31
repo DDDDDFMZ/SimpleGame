@@ -43,8 +43,8 @@ var origin_guild: String = "iron"
 var origin_name: String = "铁誓旧部"
 var origin_free_tier0: bool = true
 var company_veteran_id: String = "company_veteran"
-var promo_kills: Array = [1, 3, 5]
-var promo_cost: Array = [40, 80, 120]
+var promo_kills: Array = [1, 2, 4]
+var promo_cost: Array = [45, 90, 140]
 var counter_matrix: Dictionary = {}
 var next_id: int = 1
 var next_projectile_id: int = 1
@@ -73,6 +73,11 @@ var squad_regroup_distance: float = 80.0
 var assist_radius: float = 150.0
 var vision_radius: float = 180.0
 var target_range_mult: float = 1.2
+var melee_vision_bonus: float = 96.0
+var ranged_vision_mult: float = 1.25
+var retaliate_radius: float = 220.0
+var melee_leash_radius: float = 160.0
+var ranged_leash_radius: float = 90.0
 var threat_memory: float = 2.5
 var lateral_speed: float = 30.0
 var unit_clusters: Dictionary = {}
@@ -113,6 +118,8 @@ var contract_text: String = ""
 var contract_gold_bonus: int = 0
 var contract_pop_bonus: int = 0
 var contract_cost_mult: float = 1.0
+var strategic_gold_bonus: int = 0
+var strategic_text: String = ""
 var charter_used: int = 0
 var charter_counts: Dictionary = {}
 var player_units_lost: int = 0
@@ -128,9 +135,16 @@ var leaks_by_wave: Dictionary = {}
 var gold_spent_units: int = 0
 var gold_spent_guilds: int = 0
 var gold_spent_promote: int = 0
+var gold_spent_forge: int = 0
+var gold_spent_orders: int = 0
+var gold_refunded_dismiss: int = 0
 var rep_rank: int = 0
 var guild_tier: Dictionary = {}
+var guild_forge_level: Dictionary = {}
 var guild_usage: Dictionary = {}
+var order_cooldowns: Dictionary = {}
+var order_uses: Dictionary = {}
+var active_field_heals: Array = []
 var meta_unlocked_guilds: Array = []
 var guild_favor: Dictionary = {}
 var level_available_guilds: Array = []
@@ -186,6 +200,16 @@ func _init(p_seed: int = 1, p_base_hp: int = 20, p_base_damage: int = 1, p_level
 	map_nav = MapNavScript.new(map_data, data.terrain_defs)
 	spatial_grid = SpatialGridScript.new(64.0)
 	map_snapshot = map_data.to_snapshot()
+	var lvl_atmo := String(level.get("atmosphere", ""))
+	if lvl_atmo != "":
+		map_snapshot["atmosphere"] = lvl_atmo
+	var extra_props: Variant = level.get("extra_props", [])
+	if extra_props is Array and not (extra_props as Array).is_empty():
+		var snap_props: Array = (map_snapshot.get("props", []) as Array).duplicate(true)
+		for ep in extra_props:
+			if ep is Dictionary:
+				snap_props.append((ep as Dictionary).duplicate(true))
+		map_snapshot["props"] = snap_props
 	world_width = map_data.world_width
 	world_height = map_data.world_height
 	base_nodes = [map_data.base_node_id(PLAYER), map_data.base_node_id(ENEMY)]
@@ -206,7 +230,7 @@ func _init(p_seed: int = 1, p_base_hp: int = 20, p_base_damage: int = 1, p_level
 	_init_bases(p_base_hp, p_base_damage)
 	_init_routes()
 	stipend = float(level.get("stipend", 2.5))
-	gold = float(level.get("starting_gold", 150.0)) + patron_gold_bonus + contract_gold_bonus
+	gold = float(level.get("starting_gold", 150.0)) + patron_gold_bonus + contract_gold_bonus + strategic_gold_bonus
 
 	waves = level.get("waves", [])
 	wave_count = waves.size()
@@ -218,6 +242,8 @@ func _init(p_seed: int = 1, p_base_hp: int = 20, p_base_damage: int = 1, p_level
 	defense_mode = level_mode == "defense" or level_mode == "endless"
 	endless_mode = level_mode == "endless"
 	var intro := _preferred_text(level, "intro_message_cn", "intro_message")
+	if strategic_text != "":
+		intro = "%s · %s" % [strategic_text, intro] if intro != "" else strategic_text
 	_set_message("", [], intro, 4.0)
 
 	meta_unlocked_guilds = p_profile.get("unlocked_guilds", [])
@@ -227,6 +253,7 @@ func _init(p_seed: int = 1, p_base_hp: int = 20, p_base_damage: int = 1, p_level
 		level_available_guilds.append(origin_guild)
 	for guild_id in guild_order:
 		guild_tier[guild_id] = 0 if origin_guild != "" and origin_free_tier0 and guild_id == origin_guild else -1
+		guild_forge_level[guild_id] = 0
 		guild_usage[guild_id] = 0
 	economy.recompute_cap()
 	if origin_guild != "":
@@ -271,11 +298,13 @@ func _init_profile(p_profile: Dictionary) -> void:
 		contract_gold_bonus = int(contract_bonus.get("gold", 0))
 		contract_pop_bonus = int(contract_bonus.get("pop", 0))
 		contract_cost_mult = maxf(0.1, float(contract_bonus.get("cost_mult", 1.0)))
+	strategic_gold_bonus = int(p_profile.get("strategic_gold", 0))
+	strategic_text = String(p_profile.get("strategic_text", ""))
 
 
 func _load_balance_constants() -> void:
-	promo_kills = data.get_balance("promo_kills", [1, 3, 5])
-	promo_cost = data.get_balance("promo_cost", [40, 80, 120])
+	promo_kills = data.get_balance("promo_kills", [1, 2, 4])
+	promo_cost = data.get_balance("promo_cost", [45, 90, 140])
 	counter_matrix = data.counters
 	pop_max = int(data.get_balance("base_pop", 8))
 	edge_slot_width = float(data.get_balance("road_slot_width", 14.0))
@@ -286,6 +315,11 @@ func _load_balance_constants() -> void:
 	assist_radius = float(data.get_balance("assist_radius", 150.0))
 	vision_radius = float(data.get_balance("vision_radius", 180.0))
 	target_range_mult = float(data.get_balance("target_range_mult", 1.2))
+	melee_vision_bonus = float(data.get_balance("melee_vision_bonus", 96.0))
+	ranged_vision_mult = float(data.get_balance("ranged_vision_mult", 1.25))
+	retaliate_radius = float(data.get_balance("retaliate_radius", 220.0))
+	melee_leash_radius = float(data.get_balance("melee_leash_radius", 160.0))
+	ranged_leash_radius = float(data.get_balance("ranged_leash_radius", 90.0))
 	threat_memory = float(data.get_balance("threat_memory", 2.5))
 	lateral_speed = float(data.get_balance("lateral_speed", 30.0))
 	formation_slot_gap = float(data.get_balance("formation_slot_gap", 4.0))
@@ -461,6 +495,24 @@ func queue_promote() -> void:
 	commands.append(BattleCommandScript.promote())
 
 
+func queue_forge(guild_id: String) -> void:
+	if finished or not guild_defs.has(guild_id):
+		return
+	commands.append(BattleCommandScript.forge_guild(guild_id))
+
+
+func queue_order(order_id: String, world_pos: Vector2 = Vector2.ZERO, route: Variant = 0) -> void:
+	if finished or order_id == "":
+		return
+	commands.append(BattleCommandScript.tactical_order(order_id, world_pos, route))
+
+
+func queue_dismiss(unit_ids: Array) -> void:
+	if finished or unit_ids.is_empty():
+		return
+	commands.append(BattleCommandScript.dismiss_units(unit_ids))
+
+
 func queue_set_rally(route: Variant, world_pos: Vector2) -> void:
 	if finished:
 		return
@@ -512,7 +564,7 @@ func tick() -> void:
 	events.clear()
 	elapsed += TICK_DT
 	if economy_enabled:
-		gold += stipend * TICK_DT
+		gold += economy.effective_stipend() * TICK_DT
 	economy.update_cooldowns(TICK_DT)
 	_update_timers(TICK_DT)
 	_apply_commands()
@@ -566,6 +618,15 @@ func _apply_commands() -> void:
 				economy.apply_guild_action(String(cmd["guild"]) if cmd is Dictionary else cmd.guild_id)
 			"promote":
 				economy.apply_promote()
+			"forge_guild":
+				economy.apply_forge(String(cmd["guild"]) if cmd is Dictionary else cmd.guild_id)
+			"tactical_order":
+				if cmd is Dictionary:
+					economy.apply_order(String(cmd["order_id"]), cmd.get("pos", Vector2.ZERO), cmd.get("route", 0))
+				else:
+					economy.apply_order(cmd.def_id, cmd.world_pos, cmd.route)
+			"dismiss_units":
+				economy.apply_dismiss(cmd["ids"] if cmd is Dictionary else cmd.unit_ids)
 			"rally":
 				if cmd is Dictionary:
 					squad_controller.apply_rally(String(cmd["route"]), cmd["pos"])
@@ -603,32 +664,71 @@ func _update_unit(u: SimUnit, dt: float) -> void:
 			combat_system.check_base_arrival(u)
 			return
 
-	if u.hold_position:
+	if u.explicit_hold:
 		u.state = "hold"
 		u.target_id = target.id if target != null else -1
 		combat_system.settle_unit_state(u, dt, start_pos)
 		combat_system.check_base_arrival(u)
 		return
 
-	if target == null and u.team == PLAYER and defense_mode and next_wave_index >= wave_count and not u.manual_order and not u.hold_position and not u.move_priority and u.nav_path.is_empty() and not u.has_goal:
+	var engaged_target := false
+	if target != null and not u.move_priority:
+		var t_dist := u.pos.distance_to(target.pos)
+		if t_dist > u.attack_range:
+			var is_retaliating := target.id == u.last_attacker_id and elapsed - u.last_hit_time <= threat_memory
+			var leash := melee_leash_radius if u.attack_type == "melee" else ranged_leash_radius
+			if is_retaliating:
+				leash = maxf(leash, retaliate_radius)
+			var allow_engage := false
+			if u.has_guard_pos:
+				var max_target_dist := leash + u.attack_range
+				allow_engage = target.pos.distance_to(u.guard_pos) <= max_target_dist and u.pos.distance_to(u.guard_pos) <= leash + 20.0
+			elif u.team == ENEMY or u.squad_id < 0:
+				allow_engage = true
+			if allow_engage:
+				engaged_target = true
+				u.state = "engage"
+				u.target_id = target.id
+				squad_controller.steer_toward(u, target.pos, dt)
+				if u.stuck_time >= 0.4:
+					var chase_path: PackedVector2Array = map_nav.find_path(u.pos, target.pos, u.body_width * 0.5, 0.1)
+					if chase_path.size() >= 2:
+						squad_controller.steer_toward(u, chase_path[1], dt)
+				combat_system.settle_unit_state(u, dt, start_pos)
+				combat_system.check_base_arrival(u)
+				return
+
+	if target == null and u.team == PLAYER and defense_mode and next_wave_index >= wave_count and not u.manual_order and not u.explicit_hold and not u.move_priority and u.nav_path.is_empty() and not u.has_goal:
 		var seek: SimUnit = combat_system.nearest_enemy_elsewhere(u)
 		if seek != null:
 			combat_system.seek_enemy(u, seek)
 
 	if u.squad_id >= 0:
-		u.state = String(u.squad_state)
-		if u.slot_world != Vector2.ZERO:
-			if not u.nav_path.is_empty():
-				squad_controller.follow_group_rejoin(u, dt)
-			else:
+		if u.squad_state == "holding":
+			if u.slot_world != Vector2.ZERO and u.pos.distance_to(u.slot_world) > 6.0:
+				u.state = "regroup"
 				squad_controller.steer_toward(u, u.slot_world, dt)
-				if u.stuck_time >= stuck_sidestep_time and u.pos.distance_to(u.slot_world) > 8.0:
-					var rejoin: PackedVector2Array = map_nav.find_path(u.pos, u.slot_world, u.body_width * 0.5, 0.1)
-					if rejoin.size() >= 2:
-						u.nav_path = rejoin
-						u.nav_index = 0
+				if u.stuck_time >= stuck_sidestep_time:
+					var rpath: PackedVector2Array = map_nav.find_path(u.pos, u.slot_world, u.body_width * 0.5, 0.1)
+					if rpath.size() >= 2:
+						squad_controller.steer_toward(u, rpath[1], dt)
 						u.stuck_time = 0.0
-		u.target_id = keep_target_id
+			else:
+				u.state = "hold"
+		else:
+			u.state = String(u.squad_state)
+			if u.slot_world != Vector2.ZERO:
+				if not u.nav_path.is_empty():
+					squad_controller.follow_group_rejoin(u, dt)
+				else:
+					squad_controller.steer_toward(u, u.slot_world, dt)
+					if u.stuck_time >= stuck_sidestep_time and u.pos.distance_to(u.slot_world) > 8.0:
+						var rejoin: PackedVector2Array = map_nav.find_path(u.pos, u.slot_world, u.body_width * 0.5, 0.1)
+						if rejoin.size() >= 2:
+							u.nav_path = rejoin
+							u.nav_index = 0
+							u.stuck_time = 0.0
+		u.target_id = keep_target_id if not engaged_target else target.id
 		combat_system.settle_unit_state(u, dt, start_pos)
 		combat_system.check_base_arrival(u)
 		return
@@ -647,7 +747,18 @@ func _update_unit(u: SimUnit, dt: float) -> void:
 			squad_controller.steer_toward(u, u.goal_pos, dt)
 		else:
 			u.has_goal = false
+			if u.team == PLAYER:
+				u.guard_pos = u.goal_pos
+				u.has_guard_pos = true
 			u.state = "hold"
+	elif u.has_guard_pos and u.pos.distance_to(u.guard_pos) > 10.0:
+		squad_controller.steer_toward(u, u.guard_pos, dt)
+		if u.stuck_time >= stuck_sidestep_time:
+			var gpath: PackedVector2Array = map_nav.find_path(u.pos, u.guard_pos, u.body_width * 0.5, 0.1)
+			if gpath.size() >= 2:
+				squad_controller.steer_toward(u, gpath[1], dt)
+				u.stuck_time = 0.0
+		u.state = "regroup"
 	else:
 		u.state = "hold"
 	u.target_id = keep_target_id
@@ -745,6 +856,7 @@ func _spawn_unit(team: int, route_value: Variant, def_id: String, elite: bool = 
 	else:
 		def = unit_defs[def_id]
 
+	var paid_cost := 0
 	if team == PLAYER and free:
 		if get_pop_used() + int(def.get("pop", 1)) > pop_max:
 			_error_code("ERR_POP_FULL", [], "已达招募上限")
@@ -764,6 +876,7 @@ func _spawn_unit(team: int, route_value: Variant, def_id: String, elite: bool = 
 			return false
 		gold -= cost
 		gold_spent_units += cost
+		paid_cost = cost
 		route_cooldowns[def_id] = float(def.get("cooldown", 3.0))
 		spawn_cd[route_id] = route_cooldowns
 		var guild_id := String(def.get("guild", ""))
@@ -773,6 +886,8 @@ func _spawn_unit(team: int, route_value: Variant, def_id: String, elite: bool = 
 	var spawn_pos: Vector2 = map_nav.snap_to_walkable(spawn_data.get("pos", map_data.base_pos(team)), 6.0)
 	var unit := SimUnit.new(next_id, team, def_id, def, spawn_pos, elite, is_target)
 	unit.spawn_wave = wave_number
+	unit.spawn_time = elapsed
+	unit.paid_cost = paid_cost
 	unit.route_id = route_id
 	unit.station_rank = int(station_rank_by_id.get(def_id, 99))
 	if team == PLAYER:

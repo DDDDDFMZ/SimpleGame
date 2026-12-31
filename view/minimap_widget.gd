@@ -22,6 +22,7 @@ var active_route: int = 0
 var camera_pos: Vector2 = Vector2(800.0, 450.0)
 var zoom_level: float = 0.75
 var viewport_size: Vector2 = Vector2(640.0, 360.0)
+var bg_opacity: float = 0.85
 var _drag_active: bool = false
 var _drag_start: Vector2 = Vector2.ZERO
 var _drag_curr: Vector2 = Vector2.ZERO
@@ -73,10 +74,20 @@ func local_to_world(local_pos: Vector2, world_w: float, world_h: float) -> Vecto
 	)
 
 
+func set_bg_opacity(alpha: float) -> void:
+	bg_opacity = clampf(alpha, 0.45, 1.0)
+	queue_redraw()
+
+
 func _draw() -> void:
 	var font := AppThemeScript.get_font()
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.05, 0.04, 0.08, 0.96))
-	draw_rect(Rect2(Vector2.ZERO, size), AppThemeScript.BORDER_MUTED, false, 1.0)
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.082, 0.071, 0.118, bg_opacity))
+	draw_rect(Rect2(Vector2.ZERO, size), Color("#14101C"), false, 2.0)
+	draw_rect(Rect2(Vector2.ONE, size - Vector2(2.0, 2.0)), Color("#544E63"), false, 1.0)
+	draw_rect(Rect2(Vector2.ZERO, Vector2(4.0, 4.0)), AppThemeScript.BORDER_GOLD)
+	draw_rect(Rect2(Vector2(size.x - 4.0, 0.0), Vector2(4.0, 4.0)), AppThemeScript.BORDER_GOLD)
+	draw_rect(Rect2(Vector2(0.0, size.y - 4.0), Vector2(4.0, 4.0)), AppThemeScript.BORDER_GOLD)
+	draw_rect(Rect2(size - Vector2(4.0, 4.0), Vector2(4.0, 4.0)), AppThemeScript.BORDER_GOLD)
 	var world_w := maxf(1.0, float(snapshot.get("world_width", 1600.0)))
 	var world_h := maxf(1.0, float(snapshot.get("world_height", 900.0)))
 	var map: Dictionary = snapshot.get("map", {})

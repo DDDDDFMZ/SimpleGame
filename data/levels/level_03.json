@@ -5,12 +5,15 @@
   "name_cn": "雾沼边缘：沉沼血猎",
   "brief": "Red Banner has fenced off a hunting ground at the marsh edge—and the prey is human. The guild council orders you to hold all three crossroads.",
   "brief_cn": "赤旗在雾沼圈场，猎物竟是活人。协会密令你封锁三岔口，各会援手已可调遣，小心蚀魔沼迟滞与法术溅射。",
+  "story_preview_cn": "雾沼边缘响起了低沉的围猎号角。赤旗佣兵用木桩圈出大片蚀魔沼泽，而逃出的樵夫发誓，被驱赶进这片死地的全是失踪的商旅与流民。",
+  "story_full_cn": "三岔口血猎以赤旗溃败告终。猎场主腰间的人骨计筹令人不寒而栗，但更刺眼的是精英术士掉落的那枚王廷蜡印——这场“沉沼血猎”背后，竟有灰港城内显贵出资买单。",
+  "intel_cn": "三岔沼泽图：重甲骑士与溅射法师登场，分散站位避开法术范围，利用蚀魔沼迟滞敌军。",
   "map": "res://data/maps/mistmarsh_road.json",
   "mode": "defense",
   "base_hp": 20,
   "base_damage": 1,
   "starting_gold": 252,
-  "stipend": 6.0,
+  "stipend": 3.2,
   "star_thresholds": [
     12,
     18

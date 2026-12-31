@@ -36,6 +36,13 @@ const BALANCE_SCHEMA := {
 	"pop_per_rank": {"type": "number", "required": true},
 	"promo_kills": {"type": "array", "required": true},
 	"promo_cost": {"type": "array", "required": true},
+	"rank_bonuses": {"type": "object_array", "required": false},
+	"forge_rank_gate": {"type": "number", "required": false},
+	"dismiss_refund_ratio": {"type": "number", "required": false},
+	"dismiss_wounded_refund_ratio": {"type": "number", "required": false},
+	"dismiss_wounded_hp_threshold": {"type": "number", "required": false},
+	"dismiss_grace_seconds": {"type": "number", "required": false},
+	"tactical_orders": {"type": "dict", "required": false},
 	"wave_gold_base": {"type": "number", "required": true},
 	"wave_gold_per_wave": {"type": "number", "required": true},
 	"target_gold": {"type": "number", "required": true},
@@ -62,6 +69,11 @@ const BALANCE_SCHEMA := {
 	"assist_radius": {"type": "number", "required": true},
 	"vision_radius": {"type": "number", "required": true},
 	"target_range_mult": {"type": "number", "required": true},
+	"melee_vision_bonus": {"type": "number", "required": false},
+	"ranged_vision_mult": {"type": "number", "required": false},
+	"retaliate_radius": {"type": "number", "required": false},
+	"melee_leash_radius": {"type": "number", "required": false},
+	"ranged_leash_radius": {"type": "number", "required": false},
 	"threat_memory": {"type": "number", "required": true},
 	"lateral_speed": {"type": "number", "required": true},
 	"ambush_setup_time": {"type": "number", "required": true},
@@ -334,10 +346,36 @@ func _load_guilds() -> void:
 					errors.append("%s.%s: t3_bonus.%s must be positive numeric" % [guilds_path, guild_id, key_name])
 					continue
 				t3_bonus[key_name] = float(raw_value)
+		var forge_levels: Array = []
+		var raw_forge: Variant = d.get("forge_levels", [])
+		if raw_forge is Array:
+			for raw_fl in raw_forge:
+				if typeof(raw_fl) != TYPE_DICTIONARY:
+					errors.append("%s.%s: forge_levels entry must be an object" % [guilds_path, guild_id])
+					continue
+				var fl: Dictionary = raw_fl
+				var fl_cost := _as_int(fl.get("cost"), -1)
+				if fl_cost < 0:
+					errors.append("%s.%s: forge_levels cost must be non-negative" % [guilds_path, guild_id])
+					continue
+				var entry := {
+					"cost": fl_cost,
+					"hp_mult": _as_float(fl.get("hp_mult"), 1.0),
+					"damage_mult": _as_float(fl.get("damage_mult"), 1.0),
+					"range_mult": _as_float(fl.get("range_mult"), 1.0),
+					"heal_mult": _as_float(fl.get("heal_mult"), 1.0),
+					"cost_mult": _as_float(fl.get("cost_mult"), 1.0),
+					"text_cn": String(fl.get("text_cn", "")),
+				}
+				for mk in ["hp_mult", "damage_mult", "range_mult", "heal_mult", "cost_mult"]:
+					if float(entry[mk]) <= 0.0:
+						errors.append("%s.%s: forge_levels.%s must be positive numeric" % [guilds_path, guild_id, mk])
+				forge_levels.append(entry)
+		var name_cn := String(d.get("name_cn", d.get("name", guild_id)))
 		guild_defs[guild_id] = {
 			"id": guild_id,
 			"name": String(d.get("name", guild_id)),
-			"name_cn": String(d.get("name_cn", d.get("name", guild_id))),
+			"name_cn": name_cn,
 			"short": String(d.get("short", guild_id)),
 			"short_cn": String(d.get("short_cn", d.get("short", guild_id))),
 			"identity_cn": String(d.get("identity_cn", "")),
@@ -345,6 +383,8 @@ func _load_guilds() -> void:
 			"sort_order": _as_int(d.get("sort_order"), 0),
 			"t3_bonus": t3_bonus,
 			"t3_bonus_text_cn": String(d.get("t3_bonus_text_cn", "")),
+			"forge_name_cn": String(d.get("forge_name_cn", name_cn + "锻造")),
+			"forge_levels": forge_levels,
 			"tiers": tiers,
 		}
 	for def_id in unit_order:
@@ -582,6 +622,10 @@ func _load_campaign_v2(raw_nodes: Array) -> void:
 			"allowed_patrons": allowed,
 			"tier": _as_int(node.get("tier", 1), 1),
 			"title_cn": String(node.get("title_cn", "")),
+			"optional": _as_bool(node.get("optional", false), false),
+			"bonus_for_node": _as_int(node.get("bonus_for_node", 0), 0),
+			"bonus_gold": _as_int(node.get("bonus_gold", 0), 0),
+			"bonus_text_cn": String(node.get("bonus_text_cn", "")),
 			"x": x,
 			"y": y,
 			"sort_order": _as_int(node.get("sort_order", node_id), node_id),
@@ -870,6 +914,21 @@ func _validate() -> void:
 						if not (item is int or item is float) or int(item) <= 0:
 							errors.append("%s: %s must contain positive numbers" % [balance_path, schema_key])
 							break
+			elif field_type == "object_array":
+				if not (val is Array):
+					errors.append("%s: %s must be an array of objects" % [balance_path, schema_key])
+				elif (val as Array).is_empty():
+					errors.append("%s: %s must not be empty" % [balance_path, schema_key])
+				else:
+					for item in val:
+						if typeof(item) != TYPE_DICTIONARY:
+							errors.append("%s: %s must contain objects" % [balance_path, schema_key])
+							break
+			elif field_type == "dict":
+				if typeof(val) != TYPE_DICTIONARY:
+					errors.append("%s: %s must be an object" % [balance_path, schema_key])
+				elif (val as Dictionary).is_empty():
+					errors.append("%s: %s must not be empty" % [balance_path, schema_key])
 	for key in balance:
 		if not BALANCE_SCHEMA.has(String(key)):
 			errors.append("%s: unknown key %s" % [balance_path, String(key)])

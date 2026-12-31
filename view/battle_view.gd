@@ -36,6 +36,10 @@ var active_route: int = 0
 var selected_ids: Array = []
 var drag_world_rect: Rect2 = Rect2()
 var drag_active: bool = false
+var order_preview_active: bool = false
+var order_preview_pos: Vector2 = Vector2.ZERO
+var order_preview_radius: float = 0.0
+var order_preview_color: Color = Color("#F5D46B")
 var font: Font
 
 var _camp_sprites: Dictionary = {}
@@ -43,6 +47,7 @@ var _camp_flash: Dictionary = {}
 var _shake_timer: float = 0.0
 var _shake_intensity: float = 0.0
 var _sway_time: float = 0.0
+var visual_paused: bool = false
 
 
 static func clear_cache() -> void:
@@ -86,7 +91,17 @@ func _exit_tree() -> void:
 	TerrainTilesetFactoryScript.clear_cache()
 
 
+func set_visual_paused(value: bool) -> void:
+	visual_paused = value
+	if vfx_layer != null:
+		vfx_layer.visual_paused = value
+	for uv in unit_views.values():
+		uv.visual_paused = value
+
+
 func _process(delta: float) -> void:
+	if visual_paused or (runner != null and runner.paused):
+		return
 	_sway_time += delta
 	if _shake_timer > 0.0:
 		_shake_timer = maxf(0.0, _shake_timer - delta)
@@ -138,6 +153,14 @@ func set_drag_rect(rect: Rect2, active: bool) -> void:
 	queue_redraw()
 
 
+func set_order_preview(active: bool, world_pos: Vector2 = Vector2.ZERO, radius: float = 0.0, color: Color = Color("#F5D46B")) -> void:
+	order_preview_active = active
+	order_preview_pos = world_pos
+	order_preview_radius = maxf(0.0, radius)
+	order_preview_color = color
+	queue_redraw()
+
+
 func set_selected(ids: Array) -> void:
 	selected_ids = ids.duplicate()
 	for id in unit_views.keys():
@@ -186,6 +209,7 @@ func reset_view() -> void:
 	last_snapshot = {}
 	drag_active = false
 	drag_world_rect = Rect2()
+	order_preview_active = false
 	_shake_timer = 0.0
 	position = Vector2.ZERO
 	queue_redraw()
@@ -284,6 +308,7 @@ func _sync_units(units_data: Array) -> void:
 		var view: UnitView = unit_views.get(id)
 		if view == null:
 			view = UnitView.new()
+			view.visual_paused = visual_paused
 			if units_layer != null:
 				units_layer.add_child(view)
 			else:
@@ -309,14 +334,69 @@ func _draw() -> void:
 	draw_rect(Rect2(0.0, 0.0, world_w, world_h), Color("#14101C", 0.65), false, 4.0)
 	draw_rect(Rect2(0.0, 0.0, world_w, world_h), Color("#4A4658", 0.8), false, 1.5)
 
-	# Terrain rock props with crisp top-left highlight & grounded shadow
+	# Level/map atmosphere tint overlay (kept subtle so terrain & units remain crisp)
+	var atmo := String(map.get("atmosphere", ""))
+	if atmo != "":
+		var tint := Color(0.0, 0.0, 0.0, 0.0)
+		match atmo:
+			"ash_afternoon":
+				tint = Color(0.55, 0.36, 0.22, 0.06)
+			"harbor_dusk":
+				tint = Color(0.62, 0.44, 0.20, 0.07)
+			"mist_dusk":
+				tint = Color(0.24, 0.34, 0.46, 0.09)
+			"night_raid":
+				tint = Color(0.10, 0.16, 0.30, 0.14)
+			"storm_gorge":
+				tint = Color(0.14, 0.22, 0.30, 0.10)
+			"altar_storm":
+				tint = Color(0.12, 0.22, 0.28, 0.13)
+			"night_mist":
+				tint = Color(0.10, 0.20, 0.32, 0.15)
+		if tint.a > 0.0:
+			draw_rect(Rect2(0.0, 0.0, world_w, world_h), tint, true)
+
+	# Terrain & narrative props
 	for prop in map.get("props", []):
 		var p := _point(prop.get("pos", []))
 		var radius := float(prop.get("radius", 10.0))
-		draw_circle(p + Vector2(1.5, 2.5), radius, Color(0.06, 0.04, 0.09, 0.42))
-		draw_circle(p, radius, Color("#4E4842"))
-		draw_circle(p + Vector2(-radius * 0.22, -radius * 0.22), radius * 0.62, Color("#6E675E"))
-		draw_circle(p, radius, Color("#14101C"), false, 1.2)
+		var ptype := String(prop.get("type", "rock"))
+		if ptype == "altar":
+			var pulse := 0.22 + 0.08 * sin(_sway_time * 3.2 + p.x * 0.01)
+			draw_circle(p + Vector2(2.0, 3.0), radius + 4.0, Color(0.04, 0.03, 0.08, 0.48))
+			draw_circle(p, radius + 7.0, Color("#4AC4C8", pulse * 0.45))
+			draw_circle(p, radius, Color("#D6D2C4"))
+			draw_circle(p, radius * 0.72, Color("#243038"))
+			draw_arc(p, radius * 0.86, 0.0, TAU, 24, Color("#7D8382"), 1.6)
+			draw_circle(p, radius * 0.34, Color("#56DCE0", pulse + 0.18))
+			draw_line(p + Vector2(-radius * 0.85, -3.0), p + Vector2(radius * 0.75, 4.0), Color("#182026"), 1.3)
+			draw_line(p + Vector2(-2.0, -radius * 0.85), p + Vector2(3.0, radius * 0.80), Color("#182026"), 1.1)
+			draw_circle(p, radius, Color("#14101C"), false, 1.4)
+		elif ptype == "crate":
+			var s := maxf(8.0, radius)
+			draw_rect(Rect2(p.x - s * 0.9, p.y - s * 0.55 + 2.0, s * 1.8, s * 1.15), Color(0.05, 0.04, 0.08, 0.40))
+			draw_rect(Rect2(p.x - s * 0.9, p.y - s * 0.55, s * 0.95, s * 0.95), Color("#6E4E32"))
+			draw_rect(Rect2(p.x - s * 0.9, p.y - s * 0.55, s * 0.95, s * 0.95), Color("#2A1D12"), false, 1.1)
+			draw_line(p + Vector2(-s * 0.9, -s * 0.1), p + Vector2(s * 0.05, -s * 0.1), Color("#4A3420"), 1.0)
+			draw_circle(p + Vector2(s * 0.48, s * 0.08), s * 0.42, Color("#7A5A3A"))
+			draw_circle(p + Vector2(s * 0.48, s * 0.08), s * 0.42, Color("#2A1D12"), false, 1.1)
+			draw_arc(p + Vector2(s * 0.48, s * 0.08), s * 0.25, 0.0, TAU, 12, Color("#A48A62"), 1.0)
+		elif ptype == "wagon":
+			draw_rect(Rect2(p.x - 16.0, p.y - 7.0 + 2.5, 32.0, 14.0), Color(0.05, 0.04, 0.08, 0.42))
+			draw_rect(Rect2(p.x - 15.0, p.y - 7.0, 30.0, 13.0), Color("#6A4B31"))
+			draw_rect(Rect2(p.x - 12.0, p.y - 6.0, 24.0, 10.0), Color("#A49A84"))
+			draw_rect(Rect2(p.x - 15.0, p.y - 7.0, 30.0, 13.0), Color("#241911"), false, 1.2)
+			draw_circle(p + Vector2(-10.0, 7.0), 3.6, Color("#3A2A1D"))
+			draw_circle(p + Vector2(10.0, 7.0), 3.6, Color("#3A2A1D"))
+		elif ptype == "stake":
+			draw_line(p + Vector2(0.0, 2.0), p + Vector2(0.0, -13.0), Color("#2A221C"), 2.4)
+			var flutter := sin(_sway_time * 4.4 + p.x * 0.1) * 2.2
+			draw_line(p + Vector2(0.0, -10.0), p + Vector2(6.5, -8.5 + flutter), Color("#A63834"), 2.0)
+		else:
+			draw_circle(p + Vector2(1.5, 2.5), radius, Color(0.06, 0.04, 0.09, 0.42))
+			draw_circle(p, radius, Color("#4E4842"))
+			draw_circle(p + Vector2(-radius * 0.22, -radius * 0.22), radius * 0.62, Color("#6E675E"))
+			draw_circle(p, radius, Color("#14101C"), false, 1.2)
 
 	# Base labels, HP pips, and fallback circles (if props texture unavailable)
 	var props_tex := _get_props_tex()
@@ -399,6 +479,14 @@ func _draw() -> void:
 	if drag_active:
 		draw_rect(drag_world_rect, Color(0.48, 0.71, 0.92, 0.16))
 		draw_rect(drag_world_rect, Color("#7AB6EB"), false, 1.0)
+
+	# Tactical order AoE preview ring
+	if order_preview_active and order_preview_radius > 0.0:
+		var pc := order_preview_color
+		draw_circle(order_preview_pos, order_preview_radius, Color(pc.r, pc.g, pc.b, 0.12))
+		draw_arc(order_preview_pos, order_preview_radius, 0.0, TAU, 48, Color(pc.r, pc.g, pc.b, 0.85), 1.8)
+		draw_line(order_preview_pos + Vector2(-6.0, 0.0), order_preview_pos + Vector2(6.0, 0.0), pc, 1.2)
+		draw_line(order_preview_pos + Vector2(0.0, -6.0), order_preview_pos + Vector2(0.0, 6.0), pc, 1.2)
 
 
 func _point(value: Variant) -> Vector2:

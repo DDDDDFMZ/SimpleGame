@@ -22,8 +22,12 @@ var _scale_val: Label
 var _fullscreen_btn: CheckButton
 var _touch_ui_btn: CheckButton
 var _haptics_btn: CheckButton
+var _hud_opacity_slider: HSlider
+var _hud_opacity_val: Label
 var _station_box: VBoxContainer
 var _formation_btn: Button
+var _replay_tut_btn: Button
+var _tut_status_lbl: Label
 var _path_label: Label
 var _master_slider: HSlider
 var _master_val: Label
@@ -53,7 +57,7 @@ func _build_ui() -> void:
 	_panel = PanelContainer.new()
 	_panel.position = Vector2(80.0, 34.0)
 	_panel.size = Vector2(480.0, 292.0)
-	_panel.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(Color(0.06, 0.05, 0.09, 0.99), AppThemeScript.BORDER_GOLD, 2))
+	AppThemeScript.apply_panel_frame(_panel, AppThemeScript.BORDER_GOLD)
 	add_child(_panel)
 
 	var margin := MarginContainer.new()
@@ -76,7 +80,7 @@ func _build_ui() -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 	_path_label = Label.new()
-	_path_label.add_theme_font_size_override("font_size", 7)
+	_path_label.add_theme_font_size_override("font_size", 8)
 	_path_label.add_theme_color_override("font_color", AppThemeScript.TEXT_MUTED)
 	header.add_child(_path_label)
 
@@ -86,10 +90,15 @@ func _build_ui() -> void:
 	root_box.add_child(_tabs)
 
 	# Display tab
+	var display_scroll := ScrollContainer.new()
+	display_scroll.name = "显示"
+	display_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	display_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_tabs.add_child(display_scroll)
 	var display_tab := VBoxContainer.new()
-	display_tab.name = "显示"
-	display_tab.add_theme_constant_override("separation", 8)
-	_tabs.add_child(display_tab)
+	display_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	display_tab.add_theme_constant_override("separation", 5)
+	display_scroll.add_child(display_tab)
 
 	var zoom_row := HBoxContainer.new()
 	zoom_row.add_theme_constant_override("separation", 6)
@@ -158,10 +167,48 @@ func _build_ui() -> void:
 	)
 	display_tab.add_child(_haptics_btn)
 
+	var opacity_row := HBoxContainer.new()
+	opacity_row.add_theme_constant_override("separation", 8)
+	display_tab.add_child(opacity_row)
+	var ol := Label.new()
+	ol.text = "HUD 背景透明度"
+	ol.custom_minimum_size = Vector2(124.0, 20.0)
+	opacity_row.add_child(ol)
+	_hud_opacity_slider = HSlider.new()
+	_hud_opacity_slider.min_value = 0.45
+	_hud_opacity_slider.max_value = 1.0
+	_hud_opacity_slider.step = 0.05
+	_hud_opacity_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hud_opacity_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_hud_opacity_slider.value_changed.connect(func(v: float) -> void:
+		SettingsService.set_hud_opacity(v)
+		_hud_opacity_val.text = "%d%%" % int(round(v * 100.0))
+	)
+	opacity_row.add_child(_hud_opacity_slider)
+	_hud_opacity_val = Label.new()
+	_hud_opacity_val.custom_minimum_size = Vector2(44.0, 20.0)
+	_hud_opacity_val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_hud_opacity_val.add_theme_color_override("font_color", AppThemeScript.TEXT_BLUE)
+	opacity_row.add_child(_hud_opacity_val)
+
+	var reset_pos_row := HBoxContainer.new()
+	display_tab.add_child(reset_pos_row)
+	var rpl := Label.new()
+	rpl.text = "战斗信息框布局"
+	rpl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reset_pos_row.add_child(rpl)
+	var reset_pos_btn := Button.new()
+	reset_pos_btn.text = "重置信息框位置"
+	reset_pos_btn.custom_minimum_size = Vector2(130.0, 22.0)
+	reset_pos_btn.pressed.connect(func() -> void:
+		SettingsService.reset_hud_panels()
+	)
+	reset_pos_row.add_child(reset_pos_btn)
+
 	var hint := Label.new()
 	hint.text = "默认缩放用于每场战斗开始；窗口缩放/全屏立即应用。"
 	hint.add_theme_color_override("font_color", AppThemeScript.TEXT_MUTED)
-	hint.add_theme_font_size_override("font_size", 7)
+	hint.add_theme_font_size_override("font_size", 8)
 	display_tab.add_child(hint)
 
 	# Station order tab
@@ -195,14 +242,21 @@ func _build_ui() -> void:
 	form_row.add_child(_formation_btn)
 
 	# Controls tab
+	var ctrl_scroll := ScrollContainer.new()
+	ctrl_scroll.name = "操作"
+	ctrl_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ctrl_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_tabs.add_child(ctrl_scroll)
 	var ctrl_tab := VBoxContainer.new()
-	ctrl_tab.name = "操作"
-	ctrl_tab.add_theme_constant_override("separation", 6)
-	_tabs.add_child(ctrl_tab)
+	ctrl_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ctrl_tab.add_theme_constant_override("separation", 4)
+	ctrl_scroll.add_child(ctrl_tab)
 	var lines := [
 		"1-8 / Alt+1-8  当前路线 / 下一路线招募",
 		"Q/E  切换出生路线   左键/拖框 选中   Shift 加选",
-		"右键 移动    Shift+右键 设集结点    H 驻守    R 归线",
+		"右键拖动 平移地图   右键短按 移动   Shift+右键 设集结点",
+		"H 驻守   R 归线   Del 遣散选中单位   P 快捷晋级",
+		"Z/X/C/V  指挥官战术令（包扎/战鼓/照明/老兵）",
 		"滚轮 / - / = 缩放    F 跟随    WASD 平移    Home 回基地",
 		"B 协会    T 支援    Space 暂停菜单    F1 指南    F2 首局步骤",
 		"O 设置    S（关卡选择）存档    Esc 关闭",
@@ -210,7 +264,32 @@ func _build_ui() -> void:
 	for line in lines:
 		var l := Label.new()
 		l.text = line
+		l.add_theme_font_size_override("font_size", 8)
 		ctrl_tab.add_child(l)
+	var tut_row := HBoxContainer.new()
+	tut_row.add_theme_constant_override("separation", 6)
+	ctrl_tab.add_child(tut_row)
+	var tut_lbl := Label.new()
+	tut_lbl.text = "新手操作教学"
+	tut_lbl.add_theme_font_size_override("font_size", 8)
+	tut_row.add_child(tut_lbl)
+	_tut_status_lbl = Label.new()
+	_tut_status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tut_status_lbl.add_theme_font_size_override("font_size", 8)
+	_tut_status_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_MUTED)
+	tut_row.add_child(_tut_status_lbl)
+	_replay_tut_btn = Button.new()
+	_replay_tut_btn.name = "ReplayTutorialButton"
+	_replay_tut_btn.text = "重播新手教学"
+	_replay_tut_btn.custom_minimum_size = Vector2(104.0, 20.0)
+	_replay_tut_btn.add_theme_font_size_override("font_size", 8)
+	_replay_tut_btn.pressed.connect(func() -> void:
+		GameState.reset_tutorial()
+		if _tut_status_lbl != null:
+			_tut_status_lbl.text = "已重置：进入 1-1 / 1-2S 将重新展示教学"
+			_tut_status_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
+	)
+	tut_row.add_child(_replay_tut_btn)
 
 	# Audio tab (index 3)
 	var audio_tab := VBoxContainer.new()
@@ -266,7 +345,7 @@ func _build_ui() -> void:
 	var audio_hint := Label.new()
 	audio_hint.text = "音量与静音即时生效，并自动保存在设置文件中。"
 	audio_hint.add_theme_color_override("font_color", AppThemeScript.TEXT_MUTED)
-	audio_hint.add_theme_font_size_override("font_size", 7)
+	audio_hint.add_theme_font_size_override("font_size", 8)
 	audio_tab.add_child(audio_hint)
 
 	# Footer
@@ -345,6 +424,10 @@ func _refresh_values() -> void:
 	if _haptics_btn != null:
 		_haptics_btn.visible = is_android
 		_haptics_btn.set_pressed_no_signal(SettingsService.is_haptics_enabled())
+	if _hud_opacity_slider != null:
+		var ov := SettingsService.get_hud_opacity()
+		_hud_opacity_slider.set_value_no_signal(ov)
+		_hud_opacity_val.text = "%d%%" % int(round(ov * 100.0))
 	_formation_btn.text = "自动（按职业前后排）" if SettingsService.formation_mode() == "auto" else "自定义（按站位顺序）"
 	if _master_slider != null:
 		var mv := SettingsService.get_master_volume()
@@ -360,6 +443,13 @@ func _refresh_values() -> void:
 		_sfx_val.text = "%d%%" % int(round(sv * 100.0))
 	if _mute_btn != null:
 		_mute_btn.set_pressed_no_signal(SettingsService.is_muted())
+	if _tut_status_lbl != null:
+		if GameState.tutorial_seen:
+			_tut_status_lbl.text = "当前状态：已完成"
+			_tut_status_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_MUTED)
+		else:
+			_tut_status_lbl.text = "当前状态：未完成（自动展示）"
+			_tut_status_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_BLUE)
 
 
 func _make_volume_row(label_text: String, on_changed: Callable) -> Dictionary:

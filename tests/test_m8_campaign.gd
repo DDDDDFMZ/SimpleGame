@@ -14,13 +14,15 @@ func _initialize() -> void:
 		printerr("GameData failed to load")
 		quit(1)
 		return
-	_check(data.campaign_nodes.size() == 5, "five campaign nodes")
+	_check(data.campaign_nodes.size() == 7, "seven campaign nodes")
 	_check(data.campaign_nodes[1]["requires"].is_empty(), "node 1 is a root")
+	_check(data.campaign_nodes[6]["requires"] == [1] and bool(data.campaign_nodes[6]["optional"]), "node 6 is optional branch off node 1")
 	_check(data.campaign_nodes[2]["requires"] == [1], "node 2 requires node 1")
+	_check(data.campaign_nodes[7]["requires"] == [2] and bool(data.campaign_nodes[7]["optional"]), "node 7 is optional branch off node 2")
 	_check(data.campaign_nodes[3]["requires"] == [2], "guild branch requires node 2")
 	_check(data.campaign_nodes[4]["requires"] == [2], "noble branch requires node 2")
-	_check(data.campaign_nodes[5]["requires"] == [3, 4], "final node requires both branches")
-	_check(data.campaign_edges.size() == 5, "five tree edges")
+	_check(data.campaign_nodes[5]["requires"] == [3, 4], "final node requires both main branches only")
+	_check(data.campaign_edges.size() == 8, "eight tree edges")
 	_check((data.campaign_nodes[4]["allowed_patrons"] as Array).has("freeports"), "noble node allows free ports")
 
 	var gs := root.get_node_or_null("GameState")
@@ -59,15 +61,19 @@ func _initialize() -> void:
 	_check(gs.is_contract_unlocked(3) and gs.is_contract_unlocked(4), "both branches open after node 2")
 	_check(not gs.is_contract_unlocked(5), "final node waits for both branches")
 	gs.stars = {"1": 3, "2": 3, "3": 2, "4": 2}
-	_check(gs.is_contract_unlocked(5), "final node opens when both branches are cleared")
+	_check(gs.is_contract_unlocked(5), "final node opens when both main branches are cleared without optional nodes")
 
 	gs.origin_chosen = true
 	gs.factions_unlocked = true
 	var select_scene: Node = load("res://main/level_select.tscn").instantiate()
 	root.add_child(select_scene)
 	await process_frame
-	_check(select_scene.contract_ids == [1, 2, 3, 4, 5], "level select uses campaign order")
-	_check(select_scene._node_rect(1).size == Vector2(150.0, 68.0), "tree node rect is drawn")
+	_check(select_scene.contract_ids == [1, 6, 2, 7, 3, 4, 5], "level select uses campaign order")
+	_check(select_scene._node_rect(1).size == Vector2(138.0, 56.0), "tree node rect is drawn")
+	select_scene._open_world_map()
+	_check(select_scene.world_map_open and select_scene._world_overlay.visible, "world map modal opens")
+	select_scene._close_world_map()
+	_check(not select_scene.world_map_open and not select_scene._world_overlay.visible, "world map modal closes")
 	select_scene._start_contract(4)
 	_check(select_scene.expedition_panel.visible, "noble node opens the expedition panel")
 	_check(select_scene.expedition_panel.faction_ids.size() == 2, "noble node filters patrons")

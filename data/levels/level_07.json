@@ -1,0 +1,71 @@
+{
+  "id": "contract_07",
+  "contract": 7,
+  "name": "Night Raid: Black Depot Ambush",
+  "name_cn": "暗线突袭：夜袭黑仓",
+  "brief": "夜雨里截断赤旗运往雾沼的走私铁链！可选战术支线：通关后为第一幕终局提供 +25 起始金红利。",
+  "brief_cn": "轻装夜行十五里，截断赤旗北崖走私铁链与军火！可选支线：通关后终局《外环清算》起始金 +25。",
+  "story_preview_cn": "夜雨掩盖了马蹄声，一支满载铁链与黑火药的赤旗走私车队正悄悄翻过北崖暗道。若能在天亮前截下这批黑仓补给，终局那一仗便能少掉不少硬骨头。",
+  "story_full_cn": "沉重的铁链车翻落在渡潮桥边，缴获的军费与黑账让小队士气大振。失去补给支援的赤旗外环防线被迫收缩，你在第一幕终局《外环清算》中将额外获得 +25 起始金红利。",
+  "intel_cn": "可选战术支线（4 波）：夜袭北崖与石桥三路，含潜行盗贼与护货重骑；通关永久赋能 1-4。",
+  "map": "res://data/maps/ledger_causeway.json",
+  "atmosphere": "night_raid",
+  "mode": "defense",
+  "base_hp": 20,
+  "base_damage": 1,
+  "starting_gold": 215,
+  "stipend": 3.0,
+  "star_thresholds": [12, 18],
+  "available_guilds": ["iron", "verdant", "arcane"],
+  "intro_message": "Night raid! Cut Red Banner's chain convoy along the north cliff gorge.",
+  "intro_message_cn": "夜雨截链！北崖暗道与石桥同步吃紧，巧用军械锻造与战术指令速决。",
+  "waves": [
+    {
+      "time": 18,
+      "message": "Wave 1: Smuggler scouts test the north cliff path.",
+      "message_cn": "第 1 波：走私押车头探出北崖林道，及时分兵拦截。",
+      "spawns": [
+        {"unit": "swordsman", "count": 2, "route": "enemy_bridge_main"},
+        {"unit": "rogue", "count": 2, "route": "enemy_ridge_flank"},
+        {"unit": "rogue", "count": 1, "target": true, "route": "enemy_ridge_flank"}
+      ],
+      "route": "enemy_ridge_flank"
+    },
+    {
+      "time": 60,
+      "message": "Wave 2: Chain wagons push the stone bridge under bow cover.",
+      "message_cn": "第 2 波：铁链车队压向石桥，南沼出现掩护矛兵。",
+      "spawns": [
+        {"unit": "swordsman", "count": 3, "route": "enemy_bridge_main"},
+        {"unit": "spearman", "count": 2, "route": "enemy_ford_ambush"},
+        {"unit": "archer", "count": 2, "route": "enemy_ridge_flank"},
+        {"unit": "archer", "count": 1, "target": true, "route": "enemy_ridge_flank"}
+      ],
+      "route": "enemy_bridge_main"
+    },
+    {
+      "time": 105,
+      "message": "Wave 3: The depot steward locks down the ford with steel.",
+      "message_cn": "第 3 波：黑仓铁链管事带术士督阵！用照明弹破隐集中斩杀。",
+      "spawns": [
+        {"unit": "spearman", "count": 3, "route": "enemy_bridge_main"},
+        {"unit": "mage", "count": 1, "route": "enemy_bridge_main"},
+        {"unit": "swordsman", "count": 2, "route": "enemy_ford_ambush"},
+        {"unit": "mage", "count": 1, "target": true, "route": "enemy_bridge_main"}
+      ],
+      "route": "enemy_bridge_main"
+    },
+    {
+      "time": 150,
+      "message": "Wave 4: Escort knight charges to save the last chain cart!",
+      "message_cn": "第 4 波：护货重骑反扑抢车！顶住这波便截断赤旗终局补给。",
+      "spawns": [
+        {"unit": "knight", "count": 1, "route": "enemy_bridge_main"},
+        {"unit": "rogue", "count": 2, "route": "enemy_ridge_flank"},
+        {"unit": "archer", "count": 2, "route": "enemy_ford_ambush"},
+        {"unit": "knight", "count": 1, "elite": true, "target": true, "route": "enemy_bridge_main"}
+      ],
+      "route": "enemy_bridge_main"
+    }
+  ]
+}

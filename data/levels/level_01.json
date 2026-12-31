@@ -5,12 +5,16 @@
   "name_cn": "灰港外环：界田血税",
   "brief": "Red Banner burns outer farms under a 'tax' banner—and their dead bleed black mist. Your former guild offers your first contract: hold the bridge road.",
   "brief_cn": "赤旗焚毁界田，阵亡者竟滴出黑雾。旧职工会给你首份正式契约：抢下灰港界桥古道，斩下税头首级。",
+  "story_preview_cn": "黄昏的灰港外环弥漫着焦麦与铁锈味。打着“收税”旗号的赤旗队封锁了界桥古道，而倒下的士兵伤口里竟渗出违背常理的沉黑薄雾——你必须在夜幕前夺回这条路。",
+  "story_full_cn": "界桥石道重归掌中，税队长怀里那本染雾铜账赫然记录着北段界田的“活人抵税”。死者的黑雾并非瘟疫，而是被人工压缩在体内的低态沉魔。顺着车辙望向雾驿方向，真正的拐卖线才刚露出端倪。",
+  "intel_cn": "双路古石道：前 3 波集中北石道，第 4 波分兵南雾隐草；草丛停驻 1 秒可触发首击伏击。",
   "map": "res://data/maps/greyhaven_road.json",
+  "atmosphere": "ash_afternoon",
   "mode": "defense",
   "base_hp": 20,
   "base_damage": 1,
   "starting_gold": 200,
-  "stipend": 6.0,
+  "stipend": 2.5,
   "star_thresholds": [
 	12,
 	18

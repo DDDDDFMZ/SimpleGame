@@ -5,12 +5,16 @@
   "name_cn": "界港堤道：魂账之债",
   "brief": "A stolen ledger exposes a blood-pact trade between Red Banner and Greyhaven patrons. Hold the gorge causeway—watch the ridge flank and south ford.",
   "brief_cn": "魂账揭破赤旗与港廷的血契交易。受托死守界港魂账堤道，提防北林暗道偷袭、南沼包抄与石桥强攻。",
+  "story_preview_cn": "一份被盗的魂账将矛头同时指向了灰港王冠派与自由港商团。暴雨压峡，你必须择定一方委托方，死守渡潮石桥与堤道高地，护住账簿真相直至黎明。",
+  "story_full_cn": "暴雨冲散了血气，黑袍审计官留下的名册终于拼出了全貌：所谓“魂账”，是以活人作锚点压制黑潮外溢的残酷交易。账簿末页赫然盖着外环古祭坛的裂印——第一幕的最终清算近在眼前。",
+  "intel_cn": "三路峡谷堤道：可选派系委托并获支援位；占住古垒台高地享增伤，窄桥严防盗贼绕北林偷袭。",
   "map": "res://data/maps/ledger_causeway.json",
+  "atmosphere": "storm_gorge",
   "mode": "defense",
   "base_hp": 22,
   "base_damage": 1,
   "starting_gold": 230,
-  "stipend": 6.0,
+  "stipend": 3.2,
   "star_thresholds": [
     12,
     18

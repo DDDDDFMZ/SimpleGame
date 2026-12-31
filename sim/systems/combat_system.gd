@@ -15,6 +15,12 @@ func _init(p_sim: RefCounted) -> void:
 	_sim_ref = weakref(p_sim)
 
 
+func unit_vision_range(u: SimUnit) -> float:
+	if u.attack_type == "melee":
+		return u.attack_range + sim.melee_vision_bonus
+	return u.attack_range * sim.ranged_vision_mult
+
+
 func build_combat_clusters() -> void:
 	sim.unit_clusters.clear()
 	for u in sim.units:
@@ -30,7 +36,7 @@ func build_combat_clusters() -> void:
 		while not stack.is_empty():
 			var current: SimUnit = stack.pop_back()
 			members.append(current)
-			detect_range = maxf(detect_range, current.attack_range * sim.target_range_mult)
+			detect_range = maxf(detect_range, unit_vision_range(current))
 			var nearby: Array = sim.spatial_grid.query_radius(current.pos, sim.assist_radius, current.team)
 			for other in nearby:
 				if other.cluster_id >= 0:
@@ -43,10 +49,13 @@ func build_combat_clusters() -> void:
 		next_cluster += 1
 
 
-func _can_acquire(u: SimUnit, e: SimUnit, dist: float) -> bool:
+func _can_acquire(u: SimUnit, e: SimUnit, dist: float, is_retaliate: bool = false) -> bool:
 	if e.concealed and dist > sim.ambush_detect_radius:
 		return false
-	return dist <= u.attack_range * sim.target_range_mult
+	var limit := unit_vision_range(u)
+	if is_retaliate:
+		limit = maxf(limit, sim.retaliate_radius)
+	return dist <= limit
 
 
 func find_target(u: SimUnit) -> SimUnit:
@@ -54,13 +63,14 @@ func find_target(u: SimUnit) -> SimUnit:
 		var current: SimUnit = sim._unit_by_id(u.target_id)
 		if current != null and current.alive and current.team != u.team:
 			var current_dist := u.pos.distance_to(current.pos)
-			if _can_acquire(u, current, current_dist):
+			var is_ret: bool = current.id == u.last_attacker_id and sim.elapsed - u.last_hit_time <= sim.threat_memory
+			if _can_acquire(u, current, current_dist, is_ret):
 				return current
 
 	var attacker: SimUnit = sim._unit_by_id(u.last_attacker_id)
-	if attacker != null and attacker.alive and attacker.team != u.team:
+	if attacker != null and attacker.alive and attacker.team != u.team and sim.elapsed - u.last_hit_time <= sim.threat_memory:
 		var hit_dist := u.pos.distance_to(attacker.pos)
-		if _can_acquire(u, attacker, hit_dist):
+		if _can_acquire(u, attacker, hit_dist, true):
 			return attacker
 
 	var assisted := {}
@@ -74,7 +84,7 @@ func find_target(u: SimUnit) -> SimUnit:
 			if ally_attacker != null and ally_attacker.alive and ally.pos.distance_to(ally_attacker.pos) <= share_radius:
 				assisted[int(ally.last_attacker_id)] = true
 
-	var acq_radius: float = u.attack_range * sim.target_range_mult
+	var acq_radius: float = unit_vision_range(u)
 	var enemy_team := 1 - u.team
 	var candidates: Array = sim.spatial_grid.query_radius(u.pos, acq_radius, enemy_team)
 	if candidates.is_empty():
@@ -124,6 +134,8 @@ func seek_enemy(u: SimUnit, enemy: SimUnit) -> void:
 	u.nav_index = 0
 	u.manual_order = false
 	u.hold_position = false
+	u.explicit_hold = false
+	u.has_guard_pos = false
 
 
 func update_heal(u: SimUnit, dt: float) -> void:
@@ -165,6 +177,34 @@ func settle_unit_state(u: SimUnit, dt: float, start_pos: Vector2) -> void:
 	elif u.stationary_time >= sim.ambush_setup_time and u.alive:
 		u.concealed = true
 		u.ambush_ready = true
+	_update_facing(u, start_pos)
+
+
+func _update_facing(u: SimUnit, start_pos: Vector2) -> void:
+	if u.target_id >= 0:
+		var t: SimUnit = sim._unit_by_id(u.target_id)
+		if t != null and t.alive and absf(t.pos.x - u.pos.x) > 2.0:
+			u.facing_left = t.pos.x < u.pos.x
+			u._facing_flip_ticks = 0
+			return
+	if u.squad_id >= 0 and sim.squad_controller.states.has(u.squad_id):
+		var sq = sim.squad_controller.states[u.squad_id]
+		if not sq.arrived and absf(sq.forward.x) > 0.25:
+			u.facing_left = sq.forward.x < 0.0
+			u._facing_flip_ticks = 0
+			return
+	var dx := u.pos.x - start_pos.x
+	if absf(dx) > 0.8:
+		var want_left := dx < 0.0
+		if want_left != u.facing_left:
+			u._facing_flip_ticks += 1
+			if u._facing_flip_ticks >= 2:
+				u.facing_left = want_left
+				u._facing_flip_ticks = 0
+		else:
+			u._facing_flip_ticks = 0
+	else:
+		u._facing_flip_ticks = 0
 
 
 func attack_interval(u: SimUnit) -> float:
@@ -348,6 +388,7 @@ func check_base_arrival(u: SimUnit) -> void:
 		if u.team == sim.PLAYER and sim.defense_mode:
 			u.at_base = true
 			u.hold_position = true
+			u.explicit_hold = true
 			u.move_priority = false
 			u.state = "hold"
 			u.has_goal = false

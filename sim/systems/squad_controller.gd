@@ -56,6 +56,8 @@ func apply_rally(route_id: String, world_pos: Vector2) -> void:
 		u.goal_dirty = false
 		u.manual_order = false
 		u.hold_position = false
+		u.explicit_hold = false
+		u.has_guard_pos = false
 
 
 func apply_move_squad(unit_ids: Array, world_pos: Vector2) -> void:
@@ -92,9 +94,13 @@ func apply_move_squad(unit_ids: Array, world_pos: Vector2) -> void:
 	sq.spacing = sim.station_spacing
 	sq.path = path
 	sq.path_length = sim.map_nav.path_length(path)
-	sq.anchor_s = 0.0
-	sq.anchor_pos = path[0]
 	sq.forward = sim.map_nav.heading_at(path, 0.0)
+	var max_proj := 0.0
+	for u in members:
+		max_proj = maxf(max_proj, (u.pos - path[0]).dot(sq.forward))
+	sq.anchor_s = clampf(max_proj, 0.0, sq.path_length * 0.45)
+	sq.anchor_pos = sim.map_nav.sample_path(path, sq.anchor_s)
+	sq.forward = sim.map_nav.heading_at(path, sq.anchor_s)
 	sq.target_pos = target_pos
 	sq.state = "forming"
 	sq.arrived = false
@@ -105,13 +111,15 @@ func apply_move_squad(unit_ids: Array, world_pos: Vector2) -> void:
 	var speed_cap := INF
 	for i in range(members.size()):
 		var u: SimUnit = members[i]
-		speed_cap = minf(speed_cap, u.speed)
+		speed_cap = minf(speed_cap, u.effective_speed(sim.elapsed))
 		u.squad_id = squad_id
 		u.squad_rank = i
 		u.squad_state = "forming"
 		u.move_priority = true
 		u.manual_order = true
 		u.hold_position = false
+		u.explicit_hold = false
+		u.has_guard_pos = false
 		u.at_base = false
 		u.group_arrived = false
 		u.nav_path = PackedVector2Array()
@@ -136,6 +144,8 @@ func apply_hold_squad(unit_ids: Array) -> void:
 		clear_unit_squad(u)
 		u.manual_order = true
 		u.hold_position = true
+		u.explicit_hold = true
+		u.has_guard_pos = false
 		u.move_priority = false
 		u.at_base = false
 		u.has_goal = false
@@ -155,6 +165,8 @@ func apply_return_squad(unit_ids: Array) -> void:
 		clear_unit_squad(u)
 		u.manual_order = false
 		u.hold_position = false
+		u.explicit_hold = false
+		u.has_guard_pos = false
 		u.move_priority = false
 		u.at_base = false
 		u.goal_dirty = false
@@ -216,7 +228,16 @@ func _squad_corridor(sq) -> float:
 	return maxf(1.0, minf(here, ahead))
 
 
-func _reflow_squad(sq, _force: bool = false) -> void:
+func _lateral_hints(living: Array, origin: Vector2, forward: Vector2) -> Dictionary:
+	var dir := forward.normalized() if forward.length() > 0.001 else Vector2.RIGHT
+	var normal := Vector2(-dir.y, dir.x)
+	var hints: Dictionary = {}
+	for u in living:
+		hints[str(u.id)] = (u.pos - origin).dot(normal)
+	return hints
+
+
+func _reflow_squad(sq, force: bool = false) -> void:
 	var living := _squad_members(sq)
 	if living.is_empty():
 		return
@@ -227,8 +248,9 @@ func _reflow_squad(sq, _force: bool = false) -> void:
 	for u in living:
 		ids.append(u.id)
 		members.append(_member_info(u))
-		base_cap = minf(base_cap, u.speed)
-		effective_cap = minf(effective_cap, u.speed * sim.map_nav.speed_mult_at(u.pos))
+		var u_spd: float = u.effective_speed(sim.elapsed)
+		base_cap = minf(base_cap, u_spd)
+		effective_cap = minf(effective_cap, u_spd * sim.map_nav.speed_mult_at(u.pos))
 	sq.member_ids = ids
 	sq.leader_id = int(living[0].id)
 	sq.speed_cap = base_cap
@@ -237,9 +259,21 @@ func _reflow_squad(sq, _force: bool = false) -> void:
 		u.move_speed_cap = base_cap
 	var slot_w := FormationLayoutScript.slot_width(members, sim.formation_slot_gap)
 	var row_d := FormationLayoutScript.row_depth(members, sim.formation_row_gap)
-	var cols := FormationLayoutScript.target_frontage(living.size(), _squad_corridor(sq), slot_w, sim.formation_edge_margin, sim.formation_max_frontage, row_d)
+	var desired_cols := FormationLayoutScript.target_frontage(living.size(), _squad_corridor(sq), slot_w, sim.formation_edge_margin, sim.formation_max_frontage, row_d)
+	var cols := desired_cols
+	if not force and sq.cols > 0:
+		if desired_cols < sq.cols:
+			sq.expand_timer = 0.0
+		elif desired_cols > sq.cols:
+			if sq.expand_timer >= 0.45:
+				sq.expand_timer = 0.0
+			else:
+				cols = sq.cols
+		else:
+			sq.expand_timer = 0.0
 	sq.cols = cols
-	var slots := FormationLayoutScript.layout(members, cols, sim.formation_mode, sim.station_rank_by_id, slot_w, row_d)
+	var hints := _lateral_hints(living, sq.anchor_pos, sq.forward)
+	var slots := FormationLayoutScript.layout(members, cols, sim.formation_mode, sim.station_rank_by_id, slot_w, row_d, hints)
 	sq.slots = slots
 	sq.rows = 1
 	var slot_by_id: Dictionary = {}
@@ -289,10 +323,12 @@ func _terminal_slots(sq, living: Array) -> Array:
 	var forward: Vector2 = sq.forward if sq.forward != Vector2.ZERO else Vector2.RIGHT
 	var corridor: float = sim.map_nav.corridor_width_at(target)
 	var cols := FormationLayoutScript.target_frontage(living.size(), corridor, slot_w, sim.formation_edge_margin, sim.formation_max_frontage, row_d)
-	var layout := FormationLayoutScript.layout(members, cols, sim.formation_mode, sim.station_rank_by_id, slot_w, row_d)
+	var hints := _lateral_hints(living, target, forward)
+	var layout := FormationLayoutScript.layout(members, cols, sim.formation_mode, sim.station_rank_by_id, slot_w, row_d, hints)
 	var best: Array = []
 	var best_score := -1
-	for angle in [0.0, 30.0, -30.0, 60.0, -60.0, 90.0, -90.0, 180.0]:
+	var best_angle := 999.0
+	for angle in [0.0, 25.0, -25.0, 50.0, -50.0, 75.0, -75.0, 90.0, -90.0]:
 		var dir := forward.rotated(deg_to_rad(angle))
 		var normal := Vector2(-dir.y, dir.x)
 		var candidate: Array = []
@@ -311,8 +347,9 @@ func _terminal_slots(sq, living: Array) -> Array:
 				"world": pos,
 			})
 			shift += pos.distance_to(target)
-		if ok > best_score or (ok == best_score and shift < _terminal_shift(best, target)):
+		if ok > best_score or (ok == best_score and (absf(angle) < best_angle - 0.1 or (is_equal_approx(absf(angle), best_angle) and shift < _terminal_shift(best, target)))):
 			best_score = ok
+			best_angle = absf(angle)
 			best = candidate
 	return best
 
@@ -368,8 +405,9 @@ func update_squads(dt: float = 0.05) -> void:
 		var effective_cap := INF
 		for u in living:
 			sq.member_ids.append(u.id)
-			base_cap = minf(base_cap, u.speed)
-			effective_cap = minf(effective_cap, u.speed * sim.map_nav.speed_mult_at(u.pos))
+			var u_spd: float = u.effective_speed(sim.elapsed)
+			base_cap = minf(base_cap, u_spd)
+			effective_cap = minf(effective_cap, u_spd * sim.map_nav.speed_mult_at(u.pos))
 		sq.leader_id = int(living[0].id)
 		sq.speed_cap = base_cap
 		sq.effective_cap = effective_cap
@@ -380,6 +418,14 @@ func update_squads(dt: float = 0.05) -> void:
 		if sq.arrived:
 			if sq.terminal_slots.is_empty():
 				_apply_terminal_slots(sq, _terminal_slots(sq, living))
+			if sq.state == "holding":
+				for u in living:
+					u.squad_state = "holding"
+					u.move_priority = false
+					u.group_arrived = true
+					u.guard_pos = u.slot_world
+					u.has_guard_pos = true
+				continue
 			_install_group_rejoin_paths(living)
 			var all_close := true
 			for u in living:
@@ -391,6 +437,9 @@ func update_squads(dt: float = 0.05) -> void:
 				sq.state = "holding"
 				for u in living:
 					u.hold_position = true
+					u.explicit_hold = false
+					u.guard_pos = u.slot_world
+					u.has_guard_pos = true
 					u.move_priority = false
 					u.group_arrived = true
 					u.squad_state = "holding"
@@ -405,6 +454,17 @@ func update_squads(dt: float = 0.05) -> void:
 					u.move_priority = true
 					u.group_arrived = true
 			continue
+
+		var cur_members: Array = []
+		for u in living:
+			cur_members.append(_member_info(u))
+		var cur_slot_w := FormationLayoutScript.slot_width(cur_members, sim.formation_slot_gap)
+		var cur_row_d := FormationLayoutScript.row_depth(cur_members, sim.formation_row_gap)
+		var cur_desired_cols := FormationLayoutScript.target_frontage(living.size(), _squad_corridor(sq), cur_slot_w, sim.formation_edge_margin, sim.formation_max_frontage, cur_row_d)
+		if cur_desired_cols > sq.cols:
+			sq.expand_timer += dt
+		else:
+			sq.expand_timer = 0.0
 
 		sq.refresh_timer -= dt
 		if sq.reflow_dirty or sq.refresh_timer <= 0.0:
@@ -472,6 +532,9 @@ func follow_nav_path(u: SimUnit, dt: float) -> void:
 	if u.nav_index >= u.nav_path.size():
 		u.nav_path = PackedVector2Array()
 		u.nav_index = 0
+		if u.team == sim.PLAYER and u.has_goal:
+			u.guard_pos = u.goal_pos
+			u.has_guard_pos = true
 		u.has_goal = false
 		u.state = "hold"
 		return
@@ -561,7 +624,7 @@ func steer_toward(u: SimUnit, target: Vector2, dt: float, allow_avoid: bool = tr
 	var distance := delta.length()
 	if distance <= 0.5:
 		return
-	var speed: float = minf(u.speed, u.move_speed_cap) * sim.map_nav.speed_mult_at(u.pos)
+	var speed: float = minf(u.effective_speed(sim.elapsed), u.move_speed_cap) * sim.map_nav.speed_mult_at(u.pos)
 	if speed <= 0.0:
 		return
 	var desired := delta / distance

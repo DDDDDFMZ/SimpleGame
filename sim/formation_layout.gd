@@ -32,7 +32,7 @@ static func target_frontage(unit_count: int, corridor_width: float, slot_w: floa
 	return clampi(mini(corridor_cols, square_cols), 1, maxi(1, max_frontage))
 
 
-static func layout(members: Array, cols: int, mode: String, station_rank: Dictionary, p_slot_w: float, p_row_depth: float) -> Array:
+static func layout(members: Array, cols: int, mode: String, station_rank: Dictionary, p_slot_w: float, p_row_depth: float, lateral_hints: Dictionary = {}) -> Array:
 	if members.is_empty():
 		return []
 	cols = maxi(1, cols)
@@ -93,6 +93,15 @@ static func layout(members: Array, cols: int, mode: String, station_rank: Dictio
 	var slots: Array = []
 	for row_index in range(rows.size()):
 		var row_units: Array = rows[row_index]
+		if not lateral_hints.is_empty() and row_units.size() > 1:
+			row_units = row_units.duplicate()
+			row_units.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				var la := float(lateral_hints.get(String(a.get("id", "")), 0.0))
+				var lb := float(lateral_hints.get(String(b.get("id", "")), 0.0))
+				if is_equal_approx(la, lb):
+					return int(a.get("id", 0)) < int(b.get("id", 0))
+				return la < lb
+			)
 		var count := row_units.size()
 		for col in range(count):
 			var member: Dictionary = row_units[col]

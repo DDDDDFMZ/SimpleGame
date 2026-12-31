@@ -109,6 +109,16 @@ func build_guilds() -> Array:
 			for unit_id in next_units:
 				var unit_def: Dictionary = sim.unit_defs.get(String(unit_id), {})
 				next_unit_names.append(String(unit_def.get("display_name_cn", unit_def.get("display_name", unit_id))))
+		var forge_levels: Array = guild.get("forge_levels", [])
+		var forge_lv: int = sim.economy.forge_level(guild_id)
+		var forge_gate := int(sim.data.get_balance("forge_rank_gate", 2))
+		var forge_unlocked: bool = sim.economy.guild_is_unlocked(guild_id) and tier >= 0 and sim.rep_rank >= forge_gate
+		var forge_next_cost := 0
+		var forge_next_text := ""
+		if forge_lv < forge_levels.size():
+			var fl_row: Dictionary = forge_levels[forge_lv]
+			forge_next_cost = int(fl_row.get("cost", 0))
+			forge_next_text = String(fl_row.get("text_cn", ""))
 		result.append({
 			"id": guild_id,
 			"name": String(guild.get("name_cn", guild.get("name", guild_id))),
@@ -127,11 +137,46 @@ func build_guilds() -> Array:
 			"usage": int(sim.guild_usage.get(guild_id, 0)),
 			"identity_cn": String(guild.get("identity_cn", "")),
 			"t3_bonus_text_cn": String(guild.get("t3_bonus_text_cn", "")),
+			"forge_name_cn": String(guild.get("forge_name_cn", "")),
+			"forge_level": forge_lv,
+			"forge_max": forge_levels.size(),
+			"forge_rank_gate": forge_gate,
+			"forge_unlocked": forge_unlocked,
+			"forge_next_cost": forge_next_cost,
+			"forge_next_text": forge_next_text,
+			"forge_can_afford": sim.economy_enabled and forge_unlocked and forge_lv < forge_levels.size() and sim.gold >= forge_next_cost,
 		})
 	_cached_guilds = result
 	_cached_guilds_gold = gold_int
 	sim.economy.dirty_guilds = false
 	return _cached_guilds
+
+
+func build_orders() -> Array:
+	var out: Array = []
+	var cd_mult := float(sim.economy.rank_bonus().get("order_cd_mult", 1.0))
+	for order_id in ["field_heal", "march_drum", "signal_flare", "emergency_veteran"]:
+		var od: Dictionary = sim.economy.order_def(order_id)
+		if od.is_empty():
+			continue
+		var gate := int(od.get("rank_gate", 1))
+		var cost: int = sim.economy.order_cost(order_id)
+		var cd: float = sim.economy.order_cooldown(order_id)
+		var unlocked: bool = sim.rep_rank >= gate
+		out.append({
+			"id": order_id,
+			"name_cn": String(od.get("name_cn", order_id)),
+			"rank_gate": gate,
+			"unlocked": unlocked,
+			"cost": cost,
+			"cooldown": cd,
+			"max_cooldown": float(od.get("cooldown", 20.0)) * cd_mult,
+			"radius": float(od.get("radius", 0.0)),
+			"duration": float(od.get("duration", 0.0)),
+			"can_afford": unlocked and cd <= 0.0 and (not sim.economy_enabled or sim.gold >= cost),
+			"targeting": "instant" if order_id == "emergency_veteran" else "world",
+		})
+	return out
 
 
 func build_charter() -> Dictionary:
@@ -192,6 +237,9 @@ func build_result_stats() -> Dictionary:
 		"gold_spent_units": sim.gold_spent_units,
 		"gold_spent_guilds": sim.gold_spent_guilds,
 		"gold_spent_promote": sim.gold_spent_promote,
+		"gold_spent_forge": sim.gold_spent_forge,
+		"gold_spent_orders": sim.gold_spent_orders,
+		"gold_refunded_dismiss": sim.gold_refunded_dismiss,
 		"gold_unspent": int(floor(sim.gold)),
 		"final_comp": final_comp,
 	}
@@ -304,6 +352,8 @@ func build_units() -> Array:
 			"is_target": u.is_target,
 			"manual_order": u.manual_order,
 			"hold_position": u.hold_position,
+			"explicit_hold": u.explicit_hold,
+			"facing_left": u.facing_left,
 			"at_base": u.at_base,
 			"station_slot": u.station_slot,
 			"terrain_char": u.terrain_char,
@@ -314,6 +364,9 @@ func build_units() -> Array:
 			"slot_row": u.slot_row,
 			"slot_col": u.slot_col,
 			"slot_index": u.slot_index,
+			"paid_cost": u.paid_cost,
+			"dismiss_refund": sim.economy.preview_dismiss_refund(u) if u.team == sim.PLAYER else 0,
+			"is_special": sim.economy.is_special_unit(u) if u.team == sim.PLAYER else false,
 		})
 	return unit_data
 
@@ -407,8 +460,8 @@ func build_full() -> Dictionary:
 		"contract": int(sim.level.get("contract", 0)),
 		"brief": String(sim.level.get("brief", "")),
 		"gold_exact": sim.gold,
-		"stipend": sim.stipend,
-		"income": sim.stipend,
+		"stipend": sim.economy.effective_stipend(),
+		"income": sim.economy.effective_stipend(),
 		"fame": sim.fame,
 		"target_kills": sim.target_kills,
 		"target_total": sim.target_total,
@@ -418,6 +471,10 @@ func build_full() -> Dictionary:
 		"max_rank": sim.promo_kills.size(),
 		"promo_kills": int(sim.promo_kills[sim.rep_rank]) if sim.rep_rank < sim.promo_kills.size() else 0,
 		"promo_cost": int(sim.promo_cost[sim.rep_rank]) if sim.rep_rank < sim.promo_cost.size() else 0,
+		"promo_ready": sim.rep_rank < sim.promo_kills.size() and sim.fame >= int(sim.promo_kills[sim.rep_rank]) and (not sim.economy_enabled or sim.gold >= int(sim.promo_cost[sim.rep_rank])),
+		"rank_bonus": sim.economy.rank_bonus(),
+		"forge_levels": sim.guild_forge_level.duplicate(),
+		"orders": build_orders(),
 		"catalog": build_catalog(),
 		"guilds": build_guilds(),
 		"guild_usage": sim.guild_usage.duplicate(),

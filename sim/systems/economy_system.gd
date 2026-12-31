@@ -1,8 +1,34 @@
 class_name EconomySystem
 extends RefCounted
 
-## Owns gold, population cap, guild relation tiers/favor, reputation rank,
-## faction patron bonuses, contracts, support slots, and unit recruitment costs.
+## Owns gold, population cap, guild relation tiers/favor, guild armory forging,
+## reputation rank milestones, paid tactical orders, unit dismissal/rotation,
+## faction patron bonuses, contracts, support slots, and recruitment costs.
+
+const UnitModifierScript := preload("res://sim/models/unit_modifier.gd")
+
+const NEUTRAL_RANK_BONUS := {
+	"rank": 0,
+	"stipend_bonus": 0.0,
+	"bounty_mult": 1.0,
+	"hp_mult": 1.0,
+	"damage_mult": 1.0,
+	"order_cd_mult": 1.0,
+	"unlock_orders": false,
+	"unlock_forge": false,
+	"unlock_ultimate_order": false,
+	"free_veteran": false,
+}
+
+const NEUTRAL_FORGE_BONUS := {
+	"hp_mult": 1.0,
+	"damage_mult": 1.0,
+	"range_mult": 1.0,
+	"heal_mult": 1.0,
+	"cost_mult": 1.0,
+}
+
+const ORDER_IDS := ["field_heal", "march_drum", "signal_flare", "emergency_veteran"]
 
 var _sim_ref: WeakRef
 var sim: RefCounted:
@@ -19,6 +45,47 @@ func _init(p_sim: RefCounted) -> void:
 func mark_dirty() -> void:
 	dirty_catalog = true
 	dirty_guilds = true
+
+
+func rank_bonus(rank: int = -1) -> Dictionary:
+	var target_rank: int = sim.rep_rank if rank < 0 else rank
+	if target_rank <= 0:
+		return NEUTRAL_RANK_BONUS.duplicate()
+	var raw: Variant = sim.data.get_balance("rank_bonuses", [])
+	if raw is Array:
+		for item in raw:
+			if typeof(item) == TYPE_DICTIONARY and int(item.get("rank", -1)) == target_rank:
+				var out := NEUTRAL_RANK_BONUS.duplicate()
+				for k in item:
+					out[k] = item[k]
+				return out
+	return NEUTRAL_RANK_BONUS.duplicate()
+
+
+func effective_stipend() -> float:
+	return sim.stipend + float(rank_bonus().get("stipend_bonus", 0.0))
+
+
+func forge_level(guild_id: String) -> int:
+	return int(sim.guild_forge_level.get(guild_id, 0))
+
+
+func forge_bonus(guild_id: String, level: int = -1) -> Dictionary:
+	var lv: int = forge_level(guild_id) if level < 0 else level
+	if lv <= 0 or not sim.guild_defs.has(guild_id):
+		return NEUTRAL_FORGE_BONUS.duplicate()
+	var levels: Array = sim.guild_defs[guild_id].get("forge_levels", [])
+	if levels.is_empty():
+		return NEUTRAL_FORGE_BONUS.duplicate()
+	var idx := clampi(lv - 1, 0, levels.size() - 1)
+	var row: Dictionary = levels[idx]
+	return {
+		"hp_mult": float(row.get("hp_mult", 1.0)),
+		"damage_mult": float(row.get("damage_mult", 1.0)),
+		"range_mult": float(row.get("range_mult", 1.0)),
+		"heal_mult": float(row.get("heal_mult", 1.0)),
+		"cost_mult": float(row.get("cost_mult", 1.0)),
+	}
 
 
 func guild_is_unlocked(guild_id: String) -> bool:
@@ -60,23 +127,52 @@ func favor_level(guild_id: String) -> int:
 func effective_def(def_id: String) -> Dictionary:
 	var d: Dictionary = sim.unit_defs[def_id].duplicate(true)
 	var guild_id := String(d.get("guild", ""))
+	var base_cost := float(d.get("cost", 0))
+	var total_cost_mult := 1.0
+
+	# 1. Guild favor bonus
 	var f_level := favor_level(guild_id)
 	if f_level > 0:
 		var stat_per_level := float(sim.data.get_balance("favor_level_hp_damage", 0.02))
 		var cost_per_level := float(sim.data.get_balance("favor_level_cost", 0.01))
 		var stat_mult := 1.0 + stat_per_level * f_level
-		var cost_mult := maxf(0.5, 1.0 - cost_per_level * f_level)
 		d["hp"] = float(d.get("hp", 100.0)) * stat_mult
 		d["damage"] = float(d.get("damage", 10.0)) * stat_mult
-		d["cost"] = int(round(float(d.get("cost", 0)) * cost_mult))
+		total_cost_mult *= maxf(0.5, 1.0 - cost_per_level * f_level)
+
+	# 2. Guild T3 bonus
 	if int(sim.guild_tier.get(guild_id, -1)) >= 3 and sim.guild_defs.has(guild_id):
 		var bonus: Dictionary = sim.guild_defs[guild_id].get("t3_bonus", {})
 		d["hp"] = float(d.get("hp", 100.0)) * float(bonus.get("hp_mult", 1.0))
 		d["damage"] = float(d.get("damage", 10.0)) * float(bonus.get("damage_mult", 1.0))
 		d["range"] = float(d.get("range", 0.0)) * float(bonus.get("range_mult", 1.0))
 		d["heal_amount"] = float(d.get("heal_amount", 0.0)) * float(bonus.get("heal_mult", 1.0))
+
+	# 3. Reputation rank bonus (applies globally to all player units)
+	var rb := rank_bonus()
+	var rb_hp := float(rb.get("hp_mult", 1.0))
+	var rb_dmg := float(rb.get("damage_mult", 1.0))
+	if rb_hp != 1.0 or rb_dmg != 1.0:
+		d["hp"] = float(d.get("hp", 100.0)) * rb_hp
+		d["damage"] = float(d.get("damage", 10.0)) * rb_dmg
+
+	# 4. Guild Armory Forge bonus
+	if guild_id != "" and forge_level(guild_id) > 0:
+		var fb := forge_bonus(guild_id)
+		d["hp"] = float(d.get("hp", 100.0)) * float(fb.get("hp_mult", 1.0))
+		d["damage"] = float(d.get("damage", 10.0)) * float(fb.get("damage_mult", 1.0))
+		d["range"] = float(d.get("range", 0.0)) * float(fb.get("range_mult", 1.0))
+		d["heal_amount"] = float(d.get("heal_amount", 0.0)) * float(fb.get("heal_mult", 1.0))
+		total_cost_mult *= float(fb.get("cost_mult", 1.0))
+
+	# 5. Contract cost multiplier
 	if sim.contract_cost_mult != 1.0:
-		d["cost"] = int(round(float(d.get("cost", 0)) * sim.contract_cost_mult))
+		total_cost_mult *= sim.contract_cost_mult
+
+	if base_cost > 0.0:
+		d["cost"] = int(round(base_cost * maxf(0.5, total_cost_mult)))
+	else:
+		d["cost"] = 0
 	return d
 
 
@@ -137,14 +233,282 @@ func apply_promote() -> void:
 	if sim.economy_enabled and sim.gold < cost:
 		sim._error_code("ERR_NO_GOLD", [], "金币不足")
 		return
+	var old_rb := rank_bonus(sim.rep_rank)
 	if sim.economy_enabled:
 		sim.gold -= cost
 		sim.gold_spent_promote += cost
 	sim.rep_rank += 1
 	recompute_cap()
+	var new_rb := rank_bonus(sim.rep_rank)
+	var hp_ratio := float(new_rb.get("hp_mult", 1.0)) / maxf(0.01, float(old_rb.get("hp_mult", 1.0)))
+	var dmg_ratio := float(new_rb.get("damage_mult", 1.0)) / maxf(0.01, float(old_rb.get("damage_mult", 1.0)))
+	if not is_equal_approx(hp_ratio, 1.0) or not is_equal_approx(dmg_ratio, 1.0):
+		for u in sim.units:
+			if not u.alive or u.team != sim.PLAYER:
+				continue
+			var cur_pct := clampf(u.hp / maxf(1.0, u.max_hp), 0.0, 1.0)
+			u.max_hp *= hp_ratio
+			u.hp = maxf(1.0, u.max_hp * cur_pct) if u.hp > 0.0 else 0.0
+			u.damage *= dmg_ratio
+	var spawned_free_vet := false
+	if bool(new_rb.get("free_veteran", false)) and not sim.player_spawns.is_empty():
+		var spawn_id := String(sim.player_spawns[0].get("id", ""))
+		if spawn_id != "" and sim.unit_defs.has("emergency_veteran"):
+			spawned_free_vet = sim._spawn_unit(sim.PLAYER, spawn_id, "emergency_veteran", false, false, 0, true, false)
 	mark_dirty()
-	sim._set_message("MSG_PROMOTED", [sim.rep_rank], "声望提升至 %d 级" % sim.rep_rank, 2.0)
-	sim.emit_event("promoted", Vector2.ZERO, {"rank": sim.rep_rank})
+	sim.snapshot_builder.mark_stats_dirty()
+	var msg := "声望 R%d！" % sim.rep_rank
+	if sim.rep_rank == 1:
+		msg = "声望 R1！已解锁：战术令 · 协会 T2 · 津贴 +0.5/秒"
+	elif sim.rep_rank == 2:
+		msg = "声望 R2！已解锁：军械锻造 · 协会 T3 · 赏金 +20% · 全军 +5%"
+	elif sim.rep_rank == 3:
+		msg = "声望 R3！已解锁：紧急老兵征召 · 冷却 -20% · 全军 +10% · 老兵归队！"
+	sim._set_message("MSG_PROMOTED" if sim.rep_rank > 3 else "", [sim.rep_rank], msg, 3.0)
+	sim.emit_event("promoted", Vector2.ZERO, {
+		"rank": sim.rep_rank,
+		"free_veteran": spawned_free_vet,
+	})
+
+
+func apply_forge(guild_id: String) -> void:
+	if not guild_is_unlocked(guild_id) or int(sim.guild_tier.get(guild_id, -1)) < 0:
+		sim._error_code("ERR_GUILD_LOCKED", [], "需先与协会建交")
+		return
+	var gate := int(sim.data.get_balance("forge_rank_gate", 2))
+	if sim.rep_rank < gate:
+		sim._error_code("ERR_FORGE_LOCKED", [gate], "需要声望 R%d 解锁军械锻造" % gate)
+		return
+	var guild: Dictionary = sim.guild_defs[guild_id]
+	var levels: Array = guild.get("forge_levels", [])
+	var cur_lv := forge_level(guild_id)
+	if cur_lv >= levels.size():
+		sim._error_code("ERR_FORGE_MAX", [], "军械锻造已达满级")
+		return
+	var next_row: Dictionary = levels[cur_lv]
+	var cost := int(next_row.get("cost", 0))
+	if sim.economy_enabled and sim.gold < cost:
+		sim._error_code("ERR_NO_GOLD", [], "金币不足")
+		return
+	var old_fb := forge_bonus(guild_id, cur_lv)
+	if sim.economy_enabled:
+		sim.gold -= cost
+		sim.gold_spent_forge += cost
+	var new_lv := cur_lv + 1
+	sim.guild_forge_level[guild_id] = new_lv
+	var new_fb := forge_bonus(guild_id, new_lv)
+	var hp_ratio := float(new_fb["hp_mult"]) / maxf(0.01, float(old_fb["hp_mult"]))
+	var dmg_ratio := float(new_fb["damage_mult"]) / maxf(0.01, float(old_fb["damage_mult"]))
+	var rng_ratio := float(new_fb["range_mult"]) / maxf(0.01, float(old_fb["range_mult"]))
+	var heal_ratio := float(new_fb["heal_mult"]) / maxf(0.01, float(old_fb["heal_mult"]))
+	for u in sim.units:
+		if not u.alive or u.team != sim.PLAYER:
+			continue
+		if String(u.def.get("guild", "")) != guild_id:
+			continue
+		var cur_pct := clampf(u.hp / maxf(1.0, u.max_hp), 0.0, 1.0)
+		u.max_hp *= hp_ratio
+		u.hp = maxf(1.0, u.max_hp * cur_pct) if u.hp > 0.0 else 0.0
+		u.damage *= dmg_ratio
+		u.attack_range *= rng_ratio
+		u.heal_amount *= heal_ratio
+	mark_dirty()
+	sim.snapshot_builder.mark_stats_dirty()
+	var forge_name := String(guild.get("forge_name_cn", guild.get("name_cn", guild_id)))
+	sim._set_message("MSG_FORGED", [forge_name, new_lv], "%s 升至 Lv.%d" % [forge_name, new_lv], 2.5)
+	sim.emit_event("forge_upgraded", Vector2.ZERO, {
+		"guild_id": guild_id,
+		"level": new_lv,
+		"cost": cost,
+	})
+
+
+func order_def(order_id: String) -> Dictionary:
+	var all_orders: Variant = sim.data.get_balance("tactical_orders", {})
+	if typeof(all_orders) == TYPE_DICTIONARY and (all_orders as Dictionary).has(order_id):
+		return (all_orders as Dictionary)[order_id]
+	return {}
+
+
+func order_cost(order_id: String) -> int:
+	var od := order_def(order_id)
+	if od.is_empty():
+		return 0
+	var base := int(od.get("cost", 0))
+	var step := int(od.get("cost_step", 0))
+	var cap := int(od.get("cost_cap", 0))
+	var uses := int(sim.order_uses.get(order_id, 0))
+	var total := base + step * uses
+	if cap > 0:
+		total = mini(total, cap)
+	return total
+
+
+func order_cooldown(order_id: String) -> float:
+	return maxf(0.0, float(sim.order_cooldowns.get(order_id, 0.0)))
+
+
+func apply_order(order_id: String, world_pos: Vector2, route: Variant = 0) -> void:
+	var od := order_def(order_id)
+	if od.is_empty():
+		sim._error_code("ERR_ORDER_UNKNOWN", [], "未知战术令")
+		return
+	var gate := int(od.get("rank_gate", 1))
+	if sim.rep_rank < gate:
+		sim._error_code("ERR_ORDER_LOCKED", [gate], "需要声望 R%d 解锁" % gate)
+		return
+	var cd_rem := order_cooldown(order_id)
+	if cd_rem > 0.0:
+		sim._error_code("ERR_ORDER_COOLDOWN", [int(ceilf(cd_rem))], "战术令冷却中 (%ds)" % int(ceilf(cd_rem)))
+		return
+	var cost := order_cost(order_id)
+	if sim.economy_enabled and sim.gold < cost:
+		sim._error_code("ERR_NO_GOLD", [], "金币不足")
+		return
+
+	var radius := float(od.get("radius", 0.0))
+	var duration := float(od.get("duration", 0.0))
+	var fx_pos := world_pos
+
+	if order_id == "emergency_veteran":
+		var unit_id := String(od.get("unit_id", "emergency_veteran"))
+		var udef: Dictionary = sim.unit_defs.get(unit_id, {})
+		if udef.is_empty():
+			sim._error_code("ERR_UNKNOWN_UNIT", [], "未知单位")
+			return
+		if sim.get_pop_used() + int(udef.get("pop", 1)) > sim.pop_max:
+			sim._error_code("ERR_POP_FULL", [], "人口已满，可先遣散低阶兵轮换")
+			return
+		if not sim._spawn_unit(sim.PLAYER, route, unit_id, false, false, 0, true, false):
+			return
+		var spawned: SimUnit = sim.units[sim.units.size() - 1]
+		fx_pos = spawned.pos
+	elif order_id == "field_heal":
+		var instant_ratio := float(od.get("instant_heal_ratio", 0.15))
+		var hot_ratio := float(od.get("hot_heal_ratio", 0.20))
+		var tick_interval := maxf(0.1, float(od.get("tick_interval", 0.5)))
+		for u in sim.units:
+			if not u.alive or u.team != sim.PLAYER or u.hp >= u.max_hp:
+				continue
+			if u.pos.distance_to(world_pos) > radius:
+				continue
+			var amount := minf(u.max_hp - u.hp, u.max_hp * instant_ratio)
+			if amount > 0.0:
+				u.hp = minf(u.max_hp, u.hp + amount)
+				sim.emit_event("unit_healed", u.pos, {"target_id": u.id, "source_id": -1, "amount": amount})
+		var ticks := maxf(1.0, floorf(duration / tick_interval))
+		sim.active_field_heals.append({
+			"pos": world_pos,
+			"radius": radius,
+			"remaining": duration,
+			"tick_timer": tick_interval,
+			"tick_interval": tick_interval,
+			"tick_ratio": hot_ratio / ticks,
+		})
+	elif order_id == "march_drum":
+		var spd_mult := float(od.get("speed_mult", 1.30))
+		var atk_mult := float(od.get("attack_interval_mult", 0.82))
+		var dmg_mult := float(od.get("damage_mult", 1.12))
+		var exp: float = sim.elapsed + duration
+		for u in sim.units:
+			if not u.alive or u.team != sim.PLAYER:
+				continue
+			if u.pos.distance_to(world_pos) > radius:
+				continue
+			u.remove_modifiers_by_source("order_march_drum")
+			u.add_modifier(UnitModifierScript.new("order_march_drum", "speed", "mul", spd_mult, exp))
+			u.add_modifier(UnitModifierScript.new("order_march_drum", "attack_interval", "mul", atk_mult, exp))
+			u.add_modifier(UnitModifierScript.new("order_march_drum", "damage_dealt", "mul", dmg_mult, exp))
+	elif order_id == "signal_flare":
+		var vuln_mult := float(od.get("damage_taken_mult", 1.15))
+		var exp: float = sim.elapsed + duration
+		for e in sim.units:
+			if not e.alive or e.team != sim.ENEMY:
+				continue
+			if e.pos.distance_to(world_pos) > radius:
+				continue
+			e.reveal_until = maxf(e.reveal_until, exp)
+			e.concealed = false
+			e.ambush_ready = false
+			e.remove_modifiers_by_source("order_signal_flare")
+			e.add_modifier(UnitModifierScript.new("order_signal_flare", "damage_taken", "mul", vuln_mult, exp))
+	else:
+		sim._error_code("ERR_ORDER_UNKNOWN", [], "未知战术令")
+		return
+
+	if sim.economy_enabled:
+		sim.gold -= cost
+		sim.gold_spent_orders += cost
+	sim.order_uses[order_id] = int(sim.order_uses.get(order_id, 0)) + 1
+	var cd_mult := float(rank_bonus().get("order_cd_mult", 1.0))
+	sim.order_cooldowns[order_id] = float(od.get("cooldown", 20.0)) * cd_mult
+	mark_dirty()
+	sim.snapshot_builder.mark_stats_dirty()
+	var order_name := String(od.get("name_cn", order_id))
+	sim._set_message("MSG_ORDER_USED", [order_name], "战术令：%s" % order_name, 2.0)
+	sim.emit_event("tactical_order_used", fx_pos, {
+		"order_id": order_id,
+		"radius": radius,
+		"duration": duration,
+		"cost": cost,
+	})
+
+
+func is_special_unit(u: SimUnit) -> bool:
+	if u.def_id == "company_veteran" or u.def_id == "emergency_veteran":
+		return true
+	if String(u.def.get("charter_faction", "")) != "":
+		return true
+	return false
+
+
+func preview_dismiss_refund(u: SimUnit) -> int:
+	if u == null or not u.alive or u.team != sim.PLAYER:
+		return 0
+	if is_special_unit(u) or u.paid_cost <= 0:
+		return 0
+	var grace := float(sim.data.get_balance("dismiss_grace_seconds", 3.0))
+	if sim.elapsed - u.spawn_time <= grace and u.last_hit_time < 0.0:
+		return u.paid_cost
+	var hp_pct := u.hp / maxf(1.0, u.max_hp)
+	var threshold := float(sim.data.get_balance("dismiss_wounded_hp_threshold", 0.50))
+	var ratio := float(sim.data.get_balance("dismiss_refund_ratio", 0.60)) if hp_pct >= threshold else float(sim.data.get_balance("dismiss_wounded_refund_ratio", 0.40))
+	return int(floor(float(u.paid_cost) * ratio))
+
+
+func apply_dismiss(unit_ids: Array) -> void:
+	var total_refund := 0
+	var dismissed_count := 0
+	var grace := float(sim.data.get_balance("dismiss_grace_seconds", 3.0))
+	var seen := {}
+	for raw_id in unit_ids:
+		var uid := int(raw_id)
+		if seen.has(uid):
+			continue
+		seen[uid] = true
+		var u: SimUnit = sim._unit_by_id(uid)
+		if u == null or not u.alive or u.team != sim.PLAYER:
+			continue
+		var refund := preview_dismiss_refund(u)
+		var is_grace: bool = (not is_special_unit(u) and u.paid_cost > 0 and sim.elapsed - u.spawn_time <= grace and u.last_hit_time < 0.0)
+		if is_grace:
+			var guild_id := String(u.def.get("guild", ""))
+			if guild_id != "" and int(sim.guild_usage.get(guild_id, 0)) > 0:
+				sim.guild_usage[guild_id] = int(sim.guild_usage[guild_id]) - 1
+			sim.gold_spent_units = maxi(0, sim.gold_spent_units - u.paid_cost)
+		u.alive = false
+		sim.squad_controller.clear_unit_squad(u)
+		# Intentionally do NOT increment player_units_lost and do NOT refund charter_slots/charter_counts.
+		if sim.economy_enabled and refund > 0:
+			sim.gold += float(refund)
+			sim.gold_refunded_dismiss += refund
+		total_refund += refund
+		dismissed_count += 1
+		sim.emit_event("unit_dismissed", u.pos, {"unit_id": u.id, "def_id": u.def_id, "refund": refund})
+	if dismissed_count > 0:
+		mark_dirty()
+		sim.snapshot_builder.mark_stats_dirty()
+		sim._set_message("MSG_DISMISSED", [dismissed_count, total_refund], "遣散 %d 人 (+%d金)" % [dismissed_count, total_refund], 2.0)
 
 
 func charter_slots() -> int:
@@ -197,6 +561,34 @@ func update_cooldowns(dt: float) -> void:
 				cooldowns.erase(def_id)
 			else:
 				cooldowns[def_id] = remaining
+	for order_id in sim.order_cooldowns.keys():
+		var rem := float(sim.order_cooldowns[order_id]) - dt
+		if rem <= 0.0:
+			sim.order_cooldowns.erase(order_id)
+		else:
+			sim.order_cooldowns[order_id] = rem
+	if not sim.active_field_heals.is_empty():
+		var kept: Array = []
+		for zone in sim.active_field_heals:
+			zone["remaining"] = float(zone["remaining"]) - dt
+			zone["tick_timer"] = float(zone["tick_timer"]) - dt
+			if float(zone["tick_timer"]) <= 0.0001:
+				zone["tick_timer"] = float(zone["tick_interval"])
+				var zpos: Vector2 = zone["pos"]
+				var zrad := float(zone["radius"])
+				var zratio := float(zone["tick_ratio"])
+				for u in sim.units:
+					if not u.alive or u.team != sim.PLAYER or u.hp >= u.max_hp:
+						continue
+					if u.pos.distance_to(zpos) > zrad:
+						continue
+					var amount := minf(u.max_hp - u.hp, u.max_hp * zratio)
+					if amount > 0.0:
+						u.hp = minf(u.max_hp, u.hp + amount)
+						sim.emit_event("unit_healed", u.pos, {"target_id": u.id, "source_id": -1, "amount": amount})
+			if float(zone["remaining"]) > 0.0001:
+				kept.append(zone)
+		sim.active_field_heals = kept
 
 
 func on_unit_killed(target: SimUnit, source_team: int) -> void:
@@ -207,10 +599,11 @@ func on_unit_killed(target: SimUnit, source_team: int) -> void:
 	if not sim.economy_enabled:
 		return
 	if target.team == sim.ENEMY and source_team == sim.PLAYER:
+		var bounty_mult := float(rank_bonus().get("bounty_mult", 1.0))
 		var cost := float(target.def.get("cost", 0))
-		var ratio := float(sim.data.get_balance("elite_bounty_ratio", 0.3)) if target.is_elite else float(sim.data.get_balance("bounty_ratio", 0.2))
-		sim.gold += maxf(1.0, cost * ratio)
+		var ratio := float(sim.data.get_balance("elite_bounty_ratio", 0.55)) if target.is_elite else float(sim.data.get_balance("bounty_ratio", 0.35))
+		sim.gold += maxf(1.0, cost * ratio) * bounty_mult
 		if target.is_target:
 			sim.fame += 1
 			sim.target_kills += 1
-			sim.gold += float(sim.data.get_balance("target_gold", 15.0))
+			sim.gold += float(sim.data.get_balance("target_gold", 45.0)) * bounty_mult

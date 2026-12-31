@@ -44,6 +44,6 @@ Copyright (c) 2026 DDDDDFMZ
 ## 第三方与原创性声明
 
 - **游戏引擎**：本项目使用 [Godot Engine 4.7](https://godotengine.org/) 构建，Godot 引擎及其组件遵循 [MIT License](https://godotengine.org/license/)（不属于本仓库分发内容，仅在导出可执行文件时包含官方运行模板）。
-- **内嵌字体**：`assets/fonts/fusion-pixel-10px-proportional-zh_hans.ttf` 为开源像素字体 **Fusion Pixel Font（缝合像素字体，10px proportional zh_hans）**，遵循 [SIL Open Font License 1.1](assets/fonts/OFL-FusionPixel.txt)（来源：<https://github.com/TakWolf/fusion-pixel-font>）。
+- **界面字体**：UI 使用跨平台系统无衬线字体（`SystemFont`，Windows 优先 `Microsoft YaHei UI` / `Microsoft YaHei`，Android 优先 `Noto Sans CJK SC` / `Noto Sans SC` / `sans-serif`），不在仓库内嵌入第三方字体文件。
 - **原创资产**：仓库内内置的像素精灵、建筑道具、投射物图集、应用图标及原型 BGM/SFX 均由本仓库工具脚本（`tools/gen_pixel_assets.gd`、`tools/gen_app_icon.gd`、`tools/gen_prototype_audio.py`）原创生成，不含第三方闭源、受限或 GPL 传染性资产。
 - **商业授权联系**：如需商业授权使用本项目受 CC BY-NC-SA 4.0 保护的美术、音频、剧情或关卡内容，请通过 GitHub 仓库 Issue 联系 `DDDDDFMZ`。

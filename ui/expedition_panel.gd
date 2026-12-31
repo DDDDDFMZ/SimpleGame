@@ -17,6 +17,7 @@ var selected_patron: String = ""
 var selected_term: String = ""
 var selected_support: Array = []
 var support_slots: int = 0
+var story_view_mode: String = "auto"
 
 var _panel: PanelContainer
 var _title_lbl: Label
@@ -47,7 +48,7 @@ func _build_ui() -> void:
 	_panel = PanelContainer.new()
 	_panel.position = Vector2(20.0, 14.0)
 	_panel.size = Vector2(600.0, 332.0)
-	_panel.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(AppThemeScript.BG_DARK, AppThemeScript.BORDER_GOLD, 2))
+	AppThemeScript.apply_panel_frame(_panel, AppThemeScript.BORDER_GOLD)
 	add_child(_panel)
 
 	var margin := MarginContainer.new()
@@ -73,6 +74,8 @@ func _build_ui() -> void:
 	head_info.add_child(_title_lbl)
 
 	_meta_lbl = Label.new()
+	_meta_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_meta_lbl.add_theme_font_size_override("font_size", 8)
 	_meta_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_ACCENT)
 	head_info.add_child(_meta_lbl)
 
@@ -87,23 +90,35 @@ func _build_ui() -> void:
 
 	_brief_lbl = Label.new()
 	_brief_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_brief_lbl.add_theme_font_size_override("font_size", 8)
 	_brief_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_BODY)
 	root_box.add_child(_brief_lbl)
 
 	var cols := HBoxContainer.new()
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cols.add_theme_constant_override("separation", 12)
+	cols.add_theme_constant_override("separation", 10)
 	root_box.add_child(cols)
 
+	var left_scroll := ScrollContainer.new()
+	left_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_scroll.size_flags_stretch_ratio = 1.25
+	left_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	cols.add_child(left_scroll)
 	_left_box = VBoxContainer.new()
 	_left_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_left_box.add_theme_constant_override("separation", 4)
-	cols.add_child(_left_box)
+	left_scroll.add_child(_left_box)
 
+	var right_scroll := ScrollContainer.new()
+	right_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	cols.add_child(right_scroll)
 	_right_box = VBoxContainer.new()
 	_right_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_right_box.add_theme_constant_override("separation", 4)
-	cols.add_child(_right_box)
+	right_scroll.add_child(_right_box)
 
 	var footer := HBoxContainer.new()
 	footer.alignment = BoxContainer.ALIGNMENT_END
@@ -112,7 +127,8 @@ func _build_ui() -> void:
 
 	_confirm_btn = Button.new()
 	_confirm_btn.text = "确认出征"
-	_confirm_btn.custom_minimum_size = Vector2(120.0, 24.0)
+	_confirm_btn.custom_minimum_size = Vector2(124.0, 24.0)
+	AppThemeScript.apply_btn_icon(_confirm_btn, AppThemeScript.ICON_BATTLE, 13)
 	_confirm_btn.pressed.connect(_confirm)
 	footer.add_child(_confirm_btn)
 
@@ -136,6 +152,7 @@ func open(p_contract_id: int, current_patron: String = "", current_term: String 
 	selected_patron = current_patron if faction_ids.has(current_patron) else (String(faction_ids[0]) if not faction_ids.is_empty() else "")
 	selected_term = current_term
 	selected_support = current_support.duplicate()
+	story_view_mode = "auto"
 	_relayout()
 	_refresh_options()
 	visible = true
@@ -154,6 +171,7 @@ func open_endless(current_support: Array = []) -> void:
 	selected_patron = ""
 	selected_term = ""
 	selected_support = current_support.duplicate()
+	story_view_mode = "auto"
 	_relayout()
 	_refresh_options()
 	visible = true
@@ -229,13 +247,108 @@ func _refresh_options() -> void:
 func _refresh_header() -> void:
 	if _title_lbl == null:
 		return
-	_title_lbl.text = String(info.get("title", "出征准备"))
-	var waves_text := "无尽" if is_endless else ("%d 波" % int(info.get("waves", 0)))
-	_meta_lbl.text = "地图：%s · 波次：%s · 起始金 %d · 基地 %d" % [
-		String(info.get("map_name", "")), waves_text, int(info.get("starting_gold", 0)), int(info.get("base_hp", 20))
+	var is_opt := bool(info.get("optional", false))
+	var stars := int(info.get("stars", 0))
+	var star_txt := "★".repeat(stars) + "☆".repeat(maxi(0, 3 - stars))
+	var tag := "[无尽]" if is_endless else ("[支线]" if is_opt else "[主线]")
+	_title_lbl.text = "%s %s  %s" % [tag, String(info.get("title", "出征准备")), "" if is_endless else star_txt]
+	var waves_text := "无尽" if is_endless else ("%d波" % int(info.get("waves", 0)))
+	var strat_gold := int(info.get("strategic_gold", 0))
+	var gold_text := "%d(+%d)" % [int(info.get("starting_gold", 0)), strat_gold] if strat_gold > 0 else "%d" % int(info.get("starting_gold", 0))
+	var stipend_val := float(info.get("stipend", 0.0))
+	var thresh: Array = info.get("star_thresholds", [])
+	var star_cond := (" · 2★≥%d / 3★≥%d" % [int(thresh[0]), int(thresh[1])]) if thresh.size() >= 2 else ""
+	_meta_lbl.text = "地图:%s · %s · 起始金%s (+%.1f/s) · 基地%d%s" % [
+		String(info.get("map_name", "")), waves_text, gold_text, stipend_val, int(info.get("base_hp", 20)), star_cond
 	]
+	_meta_lbl.add_theme_font_size_override("font_size", 8)
 	_brief_lbl.text = String(info.get("brief", ""))
 	_mode_btn.text = "编队：自动" if GameState.formation_mode() == "auto" else "编队：自定义"
+
+
+func _add_section_header(parent: Control, text: String, icon_idx: int = -1) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	if icon_idx >= 0:
+		var itex := AppThemeScript.make_hud_icon(icon_idx)
+		if itex != null:
+			var tr := TextureRect.new()
+			tr.texture = itex
+			tr.custom_minimum_size = Vector2(12.0, 12.0)
+			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			row.add_child(tr)
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.add_theme_font_size_override("font_size", 9)
+	lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
+	row.add_child(lbl)
+	parent.add_child(row)
+
+
+func _build_left_intel_and_story() -> void:
+	_add_section_header(_left_box, "公开军情与地形情报", AppThemeScript.ICON_ROUTE)
+	var guilds: Array = info.get("available_guilds", [])
+	var enemies: Array = info.get("enemy_units", [])
+	var intel_lines: Array = [
+		"委托方：%s" % _issuer_label(),
+		"可用协会：%s" % ("、".join(PackedStringArray(guilds)) if not guilds.is_empty() else "无"),
+		"已知敌军：%s" % ("、".join(PackedStringArray(enemies)) if not enemies.is_empty() else "未知"),
+	]
+	if not is_endless:
+		intel_lines.append("悬赏目标：%d 个 · 精英单位：%d 个" % [int(info.get("bounty_count", 0)), int(info.get("elite_count", 0))])
+	var intel_txt := String(info.get("intel_cn", ""))
+	if intel_txt != "":
+		intel_lines.append("战术提示：" + intel_txt)
+	var strat_txt := String(info.get("strategic_text", ""))
+	if int(info.get("strategic_gold", 0)) > 0 and strat_txt != "":
+		intel_lines.append("【支线联动已生效】" + strat_txt)
+	elif String(info.get("bonus_text_cn", "")) != "":
+		intel_lines.append("【支线红利】" + String(info.get("bonus_text_cn", "")))
+	var intel_lbl := Label.new()
+	intel_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	intel_lbl.add_theme_font_size_override("font_size", 8)
+	intel_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_BODY)
+	intel_lbl.text = "\n".join(PackedStringArray(intel_lines))
+	_left_box.add_child(intel_lbl)
+
+	# Story dossier: teaser before clear, full chronicle after clear
+	var cleared := bool(info.get("cleared", false))
+	var show_full := cleared and (story_view_mode == "full" or story_view_mode == "auto")
+	var hdr_row := HBoxContainer.new()
+	_left_box.add_child(hdr_row)
+	_add_section_header(hdr_row, "本关卷宗 · 完整故事" if show_full else "本关卷宗 · 故事预告", AppThemeScript.ICON_SCROLL)
+	if cleared:
+		var sp := Control.new()
+		sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hdr_row.add_child(sp)
+		var toggle := Button.new()
+		toggle.text = "看战前预告" if show_full else "看完整故事"
+		toggle.custom_minimum_size = Vector2(76.0, 18.0)
+		toggle.add_theme_font_size_override("font_size", 8)
+		toggle.pressed.connect(func() -> void:
+			story_view_mode = "preview" if show_full else "full"
+			_rebuild_columns()
+		)
+		hdr_row.add_child(toggle)
+
+	var story_panel := PanelContainer.new()
+	story_panel.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(Color(0.08, 0.06, 0.11, 0.90), AppThemeScript.BORDER_GOLD if show_full else AppThemeScript.BORDER_MUTED, 1, 2))
+	_left_box.add_child(story_panel)
+	var story_lbl := Label.new()
+	story_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	story_lbl.add_theme_font_size_override("font_size", 8)
+	story_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD if show_full else AppThemeScript.TEXT_BODY)
+	story_lbl.text = String(info.get("story_full_cn", "")) if show_full else String(info.get("story_preview_cn", ""))
+	story_panel.add_child(story_lbl)
+
+	if not cleared:
+		var lock_lbl := Label.new()
+		lock_lbl.text = "「通关本关后解锁本关完整故事卷宗」"
+		lock_lbl.add_theme_font_size_override("font_size", 8)
+		lock_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_MUTED)
+		_left_box.add_child(lock_lbl)
 
 
 func _rebuild_columns() -> void:
@@ -246,28 +359,45 @@ func _rebuild_columns() -> void:
 	for c in _right_box.get_children():
 		c.queue_free()
 
+	_build_left_intel_and_story()
+
 	if not is_choice:
+		_add_section_header(_right_box, "出征配置", AppThemeScript.ICON_GUILD)
+		var cfg_lines: Array = [
+			"当前旧职：%s（Lv.%d）" % [GameState.origin_name(), GameState.hero_level],
+			"编队规则：%s" % ("自动（按职业前后排）" if GameState.formation_mode() == "auto" else "自定义（按站位顺序）"),
+			"固定委托方：%s" % _issuer_label(),
+		]
+		var favor_parts: Array = []
+		if GameState.game_data != null:
+			for gid in GameState.game_data.guild_order:
+				var gstr := String(gid)
+				if GameState.is_guild_unlocked(gstr):
+					favor_parts.append("%s Lv.%d" % [GameState.guild_short_name(gstr), GameState.favor_level(gstr)])
+		if not favor_parts.is_empty():
+			cfg_lines.append("已解锁协会：" + " · ".join(PackedStringArray(favor_parts)))
 		var lbl := Label.new()
-		lbl.text = "固定委托方：%s" % _issuer_label()
-		lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
-		_left_box.add_child(lbl)
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lbl.add_theme_font_size_override("font_size", 8)
+		lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_BODY)
+		lbl.text = "\n".join(PackedStringArray(cfg_lines))
+		_right_box.add_child(lbl)
 		var hint := Label.new()
-		hint.text = "本委托无需选择势力或商约，确认即可出征。"
+		hint.text = "本委托无需额外选择势力或商约，确认即可出征。"
+		hint.add_theme_font_size_override("font_size", 8)
 		hint.add_theme_color_override("font_color", AppThemeScript.TEXT_MUTED)
 		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_right_box.add_child(hint)
 		return
 
-	var p_hdr := Label.new()
-	p_hdr.text = "委托方"
-	p_hdr.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
-	_left_box.add_child(p_hdr)
+	_add_section_header(_right_box, "委托方", AppThemeScript.ICON_GUILD)
 	for fid in faction_ids:
 		var fid_str := String(fid)
 		var rank := GameState.faction_rank(fid_str)
 		var btn := Button.new()
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.custom_minimum_size = Vector2(0.0, 28.0)
+		btn.custom_minimum_size = Vector2(0.0, 26.0)
+		btn.add_theme_font_size_override("font_size", 8)
 		btn.text = "%s  R%d  (信任 %d)" % [GameState.faction_name(fid_str), rank, GameState.faction_trust_points(fid_str)]
 		if fid_str == selected_patron:
 			btn.add_theme_stylebox_override("normal", AppThemeScript.make_button_style(AppThemeScript.BG_BUTTON_ACTIVE, AppThemeScript.BORDER_GOLD, 2))
@@ -276,18 +406,16 @@ func _rebuild_columns() -> void:
 			selected_support.clear()
 			_refresh_options()
 		)
-		_left_box.add_child(btn)
+		_right_box.add_child(btn)
 
 	if selected_patron == "freeports" and not contracts.is_empty():
-		var c_hdr := Label.new()
-		c_hdr.text = "自由港商约（仅本场生效）"
-		c_hdr.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
-		_left_box.add_child(c_hdr)
+		_add_section_header(_right_box, "自由港商约（仅本场生效）", AppThemeScript.ICON_SUPPORT)
 		for contract in contracts:
 			var tid := String(contract.get("id", ""))
 			var cbtn := Button.new()
 			cbtn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			cbtn.custom_minimum_size = Vector2(0.0, 24.0)
+			cbtn.custom_minimum_size = Vector2(0.0, 22.0)
+			cbtn.add_theme_font_size_override("font_size", 8)
 			cbtn.text = String(contract.get("text", tid))
 			if tid == selected_term:
 				cbtn.add_theme_stylebox_override("normal", AppThemeScript.make_button_style(AppThemeScript.BG_BUTTON_ACTIVE, AppThemeScript.BORDER_GOLD, 2))
@@ -295,15 +423,13 @@ func _rebuild_columns() -> void:
 				selected_term = tid
 				_rebuild_columns()
 			)
-			_left_box.add_child(cbtn)
+			_right_box.add_child(cbtn)
 
-	var s_hdr := Label.new()
-	s_hdr.text = "开局派系支援（已选 %d/%d）" % [selected_support.size(), support_slots]
-	s_hdr.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
-	_right_box.add_child(s_hdr)
+	_add_section_header(_right_box, "开局派系支援（已选 %d/%d）" % [selected_support.size(), support_slots], AppThemeScript.ICON_SUPPORT)
 	if support_units.is_empty():
 		var none := Label.new()
 		none.text = "当前信任等级暂无可用支援单位（R1 解锁）"
+		none.add_theme_font_size_override("font_size", 8)
 		none.add_theme_color_override("font_color", AppThemeScript.TEXT_MUTED)
 		none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_right_box.add_child(none)
@@ -312,6 +438,7 @@ func _rebuild_columns() -> void:
 			var uid := String(unit.get("id", ""))
 			var picked := selected_support.has(uid)
 			var cb := CheckButton.new()
+			cb.add_theme_font_size_override("font_size", 8)
 			cb.text = "%s (%d金/%d人)" % [String(unit.get("display_name_cn", uid)), int(unit.get("cost", 0)), int(unit.get("pop", 1))]
 			cb.button_pressed = picked
 			cb.toggled.connect(func(on: bool) -> void:

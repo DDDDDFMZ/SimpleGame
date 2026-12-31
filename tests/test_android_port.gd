@@ -27,18 +27,18 @@ func _test_platform_and_font() -> void:
 	PlatformUIScript.touch_ui_override = 0
 	_check(not PlatformUIScript.is_android(), "android_override=0 returns false")
 	_check(not PlatformUIScript.is_touch_ui(), "touch_ui_override=0 returns false")
-	_check(AppThemeScript.min_font_size(7) == 7, "desktop min_font_size keeps 7")
+	_check(AppThemeScript.min_font_size(7) >= 8, "desktop min_font_size bumps 7 to >=8")
 
 	PlatformUIScript.android_override = 1
 	PlatformUIScript.touch_ui_override = -1
 	_check(PlatformUIScript.is_android(), "android_override=1 returns true")
 	_check(PlatformUIScript.is_touch_ui(), "is_touch_ui enables automatically on android")
-	_check(AppThemeScript.min_font_size(7) >= 8, "touch min_font_size bumps 7 to >=8")
+	_check(AppThemeScript.min_font_size(7) >= 9, "touch min_font_size bumps 7 to >=9")
 
 	AppThemeScript.clear_cache()
 	var font: Font = AppThemeScript.get_font()
 	_check(font != null, "AppTheme returns valid font")
-	_check(font is FontFile, "AppTheme embeds Fusion Pixel FontFile")
+	_check(font is SystemFont, "AppTheme uses crisp SystemFont")
 	var safe: Dictionary = PlatformUIScript.safe_margins()
 	_check(float(safe.get("left", -1.0)) == 0.0 and float(safe.get("right", -1.0)) == 0.0, "safe_margins zero in headless")
 

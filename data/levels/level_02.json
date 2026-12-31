@@ -5,12 +5,20 @@
   "name_cn": "旧驿道：雾驿断踪",
   "brief": "Three caravans vanished on the mist road while their wagons stayed intact. Your former guild urges you to secure the bridge and watch the tall grass.",
   "brief_cn": "三支商队凭空消失，马车却完好如初。旧职工会急令你封守界桥古道，谨防雾隐草中的伏矢与暗刃。",
+  "story_preview_cn": "连日来三支商队在雾驿古道上彻底蒸发，留下的空马车甚至连货物都没动过。暮雾渐浓，工会要你抢先卡住咽喉古道，查清那些消失的活人究竟被押往了何处。",
+  "story_full_cn": "击溃赤旗伏击后，你在废弃车厢里搜出了一串尚未上锁的空铁链——他们不要粮布，只要活口。濒死的军需官指向东南方的雾沼边缘，那里有人圈出了猎场；与此同时，绿荫与秘法两家协会决定向灰鸦敞开援军通道。",
+  "intel_cn": "双路暮雾战：南草路多弓手与盗贼包抄，重盾前排吸收箭雨并及时切后排。",
   "map": "res://data/maps/greyhaven_road.json",
+  "atmosphere": "mist_dusk",
+  "extra_props": [
+    {"id": "wagon_1", "type": "wagon", "pos": [610.0, 320.0], "radius": 14.0, "blocking": false},
+    {"id": "wagon_2", "type": "wagon", "pos": [940.0, 310.0], "radius": 14.0, "blocking": false}
+  ],
   "mode": "defense",
   "base_hp": 28,
   "base_damage": 1,
   "starting_gold": 215,
-  "stipend": 6.0,
+  "stipend": 2.8,
   "star_thresholds": [
     12,
     18
