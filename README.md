@@ -2,11 +2,13 @@
 
 俯视网格地形自动推兵 + 冒险者公会经营游戏（Godot 4.7，`640×360` 像素视口）。完整设计文档见 [Docs/README.md](Docs/README.md)。
 
-## 当前版本：v1.1.0（Android 移植 + 双端自适应）
+## 当前版本：v1.2.0（第一章 7 关重构 + 经济/HUD/编辑器升级）
 
-在 `v1.0.0`（第一幕《灰港魂账》完整版）基础上，新增 **Android 横屏移植**（与 PC 共用 `main` 分支，输出 `arm64-v8a` APK）、全面屏 `expand` + Safe Area 自适应、手游直觉触控手势与快捷工具栏、内嵌 **Fusion Pixel 10px** 像素中文字体（SIL OFL 1.1）、像素风灰港盾徽启动图标，以及 GitHub Actions 云端自动构建 APK 工作流。
+在 `v1.1.0`（Android 横屏移植与双端自适应）基础上，`v1.2.0` 完成 Wave A–D 迭代与发行清债：第一章《灰港魂账》重构为 **7 关分支战役**（5 主线 + 2 支线）并配套世界图/区域图、局内经济/声望/锻造/号令系统重构、卷轴旗帜委托板与统一暗石板 HUD、支持路线编辑与瓦片属性预览的地图编辑器、分步教学引导与镜头焦点，以及导出包瘦身与全量 **34 项** CI 无头门禁。后续迭代见 [Docs/24-短期迭代执行规划（v1.2至v1.4）.md](Docs/24-短期迭代执行规划（v1.2至v1.4）.md)。
 
 ### 核心特性
+
+- **v1.2.0 第一章 7 关、经济与编辑器升级**：第一幕重构为 7 关分支结构（含 `1-2S`、`1-3S` 可选支线）与 6 张分层地图；落地声望/锻造/战术令等局内经济循环；升级卷轴/旗帜委托板、暗石板 HUD、分步教学与镜头焦点；地图编辑器支持瓦片属性预览与敌方路线编辑；Windows/Android 导出排除 `Docs/*`/`tests/*`/`tools/*` 瘦身，CI 补全全量 34 项无头测试与 Win64 构建作业。
 
 - **双端自适应与 Android 移植（v1.1.0）**：`window/stretch/aspect="expand"` + `PlatformUI` 安全区映射；`CameraRig`、`MinimapWidget`、`BattleHUD`、委托板与全部弹窗响应式重排；PC 与安卓共享核心入口条（暂停/协会/支援/切路）与选中指令行（驻守/回集结/取消），移动端专享左侧触控栏（框选/集结/跟随/回基）；支持系统返回键分层退出与切后台自动暂停/静音。
 - **内嵌像素字体与图标**：随包内置 **Fusion Pixel 10px proportional zh_hans**（SIL OFL 1.1）与像素风灰港盾徽图标（含 Android Adaptive Icon 前景/背景）。
@@ -85,7 +87,7 @@
 
 ## 测试与 QA 门禁
 
-一键运行完整 QA 门禁（数据校验 + 全量 27 项无头测试 + 三出身自动试玩 + 零错误/零泄漏扫描 + 可选导出冒烟）：
+一键运行完整 QA 门禁（数据校验 + 全量 34 项无头测试 + 三出身自动试玩 + 零错误/零泄漏扫描 + 可选导出冒烟）：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools/run_qa_gate.ps1 -WithExportSmoke
@@ -117,8 +119,8 @@ assets/art/              像素精灵、营地道具、投射物、色板、注�
 assets/audio/            7 首 OGG BGM/过场音 + 39 个 WAV SFX
 autoload/                GameState + SaveService + SettingsService + AudioService
 data/                    units/guilds/balance/terrain/counters/audio/origins/factions/campaign JSON
-data/maps/               v3 网格地形（greyhaven_road / mistmarsh_road / ledger_causeway）
-data/levels/             第一幕 5 委托 + 无尽
+data/maps/               v4 网格地形（6 张：greyhaven_road / greyhaven_docks / mistmarsh_road / ledger_causeway / outer_altar_ruin / endless_altar_night）
+data/levels/             第一幕 7 委托（level_01..07）+ 无尽（endless）
 main/                    关卡选择/存档备份/设置入口、调试网格地图编辑器
 scenes/battle.*          战斗场景与控制器
 sim/                     纯逻辑模拟层 + GameData/MapData/MapNav/Formation/SpatialGrid
@@ -127,7 +129,7 @@ sim/systems/             五个零 SceneTree 子系统（经济/波次/编队/�
 tools/                   数据校验、run_qa_gate.ps1、像素/音频生成与 Google Flow BGM 导入工具
 ui/                      AppTheme 全局主题、设置（含音频页签）/出身/出征面板、中文标签
 view/                    HUD、TileMapLayer 地图渲染、池化 VFX 层、小地图组件、相机/单位视图
-tests/                   27 项无头自动化测试 + 三出身自动试玩
+tests/                   34 项无头自动化测试 + 三出身自动试玩
 Docs/                    完整 GDD、世界观与剧情、Google Flow 音频提示词、项目组协作规范
 ```
 
@@ -140,9 +142,11 @@ Docs/                    完整 GDD、世界观与剧情、Google Flow 音频提
 
 Copyright (c) 2026 DDDDDFMZ. 本项目使用 Godot Engine 4.7（MIT License）构建；内嵌像素字体 **Fusion Pixel Font** 遵循 [SIL Open Font License 1.1](assets/fonts/OFL-FusionPixel.txt)。
 
-## 后续路线图（M8.7+ / 第二幕《沉都雾渊》）
+## 后续路线图（v1.2.0 → v1.4.0）
 
-- 第二幕剧情与地图：潮汐圣堂、雾沼魔物、多基地前哨（`sunken_causeway_basin`）
-- 英雄凯尔（`hero_commander`）上场、局内升级与战术号令
-- 美术 P3（开源点阵中文字体、9-Slice UI 边框、招募卡肖像）
-- 音频 Phase 2（用 Google Flow Music / Lyria 4 正式替换原型 BGM）
+唯一短期执行蓝图见 [Docs/24-短期迭代执行规划（v1.2至v1.4）.md](Docs/24-短期迭代执行规划（v1.2至v1.4）.md)：
+
+- **迭代 1（`v1.3-A`）**：视听与叙事沉浸感脱胎（死亡帧留尸/震屏/雾潮 Shader/Google Flow BGM/人物像素头像）
+- **迭代 2（`v1.3-B`）**：第一幕玩法闭环 + 经济方案 A & C1（叠加收口/锻造 Lv3 分支/提前召波/敌军生态与 `1-4` 两阶段 Boss）
+- **迭代 3（`v1.3-C`）**：首次真人盲测、安卓真机验证与决策门 D（方案 D 评估）
+- **迭代 4（`v1.4.0`）**：经济方案 B 剧情化据点 + 第二章《沉都雾渊》协同首期（3–4 关）

@@ -1,15 +1,20 @@
-name: Build Android APK
+name: CI & Dual-Platform Build
 
 on:
+  push:
+    branches:
+      - "main"
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - "main"
   workflow_dispatch:
     inputs:
       upload_release_tag:
-        description: "Optional existing GitHub Release tag to attach the APK to (e.g. v1.1.0)"
+        description: "Optional existing GitHub Release tag to attach artifacts to (e.g. v1.2.0)"
         required: false
         default: ""
-  push:
-    tags:
-      - "v*"
 
 permissions:
   contents: write
@@ -20,7 +25,104 @@ env:
   APK_NAME: "SimpleGame-android-arm64.apk"
 
 jobs:
+  qa-headless:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache Godot Linux binary
+        id: godot-linux-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/godot-linux
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64-v1
+
+      - name: Download Godot 4.7 Linux binary
+        if: steps.godot-linux-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          mkdir -p "${{ runner.temp }}/godot-linux"
+          BASE_URL="https://github.com/godotengine/godot-builds/releases/download/${{ env.GODOT_VERSION }}"
+          curl -fSL "${BASE_URL}/Godot_v${{ env.GODOT_VERSION }}_linux.x86_64.zip" -o "${{ runner.temp }}/godot.zip"
+          unzip -q -o "${{ runner.temp }}/godot.zip" -d "${{ runner.temp }}/godot-linux"
+          chmod +x "${{ runner.temp }}/godot-linux/Godot_v${{ env.GODOT_VERSION }}_linux.x86_64"
+          rm -f "${{ runner.temp }}/godot.zip"
+
+      - name: Import assets and run full headless QA suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          GODOT_BIN="${{ runner.temp }}/godot-linux/Godot_v${{ env.GODOT_VERSION }}_linux.x86_64"
+          "$GODOT_BIN" --headless --path . --import --quit
+
+          check_log_violations() {
+            local test_name="$1"
+            local log_file="$2"
+            local found=0
+            if grep -nE "SCRIPT ERROR:|Parse Error:|ObjectDB instances leaked|resources still in use|\bLeaked\b|GetBufferSize|Start failed" "$log_file"; then
+              found=1
+            fi
+            while IFS= read -r line; do
+              if [[ "$test_name" == "test_data.gd" && "$line" =~ ^ERROR:\ GameData:\ user://test_(unknown_guild_units|bad_balance|bad_origins)\.json ]]; then
+                continue
+              fi
+              echo "ERROR violation in ${test_name}: ${line}"
+              found=1
+            done < <(grep -E "^ERROR:" "$log_file" || true)
+            return "$found"
+          }
+
+          echo "[Stage 1] tools/validate_data.gd"
+          val_log="$(mktemp)"
+          set +e
+          "$GODOT_BIN" --headless --path . --script tools/validate_data.gd > "$val_log" 2>&1
+          val_rc=$?
+          set -e
+          cat "$val_log"
+          if [ "$val_rc" -ne 0 ] || ! grep -q "^DATA VALID:" "$val_log" || ! check_log_violations "validate_data.gd" "$val_log"; then
+            echo "FAIL validate_data.gd (exit=$val_rc)"
+            rm -f "$val_log"
+            exit 1
+          fi
+          rm -f "$val_log"
+
+          echo "[Stage 2] Full tests/test_*.gd suite"
+          shopt -s nullglob
+          tests=(tests/test_*.gd)
+          if [ "${#tests[@]}" -eq 0 ]; then
+            echo "No tests found!"
+            exit 1
+          fi
+          passed=0
+          failed=0
+          for t in "${tests[@]}"; do
+            name="$(basename "$t")"
+            log_file="$(mktemp)"
+            set +e
+            "$GODOT_BIN" --headless --path . --script "$t" > "$log_file" 2>&1
+            rc=$?
+            set -e
+            if [ "$rc" -ne 0 ] || ! check_log_violations "$name" "$log_file"; then
+              echo "FAIL ${name} (exit=$rc)"
+              cat "$log_file"
+              failed=$((failed + 1))
+            else
+              echo "PASS ${name}"
+              passed=$((passed + 1))
+            fi
+            rm -f "$log_file"
+          done
+          echo "Unit tests: ${passed} / ${#tests[@]} passed (failed=${failed})"
+          if [ "$failed" -gt 0 ]; then
+            exit 1
+          fi
+
   build-android-apk:
+    needs: qa-headless
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
@@ -103,14 +205,10 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
 
-      - name: Import project assets and run core tests
+      - name: Import project assets
         shell: bash
         run: |
-          "$GODOT_BIN" --headless --path . --import
-          "$GODOT_BIN" --headless --path . --script tools/validate_data.gd
-          "$GODOT_BIN" --headless --path . --script tests/test_data.gd
-          "$GODOT_BIN" --headless --path . --script tests/test_audio.gd
-          "$GODOT_BIN" --headless --path . --script tests/test_android_port.gd
+          "$GODOT_BIN" --headless --path . --import --quit
 
       - name: Export Android APK
         shell: bash
@@ -127,7 +225,7 @@ jobs:
           elif [ -n "${{ github.event.inputs.upload_release_tag }}" ]; then
             OUT_APK="build/SimpleGame-${{ github.event.inputs.upload_release_tag }}-android-arm64.apk"
           else
-            OUT_APK="build/SimpleGame-v1.1.0-android-arm64.apk"
+            OUT_APK="build/SimpleGame-v1.2.0-android-arm64.apk"
           fi
           echo "OUT_APK=${OUT_APK}" >> "$GITHUB_ENV"
 
@@ -173,3 +271,90 @@ jobs:
             TARGET_TAG="${GITHUB_REF_NAME}"
           fi
           gh release upload "$TARGET_TAG" "$OUT_APK" --clobber
+
+  build-windows:
+    needs: qa-headless
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache Godot Windows binary and export templates
+        id: godot-win-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/godot-win
+            C:\Users\runneradmin\AppData\Roaming\Godot\export_templates\${{ env.GODOT_TEMPLATE_DIR_NAME }}
+          key: godot-${{ env.GODOT_VERSION }}-win64-templates-v1
+
+      - name: Download Godot 4.7 Windows binary and template
+        if: steps.godot-win-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $godotDir = "${{ runner.temp }}\godot-win"
+          $tplDir = Join-Path $env:APPDATA "Godot\export_templates\${{ env.GODOT_TEMPLATE_DIR_NAME }}"
+          New-Item -ItemType Directory -Force -Path $godotDir | Out-Null
+          New-Item -ItemType Directory -Force -Path $tplDir | Out-Null
+          $baseUrl = "https://github.com/godotengine/godot-builds/releases/download/${{ env.GODOT_VERSION }}"
+          $godotZip = "${{ runner.temp }}\godot_win64.zip"
+          Invoke-WebRequest -Uri "$baseUrl/Godot_v${{ env.GODOT_VERSION }}_win64.exe.zip" -OutFile $godotZip
+          Expand-Archive -Path $godotZip -DestinationPath $godotDir -Force
+          Remove-Item -Path $godotZip -Force
+
+          $tplZip = "${{ runner.temp }}\templates.zip"
+          Invoke-WebRequest -Uri "$baseUrl/Godot_v${{ env.GODOT_VERSION }}_export_templates.tpz" -OutFile $tplZip
+          $tplExtract = "${{ runner.temp }}\tpl_win_extract"
+          New-Item -ItemType Directory -Force -Path $tplExtract | Out-Null
+          tar -xf $tplZip -C $tplExtract templates/windows_release_x86_64.exe
+          Move-Item -Path (Join-Path $tplExtract "templates\windows_release_x86_64.exe") -Destination $tplDir -Force
+          Remove-Item -Path $tplZip, $tplExtract -Recurse -Force
+
+      - name: Import assets, export Windows exe, and run QA smoke
+        shell: pwsh
+        run: |
+          $godotBin = "${{ runner.temp }}\godot-win\Godot_v${{ env.GODOT_VERSION }}_win64_console.exe"
+          & $godotBin --headless --path . --import --quit
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $godotBin --headless --path . --export-release "Windows Desktop" "SimpleGame.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -ExecutionPolicy Bypass -File tools/run_qa_gate.ps1 -GodotExe $godotBin -SkipAutoplay -WithExportSmoke
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package Win64 zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          $verTag = "${{ github.ref_name }}"
+          if ("${{ github.ref_type }}" -eq "tag" -and $verTag.StartsWith("v")) {
+            $outZip = "build/SimpleGame-$verTag-win64.zip"
+          } elseif ("${{ github.event.inputs.upload_release_tag }}" -ne "") {
+            $outZip = "build/SimpleGame-${{ github.event.inputs.upload_release_tag }}-win64.zip"
+          } else {
+            $outZip = "build/SimpleGame-v1.2.0-win64.zip"
+          }
+          Compress-Archive -Path "SimpleGame.exe" -DestinationPath $outZip -Force
+          "OUT_ZIP=$outZip" >> $env:GITHUB_ENV
+          Get-Item $outZip | Format-Table Name, Length
+
+      - name: Upload Win64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SimpleGame-win64
+          path: ${{ env.OUT_ZIP }}
+          retention-days: 30
+
+      - name: Attach Win64 zip to GitHub Release (if tag or input provided)
+        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.upload_release_tag != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $targetTag = "${{ github.event.inputs.upload_release_tag }}"
+          if ([string]::IsNullOrEmpty($targetTag)) {
+            $targetTag = "${{ github.ref_name }}"
+          }
+          gh release upload $targetTag "${{ env.OUT_ZIP }}" --clobber
