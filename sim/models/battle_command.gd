@@ -9,6 +9,8 @@ var elite: bool = false
 var guild_id: String = ""
 var unit_ids: Array = []
 var world_pos: Vector2 = Vector2.ZERO
+var count: int = 1
+var queue_index: int = -1
 
 
 static func spawn(p_team: int, p_route: Variant, p_def_id: String, p_elite: bool = false) -> RefCounted:
@@ -92,4 +94,26 @@ static func dismiss_units(p_ids: Array) -> RefCounted:
 	var c := new()
 	c.type = "dismiss_units"
 	c.unit_ids = p_ids.duplicate()
+	return c
+
+
+static func enqueue_recruit(p_route: Variant, p_def_id: String, p_count: int = 1) -> RefCounted:
+	var c := new()
+	c.type = "enqueue_recruit"
+	c.route = p_route
+	c.def_id = p_def_id
+	c.count = maxi(1, p_count)
+	return c
+
+
+static func cancel_recruit_queue(p_index: int) -> RefCounted:
+	var c := new()
+	c.type = "cancel_recruit_queue"
+	c.queue_index = p_index
+	return c
+
+
+static func clear_recruit_queue() -> RefCounted:
+	var c := new()
+	c.type = "clear_recruit_queue"
 	return c

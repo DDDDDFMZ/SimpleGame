@@ -9,6 +9,9 @@ func _initialize() -> void:
 	_test_custom_can_break_first_row()
 	_test_narrow_and_wide()
 	_test_no_front_exception()
+	_test_asymmetric_one_sided_obstacle()
+	_test_corridor_hysteresis_no_oscillation()
+	_test_true_narrow_bridge_single_file()
 	if failures == 0:
 		print("M8 FORMATION TESTS PASS")
 		quit(0)
@@ -109,3 +112,126 @@ func _test_no_front_exception() -> void:
 	var slots := Layout.layout(members, 2, "auto", {}, 16.0, 24.0)
 	var by_id := _by_id(slots)
 	_check(int(by_id["1"]["row"]) == 0, "all-ranged group may start on the first row")
+
+
+func _make_sim_with_rows(rows: Array) -> BattleSim:
+	var map_dict := {
+		"version": 3,
+		"id": "test_corridor_map",
+		"name": "Test Corridor",
+		"name_cn": "测试走廊",
+		"world_width": float(String(rows[0]).length()) * 20.0,
+		"world_height": float(rows.size()) * 20.0,
+		"cell_size": 20.0,
+		"terrain": {"rows": rows},
+		"bases": [
+			{"id": "p_base", "team": 0, "pos": [60.0, 120.0], "radius": 24.0, "name_cn": "友方"},
+			{"id": "e_base", "team": 1, "pos": [float(String(rows[0]).length() - 3) * 20.0, 120.0], "radius": 24.0, "name_cn": "敌方"},
+		],
+		"spawns": [
+			{"id": "north", "team": 0, "base": "p_base", "pos": [100.0, 120.0], "rally": [140.0, 120.0], "has_rally": true, "name_cn": "北线"},
+			{"id": "enemy_north", "team": 1, "base": "e_base", "pos": [float(String(rows[0]).length() - 5) * 20.0, 120.0], "rally": [float(String(rows[0]).length() - 7) * 20.0, 120.0], "has_rally": true, "name_cn": "敌线"},
+		],
+		"props": [],
+	}
+	var gd := GameData.new()
+	gd.load_all()
+	var md := MapData.new()
+	md.set_terrain_defs(gd.terrain_defs)
+	md.apply_dict(map_dict)
+	var sim := BattleSim.new(1, 20, 1, {"name_cn": "编队测试", "mode": "defense", "waves": []}, false, {}, gd)
+	sim.map_data = md
+	sim.map_nav = MapNav.new(md, gd.terrain_defs)
+	sim.world_width = md.world_width
+	sim.world_height = md.world_height
+	sim._init_routes()
+	return sim
+
+
+func _test_asymmetric_one_sided_obstacle() -> void:
+	# Rows 0..1 water, rows 2..11 open stone road (10 cells = 200px wide).
+	var cols := 32
+	var rows: Array = []
+	for y in range(12):
+		if y <= 1:
+			rows.append("~".repeat(cols))
+		else:
+			rows.append(".".repeat(cols))
+	var sim := _make_sim_with_rows(rows)
+	var edge_pos := Vector2(200.0, 52.0) # close to water bank on north side, wide open to south
+	var span: Dictionary = sim.map_nav.corridor_span_at(edge_pos, Vector2.RIGHT, 120.0)
+	_check(float(span["left"]) < 25.0 and float(span["right"]) > 90.0 and float(span["total"]) > 100.0, "corridor_span_at measures asymmetric clearance accurately (%s)" % str(span))
+	_check(sim.map_nav.corridor_width_at(edge_pos) < 40.0, "legacy corridor_width_at would under-report one-sided road")
+
+	var ids: Array = []
+	for i in range(5):
+		sim._spawn_unit(BattleSim.PLAYER, "north", "swordsman")
+		var u: SimUnit = sim.units[sim.units.size() - 1]
+		u.set_position(Vector2(140.0, 54.0 + float(i) * 14.0))
+		ids.append(u.id)
+	sim.squad_controller.apply_move_squad(ids, Vector2(460.0, 54.0))
+	sim.squad_controller.update_squads(0.1)
+	var sq = sim.squad_controller.states.values()[0]
+	_check(sq.cols >= 2, "squad walking beside one-sided water stays multi-column (cols=%d)" % sq.cols)
+	var all_walkable := true
+	for u in sim.units:
+		if u.alive and not sim.map_nav.is_circle_walkable(u.slot_world, 4.0):
+			all_walkable = false
+	_check(all_walkable, "shifted formation slots remain strictly walkable away from water")
+
+
+func _test_corridor_hysteresis_no_oscillation() -> void:
+	# Road with an alternating 3-cell / 4-cell obstacle notch along the top edge.
+	var cols := 40
+	var rows: Array = []
+	for y in range(10):
+		var line := ""
+		for x in range(cols):
+			if y == 0 or y == 9:
+				line += "~"
+			elif y == 1 and ((x >= 10 and x <= 12) or (x >= 18 and x <= 20) or (x >= 26 and x <= 28)):
+				line += "~"
+			else:
+				line += "."
+		rows.append(line)
+	var sim := _make_sim_with_rows(rows)
+	var ids: Array = []
+	for i in range(6):
+		sim._spawn_unit(BattleSim.PLAYER, "north", "swordsman")
+		var u: SimUnit = sim.units[sim.units.size() - 1]
+		u.set_position(Vector2(100.0, 60.0 + float(i % 2) * 18.0))
+		ids.append(u.id)
+	sim.squad_controller.apply_move_squad(ids, Vector2(680.0, 90.0))
+	var sq = sim.squad_controller.states.values()[0]
+	var last_cols: int = sq.cols
+	var changes := 0
+	for _t in range(200): # 10.0 seconds at 20Hz
+		sim.tick()
+		if not sim.squad_controller.states.is_empty():
+			var cur_cols: int = sim.squad_controller.states.values()[0].cols
+			if cur_cols != last_cols:
+				changes += 1
+				last_cols = cur_cols
+	_check(changes <= 2, "corridor hysteresis avoids rapid column oscillation over 10s (changes=%d)" % changes)
+
+
+func _test_true_narrow_bridge_single_file() -> void:
+	var cols := 30
+	var rows: Array = []
+	for y in range(9):
+		if y == 4:
+			rows.append(".".repeat(10) + "b".repeat(10) + ".".repeat(10))
+		else:
+			rows.append(".".repeat(10) + "~".repeat(10) + ".".repeat(10))
+	var sim := _make_sim_with_rows(rows)
+	var ids: Array = []
+	for i in range(4):
+		sim._spawn_unit(BattleSim.PLAYER, "north", "swordsman")
+		var u: SimUnit = sim.units[sim.units.size() - 1]
+		u.set_position(Vector2(160.0, 90.0))
+		ids.append(u.id)
+	sim.squad_controller.apply_move_squad(ids, Vector2(440.0, 90.0))
+	for _i in range(40):
+		sim.tick()
+	var sq = sim.squad_controller.states.values()[0]
+	_check(sq.cols == 1, "true 1-cell narrow bridge converges formation to single file (cols=%d)" % sq.cols)

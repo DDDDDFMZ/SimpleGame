@@ -25,6 +25,7 @@ var slot_by_id: Dictionary = {}
 var terminal_slots: Array = []
 var refresh_timer: float = 0.0
 var expand_timer: float = 0.0
+var shrink_timer: float = 0.0
 var reflow_dirty: bool = true
 var anchor_speed: float = 0.0
 

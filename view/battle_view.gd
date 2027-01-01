@@ -132,6 +132,7 @@ func _exit_tree() -> void:
 	VfxLayerScript.clear_cache()
 	MapPaletteScript.clear_cache()
 	TerrainTilesetFactoryScript.clear_cache()
+	MapRendererScript.clear_cache()
 
 
 func set_visual_paused(value: bool) -> void:

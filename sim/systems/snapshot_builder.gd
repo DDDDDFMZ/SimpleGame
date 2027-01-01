@@ -179,6 +179,25 @@ func build_orders() -> Array:
 	return out
 
 
+func build_recruit_queue() -> Array:
+	var out: Array = []
+	for item in sim.recruit_queue:
+		var def_id := String(item.get("def_id", ""))
+		if not sim.unit_defs.has(def_id):
+			continue
+		var eff: Dictionary = sim.economy.effective_def(def_id)
+		var base: Dictionary = sim.unit_defs[def_id]
+		out.append({
+			"id": int(item.get("id", 0)),
+			"def_id": def_id,
+			"name": String(base.get("display_name_cn", base.get("display_name", def_id))),
+			"route_id": String(item.get("route_id", "")),
+			"cost": int(eff.get("cost", 0)),
+			"pop": int(eff.get("pop", 1)),
+		})
+	return out
+
+
 func build_charter() -> Dictionary:
 	var units_out: Array = []
 	for def_id in sim.unit_order:
@@ -479,6 +498,8 @@ func build_full() -> Dictionary:
 		"guilds": build_guilds(),
 		"guild_usage": sim.guild_usage.duplicate(),
 		"cooldowns": cooldowns_out,
+		"recruit_queue": build_recruit_queue(),
+		"recruit_queue_status": sim.economy.recruit_queue_head_status(),
 		"wave_index": sim.endless_wave if sim.endless_mode else sim.next_wave_index,
 		"wave_count": 0 if sim.endless_mode else sim.wave_count,
 		"next_wave_in": sim.endless_timer if sim.endless_mode else sim.wave_spawner.next_wave_in(),

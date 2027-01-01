@@ -9,6 +9,7 @@ const PLAYER := 0
 const ENEMY := 1
 const TICK_DT := 0.05
 const TICK_HZ := 20.0
+const RECRUIT_QUEUE_MAX := 8
 
 const MapNavScript := preload("res://sim/map_nav.gd")
 const SpatialGridScript := preload("res://sim/spatial_grid.gd")
@@ -107,6 +108,8 @@ var gold: float = 150.0
 var stipend: float = 2.5
 var pop_max: int = 8
 var spawn_cd: Dictionary = {}
+var recruit_queue: Array = []
+var next_recruit_queue_id: int = 1
 var patron_id: String = ""
 var patron_name: String = ""
 var patron_rank: int = 0
@@ -203,6 +206,9 @@ func _init(p_seed: int = 1, p_base_hp: int = 20, p_base_damage: int = 1, p_level
 	var lvl_atmo := String(level.get("atmosphere", ""))
 	if lvl_atmo != "":
 		map_snapshot["atmosphere"] = lvl_atmo
+	var lvl_water := String(level.get("water_profile", ""))
+	if lvl_water != "":
+		map_snapshot["water_profile"] = lvl_water
 	var extra_props: Variant = level.get("extra_props", [])
 	if extra_props is Array and not (extra_props as Array).is_empty():
 		var snap_props: Array = (map_snapshot.get("props", []) as Array).duplicate(true)
@@ -474,6 +480,31 @@ func queue_spawn(team: int, route: Variant, def_id: String, elite: bool = false)
 	commands.append(BattleCommandScript.spawn(team, String(spawn_data.get("id", "")), def_id, elite))
 
 
+func queue_recruit_batch(route: Variant, def_id: String, count: int = 1) -> void:
+	if finished:
+		return
+	if not unit_defs.has(def_id):
+		_error_code("ERR_UNKNOWN_UNIT", [], "未知职业")
+		return
+	var spawn_data := _resolve_spawn(PLAYER, route)
+	if spawn_data.is_empty():
+		_error_code("ERR_INVALID_ROUTE", [], "路线无效")
+		return
+	commands.append(BattleCommandScript.enqueue_recruit(String(spawn_data.get("id", "")), def_id, maxi(1, count)))
+
+
+func queue_cancel_recruit(index: int) -> void:
+	if finished or index < 0:
+		return
+	commands.append(BattleCommandScript.cancel_recruit_queue(index))
+
+
+func queue_clear_recruit() -> void:
+	if finished:
+		return
+	commands.append(BattleCommandScript.clear_recruit_queue())
+
+
 func queue_charter_spawn(def_id: String, route: Variant) -> void:
 	if finished:
 		return
@@ -568,6 +599,7 @@ func tick() -> void:
 	economy.update_cooldowns(TICK_DT)
 	_update_timers(TICK_DT)
 	_apply_commands()
+	economy.process_recruit_queue()
 	wave_spawner.update(TICK_DT)
 	spatial_grid.rebuild(units)
 	squad_controller.update_squads(TICK_DT)
@@ -609,6 +641,15 @@ func _apply_commands() -> void:
 					_spawn_unit(int(cmd["team"]), String(cmd["route"]), String(cmd["def_id"]), bool(cmd.get("elite", false)))
 				else:
 					_spawn_unit(cmd.team, String(cmd.route), cmd.def_id, cmd.elite)
+			"enqueue_recruit":
+				if cmd is Dictionary:
+					economy.apply_enqueue_recruit(cmd.get("route", 0), String(cmd.get("def_id", "")), int(cmd.get("count", 1)))
+				else:
+					economy.apply_enqueue_recruit(cmd.route, cmd.def_id, cmd.count)
+			"cancel_recruit_queue":
+				economy.apply_cancel_recruit_queue(int(cmd.get("index", -1)) if cmd is Dictionary else cmd.queue_index)
+			"clear_recruit_queue":
+				economy.apply_clear_recruit_queue()
 			"charter_spawn":
 				if cmd is Dictionary:
 					economy.apply_charter_spawn(String(cmd["def_id"]), cmd.get("route", 0))

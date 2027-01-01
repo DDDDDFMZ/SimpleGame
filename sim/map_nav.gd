@@ -158,6 +158,38 @@ func corridor_width_at(pos: Vector2) -> float:
 	return clearance_at(pos) * 2.0
 
 
+func corridor_span_at(pos: Vector2, heading: Vector2, max_probe: float = 120.0) -> Dictionary:
+	if not is_walkable_world(pos):
+		return {"left": 0.0, "right": 0.0, "total": 0.0, "center_offset": 0.0}
+	var dir := heading.normalized() if heading.length() > 0.001 else Vector2.RIGHT
+	var normal := Vector2(-dir.y, dir.x)
+	var step := maxf(2.0, cell_size * 0.25)
+	var probe_limit := maxf(step, max_probe)
+	var neg_dist := _probe_side_clearance(pos, -normal, step, probe_limit)
+	var pos_dist := _probe_side_clearance(pos, normal, step, probe_limit)
+	return {
+		"left": neg_dist,
+		"right": pos_dist,
+		"total": neg_dist + pos_dist,
+		"center_offset": (pos_dist - neg_dist) * 0.5,
+	}
+
+
+func _probe_side_clearance(pos: Vector2, side_dir: Vector2, step: float, max_probe: float) -> float:
+	var last_safe := 0.0
+	var d := step
+	var first_step := true
+	while d <= max_probe + 0.001:
+		if not is_circle_walkable(pos + side_dir * d, 4.0):
+			if first_step:
+				return minf(maxf(0.0, clearance_at(pos)), step * 0.5)
+			return last_safe
+		last_safe = d
+		first_step = false
+		d += step
+	return max_probe
+
+
 func terrain_char_at(pos: Vector2) -> String:
 	return map.terrain_char_at_world(pos)
 

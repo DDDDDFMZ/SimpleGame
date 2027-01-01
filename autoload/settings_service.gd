@@ -39,6 +39,7 @@ func _defaults() -> Dictionary:
 		"haptics": true,
 		"hud_opacity": 0.82,
 		"hud_panels": {},
+		"recruit_sort_mode": "guild",
 	}
 
 
@@ -164,6 +165,8 @@ func _validate(default_order: Array = []) -> void:
 				"collapsed": bool(entry.get("collapsed", false)),
 			}
 	data["hud_panels"] = clean_panels
+	var sort_mode := String(data.get("recruit_sort_mode", "guild"))
+	data["recruit_sort_mode"] = sort_mode if sort_mode in ["guild", "armor", "attack", "cost"] else "guild"
 	data["version"] = VERSION
 
 
@@ -322,6 +325,17 @@ func set_hud_panel_layout(panel_id: String, layout: Dictionary) -> void:
 
 func reset_hud_panels() -> void:
 	data["hud_panels"] = {}
+	_validate()
+	save_settings()
+	display_settings_changed.emit()
+
+
+func get_recruit_sort_mode() -> String:
+	return String(data.get("recruit_sort_mode", "guild"))
+
+
+func set_recruit_sort_mode(mode: String) -> void:
+	data["recruit_sort_mode"] = mode if mode in ["guild", "armor", "attack", "cost"] else "guild"
 	_validate()
 	save_settings()
 	display_settings_changed.emit()

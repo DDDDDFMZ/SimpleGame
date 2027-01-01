@@ -61,13 +61,24 @@ func _test_battle_hud_no_overlap_640x360() -> void:
 	hud.relayout()
 	await process_frame
 
-	# Push a long wave message + long locked requirement card text + docked tutorial + story cue
+	# Push a long wave message + long locked requirement card text + docked tutorial + story cue + queue + selection
 	var snap: Dictionary = battle.sim.get_snapshot()
 	snap["message"] = "码头混战开打！拖框编队调防两巷，善用暂停、战术指令与裁撤轮换！"
 	var cat: Array = snap.get("catalog", [])
 	for c in cat:
 		c["unlocked"] = false
 		c["requirement"] = "协会未开放"
+	snap["recruit_queue"] = [
+		{"id": 1, "def_id": "swordsman", "name": "剑士", "route_id": "north", "cost": 30, "pop": 1},
+		{"id": 2, "def_id": "archer", "name": "弓手", "route_id": "north", "cost": 40, "pop": 1},
+	]
+	snap["recruit_queue_status"] = {"status": "gold", "wait_sec": 0.0, "need_gold": 12, "need_pop": 0, "count": 2, "max": 8}
+	var select_ids: Array = []
+	for u in snap.get("units", []):
+		if int(u.get("team", 1)) == 0:
+			select_ids.append(int(u.get("id", -1)))
+			break
+	hud.set_selection(select_ids)
 	hud.update_snapshot(snap, 0)
 	hud.show_story_cue("旧友酒保", "黑市混混堵在盐仓巷口，正好演练战术令与裁撤轮换！", 5.0)
 	if hud.tutorial_overlay != null and hud.tutorial_overlay.is_active():
@@ -81,16 +92,26 @@ func _test_battle_hud_no_overlap_640x360() -> void:
 
 	var vp_sz: Vector2 = root.get_visible_rect().size
 	var vp := Rect2(0.0, 0.0, vp_sz.x, vp_sz.y)
-	# Verify all 8 recruitment cards fit cleanly inside [0, vp.size.x]
-	var prev_end := -1.0
-	for i in range(mini(8, hud.card_buttons.size())):
+	# Verify compact bottom-right 4x2 icon-only recruit matrix (8 regular cards max)
+	var matrix_rect: Rect2 = hud._bottom_bar.get_global_rect()
+	_check(matrix_rect.size.x <= 180.0 and matrix_rect.end.x <= vp.size.x + 0.5 and matrix_rect.position.x > vp.size.x * 0.65, "recruit matrix compact in bottom-right (%s)" % str(matrix_rect))
+	_check(hud.card_buttons.size() == 8, "recruit matrix preserves exact 8 regular card cap")
+	var card_rects: Array = []
+	for i in range(8):
 		var btn: Button = hud.card_buttons[i]
 		if not btn.visible:
 			continue
 		var gr := btn.get_global_rect()
-		_check(gr.position.x >= -0.5 and gr.end.x <= vp.size.x + 0.5, "card %d stays inside %.0fpx width (%.1f..%.1f)" % [i + 1, vp.size.x, gr.position.x, gr.end.x])
-		_check(gr.position.x >= prev_end - 0.5, "card %d does not overlap previous card" % [i + 1])
-		prev_end = gr.end.x
+		_check(vp.grow(1.0).encloses(gr), "card %d contained in %.0fx%.0f (%s)" % [i + 1, vp.size.x, vp.size.y, str(gr)])
+		_check(btn.text == "" and btn.icon != null, "card %d is icon-only with valid unit texture" % [i + 1])
+		card_rects.append(gr)
+	for i in range(card_rects.size()):
+		for j in range(i + 1, card_rects.size()):
+			var inter := (card_rects[i] as Rect2).intersection(card_rects[j] as Rect2)
+			_check(not (inter.size.x > 0.5 and inter.size.y > 0.5), "card %d and %d do not overlap" % [i + 1, j + 1])
+	# Verify bottom-to-top row order: row 0..3 sits below row 4..7
+	if card_rects.size() >= 8:
+		_check((card_rects[0] as Rect2).position.y > (card_rects[4] as Rect2).position.y + 10.0, "cards 1..4 sit on bottom row below cards 5..8")
 
 	# Verify HUD widgets stay inside viewport and do not overlap pairwise
 	var widgets := {
@@ -104,6 +125,10 @@ func _test_battle_hud_no_overlap_640x360() -> void:
 		"bottom_bar": hud._bottom_bar.get_global_rect(),
 		"story_cue": hud._story_cue_panel.get_global_rect(),
 	}
+	if hud._queue_bar != null and hud._queue_bar.visible:
+		widgets["queue_bar"] = hud._queue_bar.get_global_rect()
+	if hud._selection_panel != null and hud._selection_panel.visible:
+		widgets["selection_panel"] = hud._selection_panel.get_global_rect()
 	if hud.tutorial_overlay != null and hud.tutorial_overlay.is_active():
 		widgets["tutorial_docked"] = hud.tutorial_overlay._card.get_global_rect()
 

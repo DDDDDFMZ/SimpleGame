@@ -607,3 +607,99 @@ func on_unit_killed(target: SimUnit, source_team: int) -> void:
 			sim.fame += 1
 			sim.target_kills += 1
 			sim.gold += float(sim.data.get_balance("target_gold", 45.0)) * bounty_mult
+
+
+# --- FIFO recruit queue (pay-on-spawn) ---------------------------------------
+
+func apply_enqueue_recruit(route_value: Variant, def_id: String, count: int = 1) -> void:
+	if not sim.unit_defs.has(def_id):
+		sim._error_code("ERR_UNKNOWN_UNIT", [], "未知职业")
+		return
+	var spawn_data: Dictionary = sim._resolve_spawn(sim.PLAYER, route_value)
+	if spawn_data.is_empty():
+		sim._error_code("ERR_INVALID_ROUTE", [], "路线无效")
+		return
+	if sim.economy_enabled and not unit_unlocked(def_id):
+		sim._error_code("ERR_UNIT_LOCKED", [], "职业尚未解锁")
+		return
+	var route_id := String(spawn_data.get("id", ""))
+	var room: int = int(sim.RECRUIT_QUEUE_MAX) - sim.recruit_queue.size()
+	if room <= 0:
+		sim._error_code("ERR_QUEUE_FULL", [int(sim.RECRUIT_QUEUE_MAX)], "招募队列已满(%d)" % int(sim.RECRUIT_QUEUE_MAX))
+		return
+	var add_n := mini(maxi(1, count), room)
+	for _i in range(add_n):
+		sim.recruit_queue.append({
+			"id": sim.next_recruit_queue_id,
+			"def_id": def_id,
+			"route_id": route_id,
+		})
+		sim.next_recruit_queue_id += 1
+	if add_n < count:
+		sim._set_message("MSG_QUEUE_CLAMPED", [add_n], "队列将满，已入队 %d 名" % add_n, 2.0)
+	sim.emit_event("recruit_queue_changed", Vector2.ZERO, {"count": sim.recruit_queue.size()})
+	process_recruit_queue()
+
+
+func process_recruit_queue() -> void:
+	if sim.recruit_queue.is_empty():
+		return
+	var head: Dictionary = sim.recruit_queue[0]
+	var def_id := String(head.get("def_id", ""))
+	var route_id := String(head.get("route_id", ""))
+	if not sim.unit_defs.has(def_id) or (sim.economy_enabled and not unit_unlocked(def_id)):
+		sim.recruit_queue.pop_front()
+		sim.emit_event("recruit_queue_changed", Vector2.ZERO, {"count": sim.recruit_queue.size()})
+		return
+	var def := effective_def(def_id)
+	var cost := int(def.get("cost", 0))
+	var pop := int(def.get("pop", 1))
+	var route_cds: Dictionary = sim.spawn_cd.get(route_id, {})
+	var cd := float(route_cds.get(def_id, 0.0))
+	if cd > 0.0:
+		return
+	if sim.economy_enabled and sim.gold < cost:
+		return
+	if sim.get_pop_used() + pop > sim.pop_max:
+		return
+	if sim._spawn_unit(sim.PLAYER, route_id, def_id):
+		sim.recruit_queue.pop_front()
+		sim.emit_event("recruit_queue_changed", Vector2.ZERO, {"count": sim.recruit_queue.size()})
+
+
+func apply_cancel_recruit_queue(index: int) -> void:
+	if index < 0 or index >= sim.recruit_queue.size():
+		return
+	sim.recruit_queue.remove_at(index)
+	sim.emit_event("recruit_queue_changed", Vector2.ZERO, {"count": sim.recruit_queue.size()})
+
+
+func apply_clear_recruit_queue() -> void:
+	if sim.recruit_queue.is_empty():
+		return
+	sim.recruit_queue.clear()
+	sim.emit_event("recruit_queue_changed", Vector2.ZERO, {"count": 0})
+
+
+func recruit_queue_head_status() -> Dictionary:
+	var q_size: int = sim.recruit_queue.size()
+	var q_max: int = int(sim.RECRUIT_QUEUE_MAX)
+	if q_size == 0:
+		return {"status": "empty", "wait_sec": 0.0, "need_gold": 0, "need_pop": 0, "count": 0, "max": q_max}
+	var head: Dictionary = sim.recruit_queue[0]
+	var def_id := String(head.get("def_id", ""))
+	var route_id := String(head.get("route_id", ""))
+	if not sim.unit_defs.has(def_id) or (sim.economy_enabled and not unit_unlocked(def_id)):
+		return {"status": "locked", "wait_sec": 0.0, "need_gold": 0, "need_pop": 0, "count": q_size, "max": q_max}
+	var def := effective_def(def_id)
+	var cost := int(def.get("cost", 0))
+	var pop := int(def.get("pop", 1))
+	var cd := float(sim.spawn_cd.get(route_id, {}).get(def_id, 0.0))
+	if cd > 0.0:
+		return {"status": "cooldown", "wait_sec": cd, "need_gold": 0, "need_pop": 0, "count": q_size, "max": q_max}
+	if sim.economy_enabled and sim.gold < cost:
+		return {"status": "gold", "wait_sec": 0.0, "need_gold": maxi(1, int(ceilf(float(cost) - sim.gold))), "need_pop": 0, "count": q_size, "max": q_max}
+	var over_pop: int = int(sim.get_pop_used()) + pop - int(sim.pop_max)
+	if over_pop > 0:
+		return {"status": "pop", "wait_sec": 0.0, "need_gold": 0, "need_pop": over_pop, "count": q_size, "max": q_max}
+	return {"status": "ready", "wait_sec": 0.0, "need_gold": 0, "need_pop": 0, "count": q_size, "max": q_max}

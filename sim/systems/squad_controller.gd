@@ -219,13 +219,39 @@ func _member_info(u: SimUnit) -> Dictionary:
 	}
 
 
-func _squad_corridor(sq) -> float:
+func _squad_corridor_span(sq) -> Dictionary:
 	if sq.path.is_empty():
-		return 40.0
-	var here: float = sim.map_nav.corridor_width_at(sim.map_nav.sample_path(sq.path, sq.anchor_s))
-	var ahead_pos: Vector2 = sim.map_nav.sample_path(sq.path, clampf(sq.anchor_s + sim.formation_lookahead, 0.0, sq.path_length))
-	var ahead: float = sim.map_nav.corridor_width_at(ahead_pos)
-	return maxf(1.0, minf(here, ahead))
+		return {"left": 20.0, "right": 20.0, "total": 40.0, "center_offset": 0.0}
+	var s0: float = sq.anchor_s
+	var s1: float = clampf(sq.anchor_s + sim.formation_lookahead * 0.5, 0.0, sq.path_length)
+	var s2: float = clampf(sq.anchor_s + sim.formation_lookahead, 0.0, sq.path_length)
+	var best_span: Dictionary = {}
+	var best_total := INF
+	for s in [s0, s1, s2]:
+		var p: Vector2 = sim.map_nav.sample_path(sq.path, s)
+		var h: Vector2 = sim.map_nav.heading_at(sq.path, s)
+		var span: Dictionary = sim.map_nav.corridor_span_at(p, h, 120.0)
+		var total := float(span.get("total", 0.0))
+		if total < best_total:
+			best_total = total
+			best_span = span
+	return best_span if not best_span.is_empty() else {"left": 20.0, "right": 20.0, "total": 40.0, "center_offset": 0.0}
+
+
+func _squad_corridor(sq) -> float:
+	return maxf(1.0, float(_squad_corridor_span(sq).get("total", 40.0)))
+
+
+func _lateral_shift_for_span(half_w: float, span: Dictionary) -> float:
+	var avail_neg := maxf(0.0, float(span.get("left", 0.0)) - 5.0)
+	var avail_pos := maxf(0.0, float(span.get("right", 0.0)) - 5.0)
+	if half_w > avail_neg and half_w <= avail_pos:
+		return minf(half_w - avail_neg, avail_pos - half_w)
+	if half_w > avail_pos and half_w <= avail_neg:
+		return -minf(half_w - avail_pos, avail_neg - half_w)
+	if half_w > avail_neg and half_w > avail_pos:
+		return (avail_pos - avail_neg) * 0.5
+	return 0.0
 
 
 func _lateral_hints(living: Array, origin: Vector2, forward: Vector2) -> Dictionary:
@@ -261,15 +287,24 @@ func _reflow_squad(sq, force: bool = false) -> void:
 	var row_d := FormationLayoutScript.row_depth(members, sim.formation_row_gap)
 	var desired_cols := FormationLayoutScript.target_frontage(living.size(), _squad_corridor(sq), slot_w, sim.formation_edge_margin, sim.formation_max_frontage, row_d)
 	var cols := desired_cols
-	if not force and sq.cols > 0:
+	if force or sq.cols <= 0:
+		sq.shrink_timer = 0.0
+		sq.expand_timer = 0.0
+	else:
 		if desired_cols < sq.cols:
 			sq.expand_timer = 0.0
+			if sq.shrink_timer >= 0.25:
+				sq.shrink_timer = 0.0
+			else:
+				cols = sq.cols
 		elif desired_cols > sq.cols:
-			if sq.expand_timer >= 0.45:
+			sq.shrink_timer = 0.0
+			if sq.expand_timer >= 0.55:
 				sq.expand_timer = 0.0
 			else:
 				cols = sq.cols
 		else:
+			sq.shrink_timer = 0.0
 			sq.expand_timer = 0.0
 	sq.cols = cols
 	var hints := _lateral_hints(living, sq.anchor_pos, sq.forward)
@@ -307,7 +342,14 @@ func _slot_world_for(sq, slot: Dictionary) -> Vector2:
 		heading = sim.map_nav.heading_at(sq.path, 0.0)
 		center = sq.path[0] + heading * s
 	var normal := Vector2(-heading.y, heading.x)
-	var pos := center + normal * float(slot.get("lateral", 0.0))
+	var span: Dictionary = sim.map_nav.corridor_span_at(center, heading, 120.0)
+	var slot_row := int(slot.get("row", 0))
+	var half_w := maxf(absf(float(slot.get("lateral", 0.0))), float(maxi(0, sq.cols - 1)) * 0.5 * (12.0 + sim.formation_slot_gap)) + 6.0
+	for other_slot in sq.slots:
+		if int(other_slot.get("row", -1)) == slot_row:
+			half_w = maxf(half_w, absf(float(other_slot.get("lateral", 0.0))) + 6.0)
+	var shift := _lateral_shift_for_span(half_w, span)
+	var pos := center + normal * (float(slot.get("lateral", 0.0)) + shift)
 	if not sim.map_nav.is_circle_walkable(pos, 6.0):
 		pos = sim.map_nav.snap_to_walkable(pos, 6.0, 8)
 	return pos
@@ -321,33 +363,42 @@ func _terminal_slots(sq, living: Array) -> Array:
 	var row_d := FormationLayoutScript.row_depth(members, sim.formation_row_gap)
 	var target: Vector2 = sq.target_pos
 	var forward: Vector2 = sq.forward if sq.forward != Vector2.ZERO else Vector2.RIGHT
-	var corridor: float = sim.map_nav.corridor_width_at(target)
+	var target_span: Dictionary = sim.map_nav.corridor_span_at(target, forward, 120.0)
+	var corridor: float = maxf(1.0, float(target_span.get("total", 40.0)))
 	var cols := FormationLayoutScript.target_frontage(living.size(), corridor, slot_w, sim.formation_edge_margin, sim.formation_max_frontage, row_d)
 	var hints := _lateral_hints(living, target, forward)
 	var layout := FormationLayoutScript.layout(members, cols, sim.formation_mode, sim.station_rank_by_id, slot_w, row_d, hints)
+	var row_half_w: Dictionary = {}
+	for slot in layout:
+		var r := int(slot.get("row", 0))
+		row_half_w[r] = maxf(float(row_half_w.get(r, 0.0)), absf(float(slot.get("lateral", 0.0))) + 6.0)
 	var best: Array = []
 	var best_score := -1
 	var best_angle := 999.0
 	for angle in [0.0, 25.0, -25.0, 50.0, -50.0, 75.0, -75.0, 90.0, -90.0]:
 		var dir := forward.rotated(deg_to_rad(angle))
 		var normal := Vector2(-dir.y, dir.x)
+		var dir_span: Dictionary = sim.map_nav.corridor_span_at(target, dir, 120.0)
 		var candidate: Array = []
 		var ok := 0
-		var shift := 0.0
+		var shift_sum := 0.0
 		for slot in layout:
-			var pos := target - dir * float(slot.get("depth", 0.0)) + normal * float(slot.get("lateral", 0.0))
+			var r := int(slot.get("row", 0))
+			var hw := float(row_half_w.get(r, 6.0))
+			var lat_shift := _lateral_shift_for_span(hw, dir_span)
+			var pos := target - dir * float(slot.get("depth", 0.0)) + normal * (float(slot.get("lateral", 0.0)) + lat_shift)
 			if not sim.map_nav.is_circle_walkable(pos, 6.0):
 				pos = sim.map_nav.snap_to_walkable(pos, 6.0, 4)
 			if sim.map_nav.is_circle_walkable(pos, 6.0):
 				ok += 1
 			candidate.append({
 				"id": String(slot.get("id", "")),
-				"row": int(slot.get("row", 0)),
+				"row": r,
 				"col": int(slot.get("col", 0)),
 				"world": pos,
 			})
-			shift += pos.distance_to(target)
-		if ok > best_score or (ok == best_score and (absf(angle) < best_angle - 0.1 or (is_equal_approx(absf(angle), best_angle) and shift < _terminal_shift(best, target)))):
+			shift_sum += pos.distance_to(target)
+		if ok > best_score or (ok == best_score and (absf(angle) < best_angle - 0.1 or (is_equal_approx(absf(angle), best_angle) and shift_sum < _terminal_shift(best, target)))):
 			best_score = ok
 			best_angle = absf(angle)
 			best = candidate
@@ -460,10 +511,22 @@ func update_squads(dt: float = 0.05) -> void:
 			cur_members.append(_member_info(u))
 		var cur_slot_w := FormationLayoutScript.slot_width(cur_members, sim.formation_slot_gap)
 		var cur_row_d := FormationLayoutScript.row_depth(cur_members, sim.formation_row_gap)
-		var cur_desired_cols := FormationLayoutScript.target_frontage(living.size(), _squad_corridor(sq), cur_slot_w, sim.formation_edge_margin, sim.formation_max_frontage, cur_row_d)
-		if cur_desired_cols > sq.cols:
-			sq.expand_timer += dt
+		var cur_span := _squad_corridor_span(sq)
+		var cur_width := maxf(1.0, float(cur_span.get("total", 40.0)))
+		var cur_desired_cols := FormationLayoutScript.target_frontage(living.size(), cur_width, cur_slot_w, sim.formation_edge_margin, sim.formation_max_frontage, cur_row_d)
+		if cur_desired_cols < sq.cols:
+			sq.expand_timer = 0.0
+			var hard_narrow: bool = cur_desired_cols == 1 and cur_width < cur_slot_w + float(sim.formation_edge_margin) * 2.0
+			sq.shrink_timer += dt * (2.0 if hard_narrow else 1.0)
+		elif cur_desired_cols > sq.cols:
+			sq.shrink_timer = 0.0
+			var expand_min_w: float = float(sq.cols + 1) * cur_slot_w + float(sim.formation_edge_margin) * 2.0 + 10.0
+			if cur_width >= expand_min_w:
+				sq.expand_timer += dt
+			else:
+				sq.expand_timer = 0.0
 		else:
+			sq.shrink_timer = 0.0
 			sq.expand_timer = 0.0
 
 		sq.refresh_timer -= dt
@@ -631,7 +694,9 @@ func steer_toward(u: SimUnit, target: Vector2, dt: float, allow_avoid: bool = tr
 	var avoid := _local_avoidance(u) if allow_avoid else Vector2.ZERO
 	var avoid_weight: float = sim.local_avoid_weight if allow_avoid else 0.0
 	var ahead_pos := u.pos + desired * minf(distance, sim.map_data.cell_size)
-	if sim.map_nav.corridor_width_at(u.pos) < u.body_width * 1.8 or sim.map_nav.corridor_width_at(ahead_pos) < u.body_width * 1.8:
+	var span_here := float(sim.map_nav.corridor_span_at(u.pos, desired, 60.0).get("total", 0.0))
+	var span_ahead := float(sim.map_nav.corridor_span_at(ahead_pos, desired, 60.0).get("total", 0.0))
+	if span_here < u.body_width * 1.8 or span_ahead < u.body_width * 1.8:
 		avoid_weight = 0.0
 	desired = (desired + avoid * avoid_weight)
 	if desired.length() < 0.001:
@@ -695,8 +760,10 @@ func _position_blocked(u: SimUnit, pos: Vector2) -> bool:
 	if not sim.map_nav.is_circle_walkable(pos, u.body_width * 0.5):
 		return true
 	for prop in sim.map_data.props:
+		if not bool(prop.get("blocking", false)):
+			continue
 		var radius := float(prop.get("radius", 8.0))
-		if pos.distance_to(prop.get("pos", Vector2.ZERO)) < radius + u.body_width * 0.35:
+		if pos.distance_to(prop.get("pos", Vector2.ZERO)) < radius + u.body_width * 0.2:
 			return true
 	return false
 
@@ -717,6 +784,8 @@ func _local_avoidance(u: SimUnit) -> Vector2:
 			var weight := 1.0 if other.hold_position else 0.45
 			push += (u.pos - other.pos) / d * (1.0 - d / min_dist) * weight
 	for prop in sim.map_data.props:
+		if not bool(prop.get("blocking", false)):
+			continue
 		var prop_pos: Vector2 = prop.get("pos", Vector2.ZERO)
 		var d := u.pos.distance_to(prop_pos)
 		var min_dist := float(prop.get("radius", 8.0)) + u.body_width * 0.55

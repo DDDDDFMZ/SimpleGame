@@ -35,6 +35,9 @@ func _ready() -> void:
 	view.setup(runner)
 	view.camera_shake_requested.connect(_on_camera_shake_requested)
 	hud.spawn_requested.connect(_on_hud_spawn)
+	hud.spawn_batch_requested.connect(_on_hud_spawn_batch)
+	hud.recruit_queue_cancel_requested.connect(_on_recruit_queue_cancel)
+	hud.recruit_queue_clear_requested.connect(_on_recruit_queue_clear)
 	hud.charter_requested.connect(_on_charter_spawn)
 	hud.guild_action_requested.connect(_on_guild_action)
 	hud.guild_panel_opened.connect(_on_guild_panel_opened)
@@ -218,10 +221,38 @@ func _route_id(index: int) -> String:
 
 
 func _on_hud_spawn(def_id: String) -> void:
-	if sim != null and pause_mode == PauseMode.NONE and not sim.is_finished():
+	if sim == null or pause_mode != PauseMode.NONE or sim.is_finished():
+		return
+	if def_id == "":
+		return
+	var should_queue := not sim.recruit_queue.is_empty()
+	if not should_queue and sim.economy.unit_unlocked(def_id):
+		var route_id := _route_id(active_route)
+		var eff: Dictionary = sim.economy.effective_def(def_id)
+		var cd := float(sim.spawn_cd.get(route_id, {}).get(def_id, 0.0))
+		if cd > 0.0 or (sim.economy_enabled and sim.gold < int(eff.get("cost", 0))) or (sim.get_pop_used() + int(eff.get("pop", 1)) > sim.pop_max):
+			should_queue = true
+	if should_queue:
+		sim.queue_recruit_batch(active_route, def_id, 1)
+	else:
 		sim.queue_spawn(BattleSim.PLAYER, active_route, def_id)
-		if def_id != "":
-			_notify_tutorial("recruit_unit")
+	_notify_tutorial("recruit_unit")
+
+
+func _on_hud_spawn_batch(def_id: String, count: int) -> void:
+	if sim != null and pause_mode == PauseMode.NONE and not sim.is_finished() and def_id != "":
+		sim.queue_recruit_batch(active_route, def_id, count)
+		_notify_tutorial("recruit_unit")
+
+
+func _on_recruit_queue_cancel(index: int) -> void:
+	if sim != null and pause_mode == PauseMode.NONE and not sim.is_finished():
+		sim.queue_cancel_recruit(index)
+
+
+func _on_recruit_queue_clear() -> void:
+	if sim != null and pause_mode == PauseMode.NONE and not sim.is_finished():
+		sim.queue_clear_recruit()
 
 
 func _on_charter_spawn(def_id: String) -> void:
@@ -661,15 +692,21 @@ func _spawn_by_index(index: int, other_route: bool) -> void:
 		return
 	var route := (active_route + 1) % maxi(1, _route_count()) if other_route else active_route
 	var def_id := _catalog_id(index)
-	sim.queue_spawn(BattleSim.PLAYER, route, def_id)
-	if def_id != "":
+	if def_id == "":
+		return
+	if other_route:
+		sim.queue_spawn(BattleSim.PLAYER, route, def_id)
 		_notify_tutorial("recruit_unit")
+	else:
+		_on_hud_spawn(def_id)
 
 
 func _catalog_id(index: int) -> String:
 	if sim == null:
 		return ""
-	var catalog: Array = sim.get_snapshot().get("catalog", [])
+	var catalog: Array = hud.displayed_catalog() if hud != null else sim.get_snapshot().get("catalog", [])
+	if catalog.is_empty():
+		catalog = sim.get_snapshot().get("catalog", [])
 	if index < 0 or index >= catalog.size():
 		return ""
 	return String(catalog[index].get("id", ""))
