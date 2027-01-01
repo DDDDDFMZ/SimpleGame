@@ -34,6 +34,7 @@ const HUD_CARD_NORMAL_TEX := "res://assets/art/ui/hud_card_normal.png"
 const HUD_CARD_LOCKED_TEX := "res://assets/art/ui/hud_card_locked.png"
 const HUD_ICONS_TEX := "res://assets/art/ui/hud_icons.png"
 const CAMPAIGN_MARKERS_TEX := "res://assets/art/ui/campaign_markers.png"
+const PORTRAIT_DIR := "res://assets/art/portraits/"
 
 const ICON_GOLD := 0
 const ICON_POP := 1
@@ -68,6 +69,7 @@ static var _theme: Theme
 static var _ui_textures: Dictionary = {}
 static var _icon_cache: Dictionary = {}
 static var _marker_cache: Dictionary = {}
+static var _portrait_cache: Dictionary = {}
 
 
 static func clear_cache() -> void:
@@ -76,6 +78,7 @@ static func clear_cache() -> void:
 	_ui_textures.clear()
 	_icon_cache.clear()
 	_marker_cache.clear()
+	_portrait_cache.clear()
 
 
 static func load_ui_texture(path: String) -> Texture2D:
@@ -142,6 +145,18 @@ static func make_campaign_marker(index: int) -> AtlasTexture:
 	return at
 
 
+static func load_portrait(portrait_id: String) -> Texture2D:
+	if portrait_id == "":
+		return null
+	if _portrait_cache.has(portrait_id):
+		return _portrait_cache[portrait_id]
+	var path := PORTRAIT_DIR + portrait_id + ".png"
+	var tex := load_ui_texture(path)
+	if tex != null:
+		_portrait_cache[portrait_id] = tex
+	return tex
+
+
 static func apply_panel_frame(panel: PanelContainer, fallback_border: Color = BORDER_GOLD) -> void:
 	if panel == null:
 		return
@@ -168,6 +183,9 @@ static func get_font() -> Font:
 		sys_font.font_names = PackedStringArray([
 			"Microsoft YaHei UI",
 			"Microsoft YaHei",
+			"MiSans",
+			"HarmonyOS Sans SC",
+			"OPPOSans",
 			"Noto Sans CJK SC",
 			"Noto Sans SC",
 			"PingFang SC",

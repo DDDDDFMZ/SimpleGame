@@ -25,7 +25,7 @@ const VIEWPORT_MARGIN_PX := 64.0
 const VIEWPORT_CULL_PX := 420.0
 
 var mode: int = MODE_HEADLESS
-var manifest: Dictionary = {"version": 1, "bgm": {}, "sfx": {}}
+var manifest: Dictionary = {"version": 1, "bgm": {}, "ambience": {}, "sfx": {}}
 var _stream_cache: Dictionary = {}
 
 # BGM Deck A / B crossfader
@@ -37,6 +37,13 @@ var _resume_bgm_after_stinger: String = ""
 var _paused: bool = false
 var _bus_duck_db: float = 0.0
 var _bgm_lowpass_enabled_virtual: bool = false
+
+# Ambience Deck A / B crossfader
+var _ambience_decks: Array = []
+var _active_amb_deck: int = 0
+var _ambience_tweens: Array = []
+var _current_ambience: String = ""
+var _amb_lowpass_enabled_virtual: bool = false
 
 # Tension state machine
 var _tension: String = "calm"
@@ -82,7 +89,12 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_kill_all_tweens()
+	_kill_amb_tweens()
 	for p in _bgm_decks:
+		if p != null and is_instance_valid(p):
+			p.stop()
+			p.stream = null
+	for p in _ambience_decks:
 		if p != null and is_instance_valid(p):
 			p.stop()
 			p.stream = null
@@ -95,6 +107,7 @@ func _exit_tree() -> void:
 			p.stop()
 			p.stream = null
 	_bgm_decks.clear()
+	_ambience_decks.clear()
 	_sfx_players.clear()
 	_sfx_priorities.clear()
 	_sfx_started_ms.clear()
@@ -142,6 +155,16 @@ func _init_players() -> void:
 		deck.volume_db = -80.0
 		add_child(deck)
 		_bgm_decks.append(deck)
+
+	_ambience_decks.clear()
+	for i in range(2):
+		var adeck := AudioStreamPlayer.new()
+		adeck.name = "AmbDeck%d" % i
+		adeck.bus = _safe_bus_name(&"Ambience")
+		adeck.process_mode = Node.PROCESS_MODE_ALWAYS
+		adeck.volume_db = -80.0
+		add_child(adeck)
+		_ambience_decks.append(adeck)
 
 	_sfx_players.clear()
 	_sfx_priorities.clear()
@@ -210,6 +233,7 @@ func apply_settings() -> void:
 	var effective_mute := muted or _app_backgrounded
 	_apply_bus_volume(&"Master", master_lin, effective_mute, 0.0)
 	_apply_bus_volume(&"BGM", bgm_lin, effective_mute, _bus_duck_db)
+	_apply_bus_volume(&"Ambience", bgm_lin, effective_mute, _bus_duck_db)
 	_apply_bus_volume(&"SFX", sfx_lin, effective_mute, 0.0)
 	_apply_bus_volume(&"UI", sfx_lin, effective_mute, 0.0)
 
@@ -245,6 +269,22 @@ func _kill_all_tweens() -> void:
 		if tw != null and is_instance_valid(tw):
 			tw.kill()
 	_bgm_tweens.clear()
+
+
+func _kill_amb_tweens() -> void:
+	for tw in _ambience_tweens:
+		if tw != null and is_instance_valid(tw):
+			tw.kill()
+	_ambience_tweens.clear()
+
+
+func _track_amb_tween(tw: Tween) -> void:
+	if tw == null:
+		return
+	_ambience_tweens.append(tw)
+	tw.finished.connect(func() -> void:
+		_ambience_tweens.erase(tw)
+	)
 
 
 func _track_tween(tw: Tween) -> void:
@@ -344,15 +384,99 @@ func stop_bgm(fade_s: float = 0.5) -> void:
 			_track_tween(tw)
 
 
+func play_ambience(id: String, fade_s: float = 1.5) -> bool:
+	var amb_map: Dictionary = manifest.get("ambience", {})
+	if not amb_map.has(id):
+		return false
+	if _current_ambience == id:
+		return true
+	var entry: Dictionary = amb_map[id]
+	var target_db := float(entry.get("volume_db", -6.0))
+	var loop := bool(entry.get("loop", true))
+	var path := String(entry.get("path", ""))
+	_current_ambience = id
+
+	if mode != MODE_ACTIVE or _ambience_decks.size() < 2:
+		return true
+	var stream := _load_stream(path, loop)
+	if stream == null:
+		return false
+	_kill_amb_tweens()
+	var old_deck: AudioStreamPlayer = _ambience_decks[_active_amb_deck]
+	_active_amb_deck = 1 - _active_amb_deck
+	var new_deck: AudioStreamPlayer = _ambience_decks[_active_amb_deck]
+	new_deck.stop()
+	new_deck.stream = stream
+	new_deck.bus = _safe_bus_name(StringName(entry.get("bus", "Ambience")))
+	if fade_s <= 0.01:
+		new_deck.volume_db = target_db
+		new_deck.play()
+		old_deck.stop()
+		old_deck.stream = null
+		return true
+	new_deck.volume_db = -42.0
+	new_deck.play()
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(new_deck, "volume_db", target_db, fade_s).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	if old_deck.playing:
+		tw.tween_property(old_deck, "volume_db", -42.0, fade_s).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+		tw.chain().tween_callback(func() -> void:
+			if is_instance_valid(old_deck):
+				old_deck.stop()
+				old_deck.stream = null
+		)
+	_track_amb_tween(tw)
+	return true
+
+
+func play_ambience_for_atmosphere(atmo: String, fade_s: float = 1.5) -> bool:
+	match atmo:
+		"harbor_dusk":
+			return play_ambience("amb_tavern_hearth", fade_s)
+		"mist_dusk", "ash_afternoon", "storm_gorge":
+			return play_ambience("amb_mist_rain", fade_s)
+		"night_raid", "altar_storm", "night_mist":
+			return play_ambience("amb_marsh_tide", fade_s)
+		_:
+			return play_ambience("amb_mist_rain", fade_s)
+
+
+func stop_ambience(fade_s: float = 0.8) -> void:
+	_current_ambience = ""
+	if mode != MODE_ACTIVE:
+		return
+	_kill_amb_tweens()
+	for deck in _ambience_decks:
+		if deck == null or not is_instance_valid(deck) or not deck.playing:
+			continue
+		if fade_s <= 0.01:
+			deck.stop()
+			deck.stream = null
+		else:
+			var tw := create_tween()
+			tw.tween_property(deck, "volume_db", -42.0, fade_s)
+			tw.tween_callback(func() -> void:
+				if is_instance_valid(deck):
+					deck.stop()
+					deck.stream = null
+			)
+			_track_amb_tween(tw)
+
+
 func set_paused(paused: bool) -> void:
 	_paused = paused
 	_bus_duck_db = PAUSE_DUCK_DB if paused else 0.0
 	_bgm_lowpass_enabled_virtual = paused
+	_amb_lowpass_enabled_virtual = paused
 	if mode != MODE_ACTIVE:
 		return
 	var idx := AudioServer.get_bus_index(&"BGM")
 	if idx >= 0 and AudioServer.get_bus_effect_count(idx) > 0:
 		AudioServer.set_bus_effect_enabled(idx, 0, paused)
+	var aidx := AudioServer.get_bus_index(&"Ambience")
+	if aidx >= 0 and AudioServer.get_bus_effect_count(aidx) > 0:
+		AudioServer.set_bus_effect_enabled(aidx, 0, paused)
 	apply_settings()
 
 
@@ -710,6 +834,19 @@ func get_last_tick_sfx_count() -> int:
 
 func get_active_bgm_bus_lowpass_enabled() -> bool:
 	return _bgm_lowpass_enabled_virtual
+
+
+func get_active_ambience_bus_lowpass_enabled() -> bool:
+	return _amb_lowpass_enabled_virtual
+
+
+func get_current_ambience() -> String:
+	return _current_ambience
+
+
+func get_ambience_ids() -> Array:
+	var amb_map: Dictionary = manifest.get("ambience", {})
+	return amb_map.keys()
 
 
 func get_bgm_ids() -> Array:

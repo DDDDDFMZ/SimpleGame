@@ -10,11 +10,17 @@ const OUTLINE_ELITE := Color("#D9A441")
 static var _registry_loaded: bool = false
 static var _unit_meta: Dictionary = {}
 static var _textures: Dictionary = {}
+static var _unit_icon_cache: Dictionary = {}
 static var _shader: Shader = null
+
+const DEATH_ANIM_S := 0.42
+const CORPSE_HOLD_S := 5.0
+const CORPSE_FADE_S := 1.0
 
 var data: Dictionary = {}
 var selected: bool = false
 var visual_paused: bool = false
+var is_dying: bool = false
 var prev_pos: Vector2 = Vector2.ZERO
 var curr_pos: Vector2 = Vector2.ZERO
 var _has_pos: bool = false
@@ -29,6 +35,9 @@ var _move_speed: float = 0.0
 var _anim_time: float = 0.0
 var _attack_timer: float = 0.0
 var _hit_flash_timer: float = 0.0
+var _knock_timer: float = 0.0
+var _knock_offset: Vector2 = Vector2.ZERO
+var _death_elapsed: float = 0.0
 var _concealed_curr: float = 0.0
 var _shadow_rx: float = 6.0
 var _shadow_ry: float = 2.4
@@ -38,6 +47,7 @@ var _anchor_y: int = 22
 
 static func clear_cache() -> void:
 	_textures.clear()
+	_unit_icon_cache.clear()
 	_unit_meta.clear()
 	_shader = null
 	_registry_loaded = false
@@ -84,6 +94,28 @@ static func load_pixel_texture(res_path: String) -> Texture2D:
 static func get_unit_meta(def_id: String) -> Dictionary:
 	_ensure_registry()
 	return _unit_meta.get(def_id, {})
+
+
+static func make_unit_icon(def_id: String) -> AtlasTexture:
+	if def_id == "":
+		return null
+	if _unit_icon_cache.has(def_id):
+		return _unit_icon_cache[def_id]
+	_ensure_registry()
+	var meta: Dictionary = _unit_meta.get(def_id, {})
+	if meta.is_empty():
+		return null
+	var tex := load_pixel_texture(String(meta.get("texture", "")))
+	if tex == null:
+		return null
+	var fsz: Array = meta.get("frame_size", [24, 24])
+	var fw := float(fsz[0]) if fsz.size() >= 1 else 24.0
+	var fh := float(fsz[1]) if fsz.size() >= 2 else 24.0
+	var at := AtlasTexture.new()
+	at.atlas = tex
+	at.region = Rect2(0.0, 0.0, fw, fh)
+	_unit_icon_cache[def_id] = at
+	return at
 
 
 func _init() -> void:
@@ -155,22 +187,80 @@ func set_selected(value: bool) -> void:
 
 
 func trigger_attack() -> void:
+	if is_dying:
+		return
 	_attack_timer = 0.36
 	_anim_time = 0.0
 
 
-func trigger_hit() -> void:
+func trigger_hit(from_left: bool = false) -> void:
+	if is_dying:
+		return
 	_hit_flash_timer = 0.14
+	_knock_timer = 0.10
+	_knock_offset = Vector2(2.2 if from_left else -2.2, -0.8)
+
+
+func start_death() -> void:
+	if is_dying:
+		return
+	is_dying = true
+	selected = false
+	_death_elapsed = 0.0
+	_attack_timer = 0.0
+	_hit_flash_timer = 0.0
+	_knock_timer = 0.0
+	_concealed_curr = 0.0
+	z_index = -1
+	if _sprite != null:
+		_sprite.position = Vector2.ZERO
+		_sprite.frame_coords = Vector2i(0, 3)
+	if _material != null:
+		_material.set_shader_parameter("hit_flash", 0.35)
+		_material.set_shader_parameter("concealed_amount", 0.0)
+		_material.set_shader_parameter("outline_tint", OUTLINE_DEFAULT)
+	queue_redraw()
+
+
+func is_corpse_expired() -> bool:
+	return is_dying and _death_elapsed >= (DEATH_ANIM_S + CORPSE_HOLD_S + CORPSE_FADE_S)
 
 
 func _process(delta: float) -> void:
 	if visual_paused:
+		return
+	if is_dying:
+		_death_elapsed += delta
+		if _has_sprite and _sprite != null:
+			var col := 3
+			if _death_elapsed < DEATH_ANIM_S:
+				col = clampi(int(floor((_death_elapsed / DEATH_ANIM_S) * 4.0)), 0, 3)
+			_sprite.frame_coords = Vector2i(col, 3)
+			_sprite.flip_h = _facing_left
+			_sprite.position = Vector2.ZERO
+			if _material != null:
+				var flash := clampf(1.0 - _death_elapsed / 0.16, 0.0, 1.0) * 0.45
+				_material.set_shader_parameter("hit_flash", flash)
+				_material.set_shader_parameter("concealed_amount", 0.0)
+		var fade_start := DEATH_ANIM_S + CORPSE_HOLD_S
+		if _death_elapsed > fade_start:
+			var t := clampf((_death_elapsed - fade_start) / CORPSE_FADE_S, 0.0, 1.0)
+			modulate.a = 1.0 - t
+		else:
+			modulate.a = 1.0
 		return
 	_anim_time += delta
 	if _attack_timer > 0.0:
 		_attack_timer = maxf(0.0, _attack_timer - delta)
 	if _hit_flash_timer > 0.0:
 		_hit_flash_timer = maxf(0.0, _hit_flash_timer - delta)
+	if _knock_timer > 0.0:
+		_knock_timer = maxf(0.0, _knock_timer - delta)
+		if _sprite != null:
+			var kt := _knock_timer / 0.10
+			_sprite.position = _knock_offset * kt
+	elif _sprite != null and _sprite.position != Vector2.ZERO:
+		_sprite.position = Vector2.ZERO
 	var concealed := bool(data.get("concealed", false))
 	var team := int(data.get("team", 0))
 	var target_conceal := (0.52 if team == 0 else 0.86) if concealed else 0.0
@@ -290,12 +380,17 @@ func _draw() -> void:
 		draw_polyline(sel_pts, Color("#F5D46B", 0.92), 1.4)
 
 	# Soft grounded oval contact shadow
-	var shadow_alpha := 0.22 if concealed else 0.44
+	var shadow_alpha := 0.28 if is_dying else (0.22 if concealed else 0.44)
 	var shadow_pts := PackedVector2Array()
 	for i in range(12):
 		var ang := float(i) / 12.0 * TAU
 		shadow_pts.append(Vector2(cos(ang) * _shadow_rx, foot_y + sin(ang) * _shadow_ry))
 	draw_colored_polygon(shadow_pts, Color(0.06, 0.04, 0.09, shadow_alpha))
+
+	if is_dying:
+		if not _has_sprite:
+			draw_rect(Rect2(-body_h * 0.45, foot_y - 4.0, body_h * 0.9, 6.0), Color("#6E6875"))
+		return
 
 	var head_y := -float(_anchor_y) + foot_y + 2.0 if _has_sprite else (-body_h * 0.5)
 

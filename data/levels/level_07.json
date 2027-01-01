@@ -19,6 +19,25 @@
   "available_guilds": ["iron", "verdant", "arcane"],
   "intro_message": "Night raid! Cut Red Banner's chain convoy along the north cliff gorge.",
   "intro_message_cn": "夜雨截链！北崖暗道与石桥同步吃紧，巧用军械锻造与战术指令速决。",
+  "story_cues": [
+    {
+      "id": "l7_start",
+      "trigger": "start",
+      "speaker": "凯尔",
+      "portrait": "kyle",
+      "text": "轻装十五里摸到北崖，赶在天亮前截下这批铁链车！",
+      "duration": 4.8
+    },
+    {
+      "id": "l7_w3_steward",
+      "trigger": "wave",
+      "wave": 3,
+      "speaker": "赤旗税头",
+      "portrait": "red_captain",
+      "text": "哪来的夜贼敢劫黑仓！放雾隐伏兵，守住石桥！",
+      "duration": 4.5
+    }
+  ],
   "waves": [
     {
       "time": 18,

@@ -26,6 +26,40 @@
   ],
   "intro_message": "Act I Finale. Three lanes, old debts, and an outer seal cracking open.",
   "intro_message_cn": "第一幕终局：三条暗道齐开，旧债今夜清算，留心祭坛裂响。",
+  "story_cues": [
+    {
+      "id": "l5_start_raid_bonus",
+      "trigger": "start",
+      "require_cleared": 7,
+      "speaker": "凯尔",
+      "portrait": "kyle",
+      "text": "黑仓铁链已断，赤旗外环缺了补给！趁夜一举砸碎石坛！",
+      "duration": 5.2,
+      "focus_prop": "altar",
+      "focus_hold": 1.2
+    },
+    {
+      "id": "l5_start_default",
+      "trigger": "start",
+      "speaker": "星环执事",
+      "portrait": "arcane_rep",
+      "text": "外环祭坛正渗出黑雾，守住三条暗道直至黎明！",
+      "duration": 5.0,
+      "focus_prop": "altar",
+      "focus_hold": 1.2
+    },
+    {
+      "id": "l5_w6_echo",
+      "trigger": "wave",
+      "wave": 6,
+      "speaker": "星环执事",
+      "portrait": "arcane_rep",
+      "text": "外环石印裂开了——但地底还有更深的白冠回响在应和！",
+      "duration": 5.2,
+      "focus_prop": "altar",
+      "focus_hold": 1.1
+    }
+  ],
   "waves": [
     {
       "time": 20,

@@ -20,6 +20,7 @@ var support_slots: int = 0
 var story_view_mode: String = "auto"
 
 var _panel: PanelContainer
+var _portrait_rect: TextureRect
 var _title_lbl: Label
 var _meta_lbl: Label
 var _brief_lbl: Label
@@ -63,7 +64,16 @@ func _build_ui() -> void:
 	margin.add_child(root_box)
 
 	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 6)
 	root_box.add_child(head)
+	_portrait_rect = TextureRect.new()
+	_portrait_rect.name = "ExpeditionPortrait"
+	_portrait_rect.custom_minimum_size = Vector2(36.0, 36.0)
+	_portrait_rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_portrait_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_portrait_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_portrait_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	head.add_child(_portrait_rect)
 	var head_info := VBoxContainer.new()
 	head_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(head_info)
@@ -264,6 +274,39 @@ func _refresh_header() -> void:
 	_meta_lbl.add_theme_font_size_override("font_size", 8)
 	_brief_lbl.text = String(info.get("brief", ""))
 	_mode_btn.text = "编队：自动" if GameState.formation_mode() == "auto" else "编队：自定义"
+	if _portrait_rect != null:
+		var pid := _resolve_portrait_id()
+		var ptex := AppThemeScript.load_portrait(pid)
+		_portrait_rect.texture = ptex
+		_portrait_rect.visible = ptex != null
+
+
+func _resolve_portrait_id() -> String:
+	if is_endless:
+		return "kyle"
+	if is_choice:
+		if selected_patron == "crown":
+			return "aldrich"
+		if selected_patron == "freeports":
+			return "helena"
+	if contract_id == 6:
+		return "cohen"
+	if contract_id == 7:
+		return "red_captain"
+	var itype := String(info.get("issuer_type", "neutral"))
+	var gid := String(info.get("issuer_id", ""))
+	if itype == "origin_guild":
+		gid = GameState.origin_guild_id()
+	elif itype == "other_guild":
+		gid = GameState.other_guild_id()
+	match gid:
+		"iron":
+			return "iron_rep"
+		"verdant":
+			return "verdant_rep"
+		"arcane":
+			return "arcane_rep"
+	return "kyle"
 
 
 func _add_section_header(parent: Control, text: String, icon_idx: int = -1) -> void:

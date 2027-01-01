@@ -34,6 +34,7 @@ $g = "D:\Godot_v4.7\Godot_v4.7-stable_win64_console.exe"
 
 - 预期输出：`DATA VALID: ...` 且退出码 `0`。
 - 若同时修改 `data/balance.json` 新字段，确认已在 `sim/game_data.gd` `BALANCE_SCHEMA` 注册 `"required": false`。
+- 编写战斗无头测试（统计单位/尸体/金币）时，始终先记录开局基数再做相对断言（不同出身开局自带隐藏 `company_veteran` 单位，避免硬编码从 `0` 开始）。
 
 ## 3. 全量 QA 门禁（改动代码 / 数据 / 合并前必跑）
 ```powershell
@@ -45,6 +46,10 @@ powershell -ExecutionPolicy Bypass -File tools/run_qa_gate.ps1 -ParallelAutoplay
 
 ## 4. Win64 本地导出与冒烟（发行前）
 - 导出前核对 `export_presets.cfg` Windows 预设 `exclude_filter` 已排除 `Docs/*`、`tests/*`、`tools/*`。
+- 导出后对比 `windows_release_x86_64.exe` 模板基线体积，并快速扫描确认敏感/文档目录未打入内嵌 PCK：
+```powershell
+python -c "d=open('SimpleGame.exe','rb').read(); print({k:(k.encode() in d) for k in ['Docs/world_maps','tests/test_data.gd','tools/run_qa_gate.ps1','data/levels/level_01.json']})"
+```
 - 运行冒烟检查：
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools/run_qa_gate.ps1 -SkipAutoplay -WithExportSmoke

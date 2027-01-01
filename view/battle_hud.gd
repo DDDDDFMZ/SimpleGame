@@ -6,6 +6,7 @@ const AppThemeScript := preload("res://ui/theme/app_theme.gd")
 const MinimapWidgetScript := preload("res://view/minimap_widget.gd")
 const DockablePanelScript := preload("res://ui/dockable_panel.gd")
 const TutorialOverlayScript := preload("res://ui/tutorial_overlay.gd")
+const UnitViewScript := preload("res://view/unit_view.gd")
 
 signal spawn_requested(def_id: String)
 signal charter_requested(def_id: String)
@@ -137,8 +138,14 @@ var _msg_panel: Control
 var _msg_bg: ColorRect
 var _msg_lbl: Label
 var _story_cue_panel: PanelContainer
+var _story_cue_portrait: TextureRect
 var _story_cue_lbl: Label
 var _story_cue_timer: float = 0.0
+var _result_story_full: String = ""
+var _result_story_expanded: bool = false
+var _result_story_box: PanelContainer
+var _result_story_lbl: Label
+var _result_story_toggle_btn: Button
 var _err_lbl: Label
 var _wave_lbl: Label
 var _tooltip_panel: PanelContainer
@@ -709,6 +716,10 @@ func _ensure_ui() -> void:
 		var btn := Button.new()
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.custom_minimum_size = Vector2(0.0, 38.0)
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.expand_icon = true
+		btn.add_theme_constant_override("icon_max_width", 16)
+		btn.add_theme_constant_override("h_separation", 2)
 		btn.clip_text = true
 		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_CHAR
 		btn.add_theme_font_size_override("font_size", 8)
@@ -768,17 +779,31 @@ func _ensure_ui() -> void:
 	# Non-blocking story cue banner (bottom-left above tactical order bar, clears minimap/selection)
 	_story_cue_panel = PanelContainer.new()
 	_story_cue_panel.name = "StoryCuePanel"
-	_story_cue_panel.position = Vector2(8.0, BOTTOM_Y - 52.0)
-	_story_cue_panel.size = Vector2(360.0, 22.0)
+	_story_cue_panel.position = Vector2(8.0, BOTTOM_Y - 53.0)
+	_story_cue_panel.size = Vector2(360.0, 24.0)
 	_story_cue_panel.clip_contents = true
 	_story_cue_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_story_cue_panel.visible = false
-	var cue_sb := AppThemeScript.make_tex_style(AppThemeScript.HUD_CAPSULE_TEX, 6, 7.0, 3.0, 7.0, 3.0, true)
+	var cue_sb := AppThemeScript.make_tex_style(AppThemeScript.HUD_CAPSULE_TEX, 6, 6.0, 2.0, 6.0, 2.0, true)
 	if cue_sb != null:
 		_story_cue_panel.add_theme_stylebox_override("panel", cue_sb)
 	else:
 		AppThemeScript.apply_panel_frame(_story_cue_panel, AppThemeScript.BORDER_GOLD)
 	add_child(_story_cue_panel)
+	var cue_row := HBoxContainer.new()
+	cue_row.add_theme_constant_override("separation", 4)
+	cue_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_story_cue_panel.add_child(cue_row)
+	_story_cue_portrait = TextureRect.new()
+	_story_cue_portrait.name = "StoryCuePortrait"
+	_story_cue_portrait.custom_minimum_size = Vector2(18.0, 18.0)
+	_story_cue_portrait.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_story_cue_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_story_cue_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_story_cue_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_story_cue_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_story_cue_portrait.visible = false
+	cue_row.add_child(_story_cue_portrait)
 	_story_cue_lbl = Label.new()
 	_story_cue_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_story_cue_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -790,7 +815,7 @@ func _ensure_ui() -> void:
 	_story_cue_lbl.clip_text = true
 	_story_cue_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_story_cue_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_story_cue_panel.add_child(_story_cue_lbl)
+	cue_row.add_child(_story_cue_lbl)
 
 	# Non-blocking operational tutorial overlay (below modals, above HUD panels)
 	tutorial_overlay = TutorialOverlayScript.new()
@@ -979,16 +1004,55 @@ func _build_guide_modal() -> void:
 
 
 func _build_result_modal() -> void:
-	var m := _make_modal_overlay(Rect2(150.0, 88.0, 340.0, 168.0), "战斗结算")
+	var m := _make_modal_overlay(Rect2(130.0, 56.0, 380.0, 232.0), "战斗结算")
 	_result_modal = m["overlay"]
 	_result_title_lbl = Label.new()
 	_result_title_lbl.add_theme_font_size_override("font_size", 14)
 	_result_title_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
 	m["vbox"].add_child(_result_title_lbl)
 	_result_body_lbl = Label.new()
-	_result_body_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_result_body_lbl.custom_minimum_size = Vector2(348.0, 0.0)
 	_result_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_result_body_lbl.clip_text = false
+	_result_body_lbl.max_lines_visible = -1
+	_result_body_lbl.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	m["vbox"].add_child(_result_body_lbl)
+	_result_story_box = PanelContainer.new()
+	_result_story_box.name = "ResultStoryBox"
+	_result_story_box.visible = false
+	_result_story_box.clip_contents = true
+	_result_story_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_result_story_box.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(Color(0.08, 0.06, 0.11, 0.92), AppThemeScript.BORDER_GOLD, 1, 2))
+	m["vbox"].add_child(_result_story_box)
+	var sv := VBoxContainer.new()
+	sv.add_theme_constant_override("separation", 3)
+	_result_story_box.add_child(sv)
+	var shdr := HBoxContainer.new()
+	sv.add_child(shdr)
+	var stitle := Label.new()
+	stitle.text = "卷宗真相解锁"
+	stitle.add_theme_font_size_override("font_size", 8)
+	stitle.add_theme_color_override("font_color", AppThemeScript.BORDER_GOLD_HI)
+	stitle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	shdr.add_child(stitle)
+	_result_story_toggle_btn = Button.new()
+	_result_story_toggle_btn.text = "展开完整卷宗"
+	_result_story_toggle_btn.custom_minimum_size = Vector2(82.0, 18.0)
+	_result_story_toggle_btn.add_theme_font_size_override("font_size", 8)
+	_result_story_toggle_btn.pressed.connect(func() -> void:
+		_result_story_expanded = not _result_story_expanded
+		_refresh_result()
+	)
+	shdr.add_child(_result_story_toggle_btn)
+	_result_story_lbl = Label.new()
+	_result_story_lbl.custom_minimum_size = Vector2(336.0, 0.0)
+	_result_story_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_result_story_lbl.clip_text = false
+	_result_story_lbl.max_lines_visible = -1
+	_result_story_lbl.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	_result_story_lbl.add_theme_font_size_override("font_size", 8)
+	_result_story_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
+	sv.add_child(_result_story_lbl)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	m["vbox"].add_child(row)
@@ -1183,9 +1247,9 @@ func _relayout() -> void:
 	_order_bar.position = Vector2(sl + 6.0, bottom_y - 25.0)
 	if _story_cue_panel != null:
 		var cue_w := minf(360.0, maxf(180.0, mm_x - sl - 16.0))
-		_story_cue_panel.custom_minimum_size = Vector2(cue_w, 22.0)
-		_story_cue_panel.size = Vector2(cue_w, 22.0)
-		_story_cue_panel.position = Vector2(sl + 8.0, bottom_y - 52.0)
+		_story_cue_panel.custom_minimum_size = Vector2(cue_w, 24.0)
+		_story_cue_panel.size = Vector2(cue_w, 24.0)
+		_story_cue_panel.position = Vector2(sl + 8.0, bottom_y - 53.0)
 	if tutorial_overlay != null:
 		var dock_slot := Rect2(mid_left, st + TOP_H + 40.0, mid_w, 42.0)
 		tutorial_overlay.relayout(vp, safe, dock_slot)
@@ -1278,19 +1342,31 @@ func toggle_panel() -> void:
 	_refresh_modals()
 
 
-func show_story_cue(speaker: String, text: String, duration: float = 4.2) -> void:
+func show_story_cue(speaker: String, text: String, duration: float = 4.2, portrait_id: String = "") -> void:
 	_ensure_ui()
 	if _story_cue_lbl == null or _story_cue_panel == null:
 		return
 	_story_cue_lbl.text = "%s：%s" % [speaker, text] if speaker != "" else text
+	if _story_cue_portrait != null:
+		var ptex: Texture2D = AppThemeScript.load_portrait(portrait_id) if portrait_id != "" else null
+		_story_cue_portrait.texture = ptex
+		_story_cue_portrait.visible = ptex != null
 	_story_cue_timer = maxf(0.1, duration)
 	_refresh_modals()
 
 
 func clear_story_cue() -> void:
 	_story_cue_timer = 0.0
+	if _story_cue_portrait != null:
+		_story_cue_portrait.visible = false
 	if _story_cue_panel != null:
 		_story_cue_panel.visible = false
+
+
+func set_result_story(story_full: String) -> void:
+	_result_story_full = story_full
+	_result_story_expanded = false
+	_refresh_result()
 
 
 func toggle_charter() -> void:
@@ -1475,17 +1551,19 @@ func _refresh_cards(gold: int, used: int, cap: int) -> void:
 		var can_afford := unlocked and gold >= cost and used + pop <= cap and cd <= 0.0
 		var line2 := ""
 		if cd > 0.0:
-			line2 = "%d金 %.1fs" % [cost, cd]
+			line2 = "%d/%.1fs" % [cost, cd]
 		elif unlocked:
-			line2 = "%d金/%d人" % [cost, pop]
+			line2 = "%d金/%d" % [cost, pop]
 		else:
 			var req := String(card.get("requirement", "锁")).strip_edges()
 			if req.contains("未开放"):
 				req = "未开"
-			elif req.length() > 4:
-				req = req.left(4)
-			line2 = "%d金·%s" % [cost, req]
-		btn.text = "[%d]%s\n%s" % [i + 1, String(card.get("name", "")).left(4), line2]
+			elif req.length() > 3:
+				req = req.left(3)
+			line2 = "%d·%s" % [cost, req]
+		var uid := String(card.get("id", ""))
+		btn.icon = UnitViewScript.make_unit_icon(uid)
+		btn.text = "[%d]%s\n%s" % [i + 1, String(card.get("name", "")).left(3), line2]
 		btn.add_theme_stylebox_override("normal", _card_style_normal if can_afford else _card_style_locked)
 		btn.modulate = Color.WHITE
 
@@ -1775,6 +1853,18 @@ func _refresh_result() -> void:
 	if faction_text != "":
 		lines.append(faction_text)
 	_result_body_lbl.text = "\n".join(PackedStringArray(lines))
+	if _result_story_box != null and _result_story_lbl != null:
+		var show_story := winner == 0 and _result_story_full != ""
+		_result_story_box.visible = show_story
+		if show_story:
+			var can_toggle := _result_story_full.length() > 58
+			if _result_story_toggle_btn != null:
+				_result_story_toggle_btn.visible = can_toggle
+				_result_story_toggle_btn.text = "收起卷宗" if _result_story_expanded else "展开完整卷宗"
+			if _result_story_expanded or not can_toggle:
+				_result_story_lbl.text = _result_story_full
+			else:
+				_result_story_lbl.text = _result_story_full.left(57) + "…"
 
 
 func _refresh_modals() -> void:

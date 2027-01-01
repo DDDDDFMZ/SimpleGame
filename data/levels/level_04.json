@@ -26,6 +26,35 @@
   ],
   "intro_message": "A patron contract at the gorge causeway. Hold the stone bridge, high ground, and south ford.",
   "intro_message_cn": "势力委托：死守渡潮石桥与古垒台高地，防备北林暗道与南沼浅滩包抄。",
+  "story_cues": [
+    {
+      "id": "l4_start_crown",
+      "trigger": "start",
+      "only_patron": "crown",
+      "speaker": "奥尔德里克",
+      "portrait": "aldrich",
+      "text": "护住那本魂账，灰港的秩序容不得流言！王庭骑士随时候命。",
+      "duration": 5.0
+    },
+    {
+      "id": "l4_start_freeports",
+      "trigger": "start",
+      "only_patron": "freeports",
+      "speaker": "海伦娜",
+      "portrait": "helena",
+      "text": "算清这笔血账，自由港的商路才会认你！别让北林暗贼翻堤。",
+      "duration": 5.0
+    },
+    {
+      "id": "l4_w4_auditor",
+      "trigger": "wave",
+      "wave": 4,
+      "speaker": "凯尔",
+      "portrait": "kyle",
+      "text": "高地视野开阔，压住石桥口，别让审计官念完那张活人名册！",
+      "duration": 4.8
+    }
+  ],
   "waves": [
     {
       "time": 20,

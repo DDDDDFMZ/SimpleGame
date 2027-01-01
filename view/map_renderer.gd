@@ -24,6 +24,9 @@ var _rows: Array[String] = []
 var _elev_cells: PackedByteArray = PackedByteArray()
 var _ramp_cells: PackedByteArray = PackedByteArray()
 var _cols: int = 0
+var _water_anim_timer: float = 0.0
+var _water_phase: int = 0
+var visual_paused: bool = false
 
 
 func _init() -> void:
@@ -136,6 +139,17 @@ func clear_map() -> void:
 		spline_container.remove_child(child)
 		child.queue_free()
 	transition_overlay.queue_redraw()
+
+
+func _process(delta: float) -> void:
+	if visual_paused or _rows.is_empty():
+		return
+	_water_anim_timer += delta
+	if _water_anim_timer >= 0.55:
+		_water_anim_timer = fmod(_water_anim_timer, 0.55)
+		_water_phase = 1 - _water_phase
+		if transition_overlay != null:
+			transition_overlay.queue_redraw()
 
 
 func _exit_tree() -> void:
@@ -290,6 +304,12 @@ class _TransitionOverlay extends Node2D:
 					if e_ch != "" and e_ch != "~" and e_ch != "b":
 						draw_rect(Rect2(px + s - 2.0, py, 1.0, s), foam)
 						draw_rect(Rect2(px + s - 1.0, py, 1.0, s), water_under)
+					# 2-frame pixel shimmer ripples
+					var shift := 3.0 if renderer._water_phase == 1 else 0.0
+					if (x * 3 + y * 5 + renderer._water_phase) % 4 == 0:
+						draw_rect(Rect2(px + 3.0 + shift, py + 7.0, 5.0, 1.0), Color("#8CC4DC", 0.34))
+					if (x * 7 + y * 2 + renderer._water_phase) % 5 == 0:
+						draw_rect(Rect2(px + 10.0 - shift, py + 14.0, 4.0, 1.0), Color("#B4E0F0", 0.28))
 
 				# 3. Road curb edges where '.' meets non-road/non-bridge
 				elif ch == ".":

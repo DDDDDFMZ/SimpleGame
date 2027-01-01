@@ -51,7 +51,19 @@ func _initialize() -> void:
 			if not FileAccess.file_exists(String(p)):
 				printerr("MISSING SFX: ", id, " -> ", p)
 				missing_sfx += 1
-	_check(missing_sfx == 0 and total_wavs == 39, "all 34 SFX IDs (39 WAV files incl. _01/_02 variants) exist on disk")
+	_check(missing_sfx == 0 and total_wavs >= 39, "all 34 SFX IDs (%d WAV files incl. layered_v2 variants) exist on disk" % total_wavs)
+
+	# 2b. Ambience beds verification (3 seamless OGG loops)
+	var amb_map: Dictionary = manifest.get("ambience", {})
+	_check(amb_map.size() == 3, "manifest contains 3 Ambience entries (got %d)" % amb_map.size())
+	var missing_amb := 0
+	for aid in amb_map:
+		var aentry: Dictionary = amb_map[aid]
+		var apath := String(aentry.get("path", ""))
+		if not FileAccess.file_exists(apath):
+			printerr("MISSING AMBIENCE: ", aid, " -> ", apath)
+			missing_amb += 1
+	_check(missing_amb == 0, "all 3 Ambience OGG files exist on disk")
 
 	# 3. SettingsService audio volume/mute persistence + clamping
 	var settings_script: Script = load("res://autoload/settings_service.gd")
@@ -175,9 +187,13 @@ func _initialize() -> void:
 	_check(audio.get_current_bgm() == "bgm_battle_intense", "climax tension selects bgm_battle_intense")
 
 	audio.set_paused(true)
-	_check(audio.is_paused() and audio.get_active_bgm_bus_lowpass_enabled(), "pause enables BGM low-pass ducking state")
+	_check(audio.is_paused() and audio.get_active_bgm_bus_lowpass_enabled() and audio.get_active_ambience_bus_lowpass_enabled(), "pause enables BGM+Ambience low-pass ducking state")
 	audio.set_paused(false)
-	_check(not audio.is_paused() and not audio.get_active_bgm_bus_lowpass_enabled(), "resume disables BGM low-pass ducking state")
+	_check(not audio.is_paused() and not audio.get_active_bgm_bus_lowpass_enabled() and not audio.get_active_ambience_bus_lowpass_enabled(), "resume disables BGM+Ambience low-pass ducking state")
+
+	_check(audio.play_ambience_for_atmosphere("harbor_dusk") and audio.get_current_ambience() == "amb_tavern_hearth", "harbor_dusk maps to amb_tavern_hearth")
+	_check(audio.play_ambience_for_atmosphere("mist_dusk") and audio.get_current_ambience() == "amb_mist_rain", "mist_dusk maps to amb_mist_rain")
+	_check(audio.play_ambience_for_atmosphere("altar_storm") and audio.get_current_ambience() == "amb_marsh_tide", "altar_storm maps to amb_marsh_tide")
 
 	var end_snap := {
 		"tick": 99,

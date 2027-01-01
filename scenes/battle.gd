@@ -27,13 +27,13 @@ var _last_player_base_hp: int = -1
 var _last_rep_rank: int = -1
 var _tutorial_contract: int = 0
 var _last_wave_index_seen: int = 0
-var _altar_intro_done: bool = false
-var _altar_finale_done: bool = false
+var _fired_story_cues: Dictionary = {}
 
 
 func _ready() -> void:
 	runner.ticked.connect(_on_ticked)
 	view.setup(runner)
+	view.camera_shake_requested.connect(_on_camera_shake_requested)
 	hud.spawn_requested.connect(_on_hud_spawn)
 	hud.charter_requested.connect(_on_charter_spawn)
 	hud.guild_action_requested.connect(_on_guild_action)
@@ -119,11 +119,12 @@ func _reset_and_start() -> void:
 	_last_rep_rank = int(init_snap.get("rep_rank", 0))
 	_tutorial_contract = 0
 	_last_wave_index_seen = 0
-	_altar_intro_done = false
-	_altar_finale_done = false
+	_fired_story_cues.clear()
 	camera.cancel_focus()
+	camera.reset_shake()
 	camera.director_paused = false
 	hud.clear_story_cue()
+	hud.set_result_story("")
 	if hud.tutorial_overlay != null:
 		hud.tutorial_overlay.clear_sequence()
 		hud.tutorial_overlay.set_paused_state(false)
@@ -131,6 +132,7 @@ func _reset_and_start() -> void:
 	var audio := _audio()
 	if audio != null:
 		audio.reset_battle_state()
+		audio.play_ambience_for_atmosphere(String(level_data.get("atmosphere", init_snap.get("map", {}).get("atmosphere", ""))))
 
 
 func _process(delta: float) -> void:
@@ -179,22 +181,20 @@ func _on_ticked(snapshot: Dictionary) -> void:
 	var wave_idx := int(snapshot.get("wave_index", 0))
 	if wave_idx > _last_wave_index_seen:
 		_last_wave_index_seen = wave_idx
-		if not GameState.endless_mode and GameState.selected_contract == 5 and wave_idx >= 6 and not _altar_finale_done:
-			_altar_finale_done = true
-			var altar_pos := _find_prop_pos(snapshot, "altar")
-			if altar_pos != Vector2.ZERO:
-				camera.focus_world_point(altar_pos, -1.0, 1.1, 0.5, true)
-			hud.show_story_cue("白冠回响", "外环石印裂开了——但地底还有更深的声音在应和！", 5.0)
+		_trigger_story_cues("wave", wave_idx, snapshot)
 
 	if bool(snapshot.get("finished", false)) and not result_recorded:
 		result_recorded = true
 		pause_mode = PauseMode.RESULT
 		runner.paused = true
+		camera.reset_shake()
 		if GameState.endless_mode:
 			GameState.record_endless(int(snapshot.get("score", 0)), int(snapshot.get("wave_index", 0)))
+			hud.set_result_story("")
 		else:
 			var issuer: Dictionary = GameState.current_issuer()
 			GameState.record_result(int(snapshot.get("contract", 0)), int(snapshot.get("stars", 0)), snapshot.get("guild_usage", {}), String(snapshot.get("patron_id", "")), snapshot, String(issuer.get("type", "")), String(issuer.get("id", "")))
+			hud.set_result_story(String(level_data.get("story_full_cn", "")))
 		var result_note := GameState.last_faction_text
 		if GameState.last_favor_text != "":
 			result_note = (result_note + " · " if result_note != "" else "") + GameState.last_favor_text
@@ -675,11 +675,18 @@ func _catalog_id(index: int) -> String:
 	return String(catalog[index].get("id", ""))
 
 
+func _on_camera_shake_requested(intensity: float, duration: float) -> void:
+	if camera != null and pause_mode == PauseMode.NONE:
+		camera.add_shake(intensity, duration)
+
+
 func _set_pause_mode(mode: int) -> void:
 	var prev_mode := pause_mode
 	pause_mode = mode
 	runner.paused = mode != PauseMode.NONE or (sim != null and sim.is_finished())
 	camera.director_paused = mode != PauseMode.NONE
+	if mode != PauseMode.NONE:
+		camera.reset_shake()
 	view.set_visual_paused(mode != PauseMode.NONE)
 	hud.set_paused(mode == PauseMode.MENU)
 	hud.set_pause_menu(mode == PauseMode.MENU)
@@ -865,12 +872,59 @@ func _notify_tutorial(action_name: String) -> void:
 		hud.tutorial_overlay.notify_action(action_name)
 
 
+func _trigger_story_cues(trigger_type: String, wave_num: int, snap: Dictionary) -> void:
+	if GameState.endless_mode or level_data.is_empty():
+		return
+	var cues: Variant = level_data.get("story_cues", [])
+	if not (cues is Array):
+		return
+	var cur_origin := String(GameState.origin_id)
+	var cur_patron := String(snap.get("patron_id", GameState.selected_patron))
+	for i in range((cues as Array).size()):
+		var raw: Variant = (cues as Array)[i]
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var cue: Dictionary = raw
+		var cue_id := String(cue.get("id", "%s_%d" % [trigger_type, i]))
+		if _fired_story_cues.has(cue_id):
+			continue
+		if String(cue.get("trigger", "start")) != trigger_type:
+			continue
+		if trigger_type == "wave" and int(cue.get("wave", 0)) != wave_num:
+			continue
+		var only_origin := String(cue.get("only_origin", ""))
+		if only_origin != "" and only_origin != cur_origin:
+			continue
+		var only_patron := String(cue.get("only_patron", ""))
+		if only_patron != "" and only_patron != cur_patron:
+			continue
+		var req_cleared := int(cue.get("require_cleared", 0))
+		if req_cleared > 0 and GameState.star_for(req_cleared) <= 0:
+			continue
+		_fired_story_cues[cue_id] = true
+		var focus_prop := String(cue.get("focus_prop", ""))
+		if focus_prop != "":
+			var prop_pos := _find_prop_pos(snap, focus_prop)
+			if prop_pos != Vector2.ZERO:
+				camera.focus_world_point(prop_pos, -1.0, float(cue.get("focus_hold", 1.1)), 0.5, true)
+		elif cue.has("focus_frac") and cue["focus_frac"] is Array and (cue["focus_frac"] as Array).size() >= 2 and sim != null:
+			var ff: Array = cue["focus_frac"]
+			camera.focus_world_point(Vector2(sim.world_width * float(ff[0]), sim.world_height * float(ff[1])), -1.0, float(cue.get("focus_hold", 0.9)), 0.5, true)
+		hud.show_story_cue(
+			String(cue.get("speaker", "")),
+			String(cue.get("text", "")),
+			float(cue.get("duration", 4.8)),
+			String(cue.get("portrait", ""))
+		)
+		return
+
+
 func _setup_level_tutorial_and_cues(init_snap: Dictionary) -> void:
 	if GameState.endless_mode:
 		return
 	var cid := int(GameState.selected_contract)
+	_trigger_story_cues("start", 0, init_snap)
 	if cid == 1:
-		hud.show_story_cue("灰鸦老兵", "赤旗沿北石道压境，先联络铁誓会拉起防线。", 5.0)
 		if not GameState.tutorial_seen and hud.tutorial_overlay != null:
 			_tutorial_contract = 1
 			hud.tutorial_overlay.start_sequence([
@@ -912,8 +966,6 @@ func _setup_level_tutorial_and_cues(init_snap: Dictionary) -> void:
 				},
 			], cid)
 	elif cid == 6:
-		hud.show_story_cue("旧友酒保", "黑市混混堵在盐仓巷口，正好演练战术令与裁撤轮换！", 4.8)
-		camera.focus_world_point(Vector2(sim.world_width * 0.55, sim.world_height * 0.48), -1.0, 0.9, 0.5, true)
 		if not GameState.tutorial_seen and hud.tutorial_overlay != null:
 			_tutorial_contract = 6
 			hud.tutorial_overlay.start_sequence([
@@ -936,12 +988,6 @@ func _setup_level_tutorial_and_cues(init_snap: Dictionary) -> void:
 					"action": "dismiss_rotate",
 				},
 			], cid)
-	elif cid == 5 and not _altar_intro_done:
-		_altar_intro_done = true
-		var altar_pos := _find_prop_pos(init_snap, "altar")
-		if altar_pos != Vector2.ZERO:
-			camera.focus_world_point(altar_pos, -1.0, 1.2, 0.55, true)
-		hud.show_story_cue("外环祭坛", "黑雾正从石印裂缝渗出，守住三条暗道直至黎明。", 5.0)
 
 
 func _on_tutorial_step_started(step_id: String, _step: Dictionary) -> void:

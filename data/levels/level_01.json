@@ -24,6 +24,44 @@
   ],
   "intro_message": "Press B to contact an available guild and hold the road. Slay marked captains for fame seals.",
   "intro_message_cn": "按 B 打开协会联络可用分会并守住古石道。击杀金色悬赏目标可夺取功勋印记。",
+  "story_cues": [
+	{
+	  "id": "l1_start_iron",
+	  "trigger": "start",
+	  "only_origin": "iron_veteran",
+	  "speaker": "铁誓铸师",
+	  "portrait": "iron_rep",
+	  "text": "赤旗沿北石道压境！凯尔，先联络老本行铁誓会拉起盾墙。",
+	  "duration": 5.0
+	},
+	{
+	  "id": "l1_start_verdant",
+	  "trigger": "start",
+	  "only_origin": "verdant_ranger",
+	  "speaker": "绿荫巡林长",
+	  "portrait": "verdant_rep",
+	  "text": "界桥风声不对，赤旗死者竟渗黑雾——借雾隐草抢先设伏！",
+	  "duration": 5.0
+	},
+	{
+	  "id": "l1_start_arcane",
+	  "trigger": "start",
+	  "only_origin": "arcane_scholar",
+	  "speaker": "星环执事",
+	  "portrait": "arcane_rep",
+	  "text": "伤口的黑雾读数异常，是受压沉魔。守住古道，取回他们的账簿！",
+	  "duration": 5.0
+	},
+	{
+	  "id": "l1_w3_captain",
+	  "trigger": "wave",
+	  "wave": 3,
+	  "speaker": "赤旗税头",
+	  "portrait": "red_captain",
+	  "text": "区区灰鸦也敢拦税？弟兄们，踏平界桥，活口留给黑仓！",
+	  "duration": 4.8
+	}
+  ],
   "waves": [
 	{
 	  "time": 20,

@@ -19,6 +19,27 @@
   "available_guilds": ["iron"],
   "intro_message": "Dockside brawl! Practice drag-select squads, pausing, tactical orders, and unit rotation.",
   "intro_message_cn": "码头混战开打！拖框编队调防两巷，善用暂停、[Z/X/C/V]指令与裁撤轮换。",
+  "story_cues": [
+    {
+      "id": "l6_start",
+      "trigger": "start",
+      "speaker": "老柯恩",
+      "portrait": "cohen",
+      "text": "酒还没温热呢！黑市混混堵在盐仓巷口，正好练练战术令与轮换！",
+      "duration": 4.8,
+      "focus_frac": [0.55, 0.48],
+      "focus_hold": 0.9
+    },
+    {
+      "id": "l6_w3_fixer",
+      "trigger": "wave",
+      "wave": 3,
+      "speaker": "老柯恩",
+      "portrait": "cohen",
+      "text": "包打听急眼搬冷箭来了，切后排收工，老头子请你们喝麦酒！",
+      "duration": 4.5
+    }
+  ],
   "waves": [
     {
       "time": 20,

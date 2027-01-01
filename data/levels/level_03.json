@@ -25,6 +25,25 @@
   ],
   "intro_message": "Press B to coordinate all three guilds. Spread out against splash fire; swamps slow heavy pushes.",
   "intro_message_cn": "按 B 统筹三家协会混编防线。分散站位防法术溅射，善用蚀魔沼迟滞重甲。",
+  "story_cues": [
+    {
+      "id": "l3_start",
+      "trigger": "start",
+      "speaker": "绿荫巡林长",
+      "portrait": "verdant_rep",
+      "text": "前面就是人猎场！三岔口全开，星环与绿荫都已备好援手。",
+      "duration": 5.0
+    },
+    {
+      "id": "l3_w6_seal",
+      "trigger": "wave",
+      "wave": 6,
+      "speaker": "星环执事",
+      "portrait": "arcane_rep",
+      "text": "那名术士腰间挂着王廷蜡印——灰港城里果然有人买单！",
+      "duration": 4.8
+    }
+  ],
   "waves": [
     {
       "time": 20,

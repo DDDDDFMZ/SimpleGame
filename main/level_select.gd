@@ -103,6 +103,7 @@ func _ready() -> void:
 	if audio != null:
 		audio.set_paused(false)
 		audio.play_bgm("bgm_title_hub", 0.8)
+		audio.play_ambience("amb_tavern_hearth", 1.2)
 
 	if not GameState.origin_chosen:
 		call_deferred("_open_origin_panel", false)
@@ -809,29 +810,34 @@ func _refresh_ui() -> void:
 				marker_idx = AppThemeScript.MARKER_SCROLL_DONE if cleared else AppThemeScript.MARKER_SCROLL_OPEN
 		marker.texture = AppThemeScript.make_campaign_marker(marker_idx)
 		marker.modulate = Color.WHITE if unlocked else Color(0.82, 0.80, 0.86, 0.90)
-		var border := Color("#4C4758")
+		var bg_col := Color("#221D1A", 0.88)
+		var border := Color("#5A4D3E")
+		if unlocked and is_boss:
+			bg_col = Color("#311818", 0.92)
+			border = Color("#D96852")
+		elif unlocked and is_opt:
+			bg_col = Color("#1B2A29", 0.90)
+			border = Color("#6AB8AE")
+		elif unlocked and cleared:
+			bg_col = Color("#332619", 0.92)
+			border = Color("#D9A84E")
+		elif unlocked:
+			bg_col = Color("#2B2118", 0.92)
+			border = Color("#C89B54")
 		if selected:
 			border = Color("#F5D46B")
-		elif unlocked and is_boss:
-			border = Color("#C85A4A")
-		elif unlocked and is_opt:
-			border = Color("#5FA8A0")
-		elif unlocked and cleared:
-			border = Color("#C49A45")
-		elif unlocked:
-			border = Color("#8C7248")
-		var psb := AppThemeScript.make_panel_style(Color(0.08, 0.06, 0.10, 0.86), border, 2 if selected else 1, 2)
+		var psb := AppThemeScript.make_panel_style(bg_col, border, 2 if selected else 1, 2)
 		psb.content_margin_left = 4.0
 		psb.content_margin_right = 4.0
 		psb.content_margin_top = 1.0
 		psb.content_margin_bottom = 1.0
 		plate.add_theme_stylebox_override("panel", psb)
 		nlbl.text = title
-		var title_col := Color("#8B8596") if not unlocked else (Color("#B7ECE4") if is_opt else Color("#F2E4C2"))
+		var title_col := Color("#9E9284") if not unlocked else (Color("#C2F0E6") if is_opt else (Color("#FFE2D4") if is_boss else Color("#F7E8C8")))
 		nlbl.add_theme_color_override("font_color", title_col)
 		var star_text := "★".repeat(stars) + "☆".repeat(maxi(0, 3 - stars))
 		slbl.text = (star_text if cleared else ("支线可选" if is_opt else "主线可接")) if unlocked else "未解锁"
-		var sub_col := Color("#F5D46B") if cleared else (Color("#76C8BF") if (unlocked and is_opt) else (Color("#C2B496") if unlocked else Color("#6C6678")))
+		var sub_col := Color("#F5D46B") if cleared else (Color("#76C8BF") if (unlocked and is_opt) else (Color("#C8B48E") if unlocked else Color("#7A6E62")))
 		slbl.add_theme_color_override("font_color", sub_col)
 		btn.disabled = false
 

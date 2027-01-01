@@ -14,8 +14,13 @@ const DEFAULT_ZOOM := 0.75
 
 var world_size: Vector2 = Vector2(1600.0, 900.0)
 var zoom_level: float = DEFAULT_ZOOM
+var shake_enabled: bool = true
 var director_state: int = DirectorState.IDLE
 var director_paused: bool = false
+var _shake_timer: float = 0.0
+var _shake_duration: float = 0.0
+var _shake_intensity: float = 0.0
+var _shake_phase: float = 0.0
 var _dir_start_pos: Vector2 = Vector2.ZERO
 var _dir_target_pos: Vector2 = Vector2.ZERO
 var _dir_saved_pos: Vector2 = Vector2.ZERO
@@ -40,6 +45,40 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	step_director(delta)
+	_step_shake(delta)
+
+
+func add_shake(intensity: float, duration: float) -> void:
+	if not shake_enabled or intensity <= 0.0 or duration <= 0.0:
+		return
+	var clamped_i := minf(intensity, 5.0)
+	if clamped_i >= _shake_intensity or _shake_timer <= 0.0:
+		_shake_intensity = clamped_i
+		_shake_duration = maxf(0.05, duration)
+		_shake_timer = _shake_duration
+	else:
+		_shake_timer = maxf(_shake_timer, duration * 0.5)
+
+
+func reset_shake() -> void:
+	_shake_timer = 0.0
+	_shake_duration = 0.0
+	_shake_intensity = 0.0
+	offset = Vector2.ZERO
+
+
+func _step_shake(delta: float) -> void:
+	if director_paused or _shake_timer <= 0.0 or delta <= 0.0:
+		return
+	_shake_timer = maxf(0.0, _shake_timer - delta)
+	if _shake_timer <= 0.0:
+		_shake_intensity = 0.0
+		offset = Vector2.ZERO
+		return
+	_shake_phase += delta * 68.0
+	var decay := _shake_timer / maxf(0.01, _shake_duration)
+	var amp := _shake_intensity * decay
+	offset = Vector2(sin(_shake_phase * 1.13) * amp, cos(_shake_phase * 1.47) * amp * 0.78)
 
 
 func set_world_size(size: Vector2) -> void:

@@ -6,10 +6,12 @@ extends Node2D
 ## ambush leaf bursts, arcane splash ripples, base hit flares, and promotion pulses.
 
 const UnitViewScript := preload("res://view/unit_view.gd")
+const AppThemeScript := preload("res://ui/theme/app_theme.gd")
 const PROJECTILES_PATH := "res://assets/art/vfx/projectiles.png"
 
 const POOL_PROJ := 64
 const POOL_FX := 96
+const POOL_TEXT := 48
 
 const PROJ_RECTS := {
 	"arrow": Rect2(0, 0, 16, 16),
@@ -26,14 +28,17 @@ var _proj_prev: Dictionary = {}
 var _proj_curr: Dictionary = {}
 var _proj_dir: Dictionary = {}
 var _proj_meta: Dictionary = {}
+var _proj_trail: Dictionary = {}
 var _proj_active_list: Array = []
 
 var _fx_pool: Array[Dictionary] = []
+var _float_texts: Array[Dictionary] = []
 var _last_event_tick: int = -1
 var _wave_banner_timer: float = 0.0
 var _wave_banner_num: int = 0
 var _world_size: Vector2 = Vector2(1600.0, 900.0)
 var _source_def_cache: Dictionary = {}
+var _font: Font = null
 var visual_paused: bool = false
 
 
@@ -61,6 +66,9 @@ func _init() -> void:
 		_proj_pool.append(sp)
 	for i in range(POOL_FX):
 		_fx_pool.append({"active": false})
+	for i in range(POOL_TEXT):
+		_float_texts.append({"active": false})
+	_font = AppThemeScript.get_font()
 
 
 func _exit_tree() -> void:
@@ -74,6 +82,7 @@ func reset() -> void:
 	_proj_curr.clear()
 	_proj_dir.clear()
 	_proj_meta.clear()
+	_proj_trail.clear()
 	_proj_active_list.clear()
 	_source_def_cache.clear()
 	_last_event_tick = -1
@@ -82,6 +91,8 @@ func reset() -> void:
 		sp.visible = false
 	for fx in _fx_pool:
 		fx["active"] = false
+	for ft in _float_texts:
+		ft["active"] = false
 	queue_redraw()
 
 
@@ -110,6 +121,12 @@ func sync_projectiles(proj_list: Array, battle_view: Node = null) -> void:
 			_proj_dir[id] = Vector2.RIGHT if int(p.get("team", 0)) == 0 else Vector2.LEFT
 		_proj_curr[id] = pt
 		_proj_meta[id] = p
+		var trail: Array = _proj_trail.get(id, [])
+		if trail.is_empty() or (trail[trail.size() - 1] as Vector2).distance_squared_to(pt) > 1.0:
+			trail.append(pt)
+			while trail.size() > 3:
+				trail.remove_at(0)
+		_proj_trail[id] = trail
 		if not _source_def_cache.has(id) and battle_view != null:
 			var src_id := int(p.get("source_id", -1))
 			var uv: Variant = battle_view.unit_views.get(src_id) if "unit_views" in battle_view else null
@@ -127,6 +144,7 @@ func sync_projectiles(proj_list: Array, battle_view: Node = null) -> void:
 			_proj_prev.erase(id)
 			_proj_dir.erase(id)
 			_proj_meta.erase(id)
+			_proj_trail.erase(id)
 			_source_def_cache.erase(id)
 
 
@@ -183,27 +201,59 @@ func consume_events(events: Array, battle_view: Node) -> void:
 					_spawn_ring(pos, 18.0, 0.25, Color("#F5D46B", 0.85), 1.8)
 			"unit_damaged":
 				var tgt_id := int(payload.get("target_id", -1))
+				var src_id := int(payload.get("source_id", -1))
+				var from_left := false
+				if battle_view != null and "unit_views" in battle_view:
+					var sv: Variant = battle_view.unit_views.get(src_id)
+					var tv: Variant = battle_view.unit_views.get(tgt_id)
+					if sv != null and tv != null:
+						from_left = sv.position.x <= tv.position.x
 				if battle_view != null and battle_view.has_method("notify_unit_hit"):
-					battle_view.notify_unit_hit(tgt_id)
+					battle_view.notify_unit_hit(tgt_id, from_left)
 				var atk_type := String(payload.get("attack_type", "melee"))
-				if bool(payload.get("is_splash", false)):
+				var is_charge := bool(payload.get("is_charge", false))
+				var is_splash := bool(payload.get("is_splash", false))
+				var amt := int(round(float(payload.get("amount", 0.0))))
+				if amt > 0:
+					var tgt_team := int(payload.get("team", 1))
+					var fcol := Color("#F4EFE6")
+					var ftxt := str(amt)
+					if is_charge:
+						fcol = Color("#F5D46B")
+						ftxt = "%d!" % amt
+					elif is_splash:
+						fcol = Color("#9CE3D4")
+					elif tgt_team == 0:
+						fcol = Color("#F28B82")
+					_spawn_float_text(pos + Vector2(0.0, -14.0), ftxt, fcol, 0.65)
+				if is_splash:
 					_spawn_ring(pos, 26.0, 0.22, Color("#9CE3D4", 0.72), 1.4)
-				elif bool(payload.get("is_charge", false)):
+				elif is_charge:
 					_spawn_ring(pos, 20.0, 0.22, Color("#F5D46B", 0.90), 2.0)
 					_spawn_burst(pos, 6, Color("#F5D46B"), 46.0, 0.22, 2.0)
+					if battle_view != null and battle_view.has_method("request_camera_shake"):
+						battle_view.request_camera_shake(1.1, 0.09)
 				elif atk_type == "melee":
 					_spawn_slash(pos, int(payload.get("team", 0)))
 				else:
 					_spawn_burst(pos, 4, Color("#FFF0A6"), 36.0, 0.16, 1.8)
+				if not is_charge and bool(payload.get("is_elite", false)) and battle_view != null and battle_view.has_method("request_camera_shake"):
+					battle_view.request_camera_shake(0.9, 0.08)
 			"unit_killed":
 				_spawn_burst(pos, 8, Color("#8A8498"), 28.0, 0.42, 3.0)
 				_spawn_ring(pos, 14.0, 0.30, Color("#14101C", 0.65), 1.6)
+				if (bool(payload.get("is_elite", false)) or bool(payload.get("is_target", false))) and battle_view != null and battle_view.has_method("request_camera_shake"):
+					battle_view.request_camera_shake(1.8, 0.14)
 			"unit_healed":
 				_spawn_heal_crosses(pos)
+				var hamt := int(round(float(payload.get("amount", 0.0))))
+				if hamt > 0:
+					_spawn_float_text(pos + Vector2(0.0, -15.0), "+%d" % hamt, Color("#82DC96"), 0.72)
 			"ambush_triggered":
 				_spawn_ring(pos, 32.0, 0.36, Color("#F5D46B", 0.90), 2.0)
 				_spawn_burst(pos, 10, Color("#468462"), 48.0, 0.45, 2.5)
 				_spawn_burst(pos, 5, Color("#2F5E48"), 32.0, 0.38, 2.2)
+				_spawn_float_text(pos + Vector2(0.0, -20.0), "伏击!", Color("#9CE3D4"), 0.85)
 			"base_hit":
 				var bteam := int(payload.get("team", 0))
 				var bid := String(payload.get("base_id", ""))
@@ -256,11 +306,39 @@ func _process(delta: float) -> void:
 			fx["active"] = false
 			continue
 		fx["pos"] = (fx["pos"] as Vector2) + (fx["vel"] as Vector2) * delta
+	for ft in _float_texts:
+		if not bool(ft.get("active", false)):
+			continue
+		dirty = true
+		ft["t"] = float(ft["t"]) + delta
+		if float(ft["t"]) >= float(ft["dur"]):
+			ft["active"] = false
+			continue
+		ft["pos"] = (ft["pos"] as Vector2) + (ft["vel"] as Vector2) * delta
+		ft["vel"] = (ft["vel"] as Vector2) * maxf(0.0, 1.0 - delta * 2.2)
+	if not _proj_trail.is_empty():
+		dirty = true
 	if dirty:
 		queue_redraw()
 
 
 func _draw() -> void:
+	# Lightweight projectile trails
+	for id in _proj_trail.keys():
+		var trail: Array = _proj_trail[id]
+		if trail.size() < 2:
+			continue
+		var meta: Dictionary = _proj_meta.get(id, {})
+		var style := _projectile_style_for(meta)
+		var tcol := Color("#E9DFC0", 0.36)
+		if style == "arcane_orb":
+			tcol = Color("#FF9A92", 0.48) if int(meta.get("team", 0)) != 0 else Color("#8AE8DE", 0.48)
+		elif style == "heavy_bolt":
+			tcol = Color("#F5D46B", 0.42)
+		for i in range(trail.size() - 1):
+			var seg_a := float(i + 1) / float(trail.size())
+			draw_line(trail[i], trail[i + 1], Color(tcol.r, tcol.g, tcol.b, tcol.a * seg_a), 1.4 if style == "arcane_orb" else 1.0)
+
 	for fx in _fx_pool:
 		if not bool(fx.get("active", false)):
 			continue
@@ -290,6 +368,47 @@ func _draw() -> void:
 		var wp := clampf(_wave_banner_timer / 0.85, 0.0, 1.0)
 		var ring_col := Color(0.91, 0.43, 0.39, wp * 0.45)
 		draw_rect(Rect2(2.0, 2.0, maxf(16.0, _world_size.x - 4.0), maxf(16.0, _world_size.y - 4.0)), ring_col, false, 4.0)
+
+	if _font == null:
+		_font = AppThemeScript.get_font()
+	if _font != null:
+		for ft in _float_texts:
+			if not bool(ft.get("active", false)):
+				continue
+			var prog := clampf(float(ft["t"]) / maxf(0.01, float(ft["dur"])), 0.0, 1.0)
+			var alpha := 1.0 if prog < 0.55 else clampf((1.0 - prog) / 0.45, 0.0, 1.0)
+			var p: Vector2 = ft["pos"]
+			var col: Color = ft["color"]
+			var txt := String(ft["text"])
+			draw_string(_font, p + Vector2(-7.0, 1.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color(0.05, 0.04, 0.08, alpha * 0.92))
+			draw_string(_font, p + Vector2(-8.0, 0.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color(col.r, col.g, col.b, alpha))
+
+
+func active_float_text_count() -> int:
+	var n := 0
+	for ft in _float_texts:
+		if bool(ft.get("active", false)):
+			n += 1
+	return n
+
+
+func _alloc_float_text() -> Dictionary:
+	for ft in _float_texts:
+		if not bool(ft.get("active", false)):
+			return ft
+	return _float_texts[0]
+
+
+func _spawn_float_text(pos: Vector2, text: String, color: Color, dur: float = 0.65) -> void:
+	var ft := _alloc_float_text()
+	var jitter_x := float(((int(pos.x) + _last_event_tick * 7) % 11) - 5)
+	ft["active"] = true
+	ft["pos"] = pos + Vector2(jitter_x, 0.0)
+	ft["vel"] = Vector2(jitter_x * 1.2, -26.0)
+	ft["t"] = 0.0
+	ft["dur"] = maxf(0.2, dur)
+	ft["text"] = text
+	ft["color"] = color
 
 
 func _alloc_fx() -> Dictionary:

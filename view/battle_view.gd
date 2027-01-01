@@ -9,6 +9,8 @@ const TerrainTilesetFactoryScript := preload("res://view/terrain_tileset_factory
 const MapPaletteScript := preload("res://view/map_palette.gd")
 const UnitViewScript := preload("res://view/unit_view.gd")
 const VfxLayerScript := preload("res://view/vfx_layer.gd")
+const FOG_SHADER_PATH := "res://assets/art/shaders/fog_tide.gdshader"
+const MAX_CORPSES := 48
 
 const PROPS_PATH := "res://assets/art/tiles/props_buildings.png"
 const REGION_P_OK := Rect2(0, 0, 64, 64)
@@ -44,9 +46,12 @@ var font: Font
 
 var _camp_sprites: Dictionary = {}
 var _camp_flash: Dictionary = {}
-var _shake_timer: float = 0.0
-var _shake_intensity: float = 0.0
+var _corpses: Array = []
+var _fog_rect: ColorRect
+var _fog_mat: ShaderMaterial
+var _glow_layer: Node2D
 var _sway_time: float = 0.0
+var _last_atmo: String = ""
 var visual_paused: bool = false
 
 
@@ -81,9 +86,47 @@ func _ready() -> void:
 	vfx_layer.z_index = 12
 	add_child(vfx_layer)
 
+	_glow_layer = _GlowOverlay.new()
+	_glow_layer.name = "GlowLayer"
+	_glow_layer.z_index = 14
+	(_glow_layer as _GlowOverlay).owner_view = self
+	var add_mat := CanvasItemMaterial.new()
+	add_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	_glow_layer.material = add_mat
+	add_child(_glow_layer)
+
+	_fog_rect = ColorRect.new()
+	_fog_rect.name = "FogTideOverlay"
+	_fog_rect.z_index = 18
+	_fog_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fog_rect.color = Color.WHITE
+	_fog_rect.position = Vector2.ZERO
+	_fog_rect.size = Vector2(1600.0, 900.0)
+	var fog_shader: Shader = null
+	if ResourceLoader.exists(FOG_SHADER_PATH):
+		fog_shader = load(FOG_SHADER_PATH) as Shader
+	if fog_shader == null:
+		var code := FileAccess.get_file_as_string(FOG_SHADER_PATH)
+		if not code.is_empty():
+			var s := Shader.new()
+			s.code = code
+			fog_shader = s
+	if fog_shader != null:
+		_fog_mat = ShaderMaterial.new()
+		_fog_mat.shader = fog_shader
+		_fog_rect.material = _fog_mat
+		_apply_atmosphere_params("ash_afternoon")
+	add_child(_fog_rect)
+
 
 func _exit_tree() -> void:
 	reset_view()
+	if _fog_rect != null:
+		_fog_rect.material = null
+	if _glow_layer != null:
+		_glow_layer.material = null
+		(_glow_layer as _GlowOverlay).owner_view = null
+	_fog_mat = null
 	clear_cache()
 	UnitViewScript.clear_cache()
 	VfxLayerScript.clear_cache()
@@ -93,23 +136,39 @@ func _exit_tree() -> void:
 
 func set_visual_paused(value: bool) -> void:
 	visual_paused = value
+	if map_renderer != null:
+		map_renderer.visual_paused = value
 	if vfx_layer != null:
 		vfx_layer.visual_paused = value
 	for uv in unit_views.values():
 		uv.visual_paused = value
+	for cv in _corpses:
+		if is_instance_valid(cv):
+			cv.visual_paused = value
 
 
 func _process(delta: float) -> void:
 	if visual_paused or (runner != null and runner.paused):
 		return
 	_sway_time += delta
-	if _shake_timer > 0.0:
-		_shake_timer = maxf(0.0, _shake_timer - delta)
-		if _shake_timer <= 0.0:
-			position = Vector2.ZERO
-		else:
-			var amp := _shake_intensity * (_shake_timer / 0.16)
-			position = Vector2(sin(_sway_time * 95.0) * amp, cos(_sway_time * 117.0) * amp * 0.7)
+	if _fog_mat != null:
+		_fog_mat.set_shader_parameter("u_time", _sway_time)
+	if _glow_layer != null:
+		_glow_layer.queue_redraw()
+
+	# Clean up expired corpses
+	if not _corpses.is_empty():
+		var alive_corpses: Array = []
+		for cv in _corpses:
+			if not is_instance_valid(cv):
+				continue
+			if cv.is_corpse_expired():
+				if cv.get_parent() != null:
+					cv.get_parent().remove_child(cv)
+				cv.queue_free()
+			else:
+				alive_corpses.append(cv)
+		_corpses = alive_corpses
 
 	# Decay camp hit flash
 	var flash_dirty := false
@@ -174,18 +233,24 @@ func notify_unit_attack(unit_id: int) -> void:
 		view.trigger_attack()
 
 
-func notify_unit_hit(unit_id: int) -> void:
+func notify_unit_hit(unit_id: int, from_left: bool = false) -> void:
 	var view: UnitView = unit_views.get(unit_id)
 	if view != null:
-		view.trigger_hit()
+		view.trigger_hit(from_left)
+
+
+func request_camera_shake(intensity: float, duration: float) -> void:
+	camera_shake_requested.emit(intensity, duration)
 
 
 func notify_base_hit(team: int, base_id: String) -> void:
 	var key := base_id if base_id != "" else ("p_base" if team == 0 else "e_base")
 	_camp_flash[key] = 0.22
-	_shake_intensity = 2.0
-	_shake_timer = 0.16
-	camera_shake_requested.emit(2.0, 0.16)
+	request_camera_shake(3.0, 0.22)
+
+
+func corpse_count() -> int:
+	return _corpses.size()
 
 
 func reset_view() -> void:
@@ -194,6 +259,12 @@ func reset_view() -> void:
 			view.get_parent().remove_child(view)
 		view.queue_free()
 	unit_views.clear()
+	for cv in _corpses:
+		if is_instance_valid(cv):
+			if cv.get_parent() != null:
+				cv.get_parent().remove_child(cv)
+			cv.queue_free()
+	_corpses.clear()
 	for sp in _camp_sprites.values():
 		if sp.get_parent() != null:
 			sp.get_parent().remove_child(sp)
@@ -207,10 +278,10 @@ func reset_view() -> void:
 	if map_renderer != null:
 		map_renderer.clear_map()
 	last_snapshot = {}
+	_last_atmo = ""
 	drag_active = false
 	drag_world_rect = Rect2()
 	order_preview_active = false
-	_shake_timer = 0.0
 	position = Vector2.ZERO
 	queue_redraw()
 
@@ -224,10 +295,15 @@ func _on_ticked(snapshot: Dictionary) -> void:
 	_sync_projectiles(snapshot.get("projectiles", []))
 	if vfx_layer != null:
 		var map: Dictionary = snapshot.get("map", {})
-		vfx_layer.set_world_size(Vector2(
-			float(snapshot.get("world_width", map.get("world_width", 1600.0))),
-			float(snapshot.get("world_height", map.get("world_height", 900.0)))
-		))
+		var ww := float(snapshot.get("world_width", map.get("world_width", 1600.0)))
+		var wh := float(snapshot.get("world_height", map.get("world_height", 900.0)))
+		if _fog_rect != null:
+			_fog_rect.size = Vector2(ww, wh)
+		var atmo := String(map.get("atmosphere", ""))
+		if atmo != _last_atmo:
+			_last_atmo = atmo
+			_apply_atmosphere_params(atmo)
+		vfx_layer.set_world_size(Vector2(ww, wh))
 		vfx_layer.sync_projectiles(snapshot.get("projectiles", []), self)
 		vfx_layer.consume_events(snapshot.get("events", []), self)
 		vfx_layer.update_projectiles_visual(runner.interpolation_alpha() if runner != null else 1.0)
@@ -320,10 +396,15 @@ func _sync_units(units_data: Array) -> void:
 	for id in unit_views.keys():
 		if not seen.has(id):
 			var old_v: UnitView = unit_views[id]
-			if old_v.get_parent() != null:
-				old_v.get_parent().remove_child(old_v)
-			old_v.queue_free()
 			unit_views.erase(id)
+			old_v.start_death()
+			_corpses.append(old_v)
+			while _corpses.size() > MAX_CORPSES:
+				var oldest: UnitView = _corpses.pop_front()
+				if is_instance_valid(oldest):
+					if oldest.get_parent() != null:
+						oldest.get_parent().remove_child(oldest)
+					oldest.queue_free()
 
 
 func _draw() -> void:
@@ -333,28 +414,6 @@ func _draw() -> void:
 	# Atmospheric dark-mist perimeter framing
 	draw_rect(Rect2(0.0, 0.0, world_w, world_h), Color("#14101C", 0.65), false, 4.0)
 	draw_rect(Rect2(0.0, 0.0, world_w, world_h), Color("#4A4658", 0.8), false, 1.5)
-
-	# Level/map atmosphere tint overlay (kept subtle so terrain & units remain crisp)
-	var atmo := String(map.get("atmosphere", ""))
-	if atmo != "":
-		var tint := Color(0.0, 0.0, 0.0, 0.0)
-		match atmo:
-			"ash_afternoon":
-				tint = Color(0.55, 0.36, 0.22, 0.06)
-			"harbor_dusk":
-				tint = Color(0.62, 0.44, 0.20, 0.07)
-			"mist_dusk":
-				tint = Color(0.24, 0.34, 0.46, 0.09)
-			"night_raid":
-				tint = Color(0.10, 0.16, 0.30, 0.14)
-			"storm_gorge":
-				tint = Color(0.14, 0.22, 0.30, 0.10)
-			"altar_storm":
-				tint = Color(0.12, 0.22, 0.28, 0.13)
-			"night_mist":
-				tint = Color(0.10, 0.20, 0.32, 0.15)
-		if tint.a > 0.0:
-			draw_rect(Rect2(0.0, 0.0, world_w, world_h), tint, true)
 
 	# Terrain & narrative props
 	for prop in map.get("props", []):
@@ -489,9 +548,95 @@ func _draw() -> void:
 		draw_line(order_preview_pos + Vector2(0.0, -6.0), order_preview_pos + Vector2(0.0, 6.0), pc, 1.2)
 
 
+func _apply_atmosphere_params(atmo: String) -> void:
+	if _fog_mat == null:
+		return
+	var fog_col := Color(0.56, 0.66, 0.74, 1.0)
+	var tint_col := Color(0.18, 0.22, 0.30, 0.04)
+	var density := 0.11
+	var vig := 0.24
+	var wind := Vector2(0.022, 0.006)
+	match atmo:
+		"ash_afternoon":
+			fog_col = Color(0.76, 0.64, 0.50, 1.0)
+			tint_col = Color(0.52, 0.34, 0.18, 0.04)
+			density = 0.09
+			vig = 0.20
+			wind = Vector2(0.018, 0.004)
+		"harbor_dusk":
+			fog_col = Color(0.74, 0.58, 0.42, 1.0)
+			tint_col = Color(0.56, 0.36, 0.16, 0.05)
+			density = 0.10
+			vig = 0.24
+			wind = Vector2(0.020, 0.005)
+		"mist_dusk":
+			fog_col = Color(0.52, 0.66, 0.78, 1.0)
+			tint_col = Color(0.20, 0.30, 0.44, 0.07)
+			density = 0.15
+			vig = 0.30
+			wind = Vector2(0.028, 0.008)
+		"night_raid":
+			fog_col = Color(0.32, 0.46, 0.66, 1.0)
+			tint_col = Color(0.08, 0.14, 0.28, 0.11)
+			density = 0.17
+			vig = 0.38
+			wind = Vector2(0.032, 0.012)
+		"storm_gorge":
+			fog_col = Color(0.42, 0.56, 0.68, 1.0)
+			tint_col = Color(0.12, 0.20, 0.28, 0.08)
+			density = 0.16
+			vig = 0.32
+			wind = Vector2(0.045, 0.016)
+		"altar_storm":
+			fog_col = Color(0.30, 0.62, 0.70, 1.0)
+			tint_col = Color(0.10, 0.20, 0.28, 0.10)
+			density = 0.19
+			vig = 0.36
+			wind = Vector2(0.048, 0.018)
+		"night_mist":
+			fog_col = Color(0.36, 0.56, 0.72, 1.0)
+			tint_col = Color(0.08, 0.18, 0.30, 0.12)
+			density = 0.20
+			vig = 0.40
+			wind = Vector2(0.026, 0.010)
+	_fog_mat.set_shader_parameter("u_fog_color", fog_col)
+	_fog_mat.set_shader_parameter("u_tint_color", tint_col)
+	_fog_mat.set_shader_parameter("u_fog_density", density)
+	_fog_mat.set_shader_parameter("u_vignette_strength", vig)
+	_fog_mat.set_shader_parameter("u_wind_dir", wind)
+
+
 func _point(value: Variant) -> Vector2:
 	if value is Vector2:
 		return value
 	if value is Array and value.size() >= 2:
 		return Vector2(float(value[0]), float(value[1]))
 	return Vector2.ZERO
+
+
+class _GlowOverlay extends Node2D:
+	var owner_view: BattleView
+
+	func _draw() -> void:
+		if owner_view == null:
+			return
+		var t := owner_view._sway_time
+		var snap: Dictionary = owner_view.last_snapshot
+		var map: Dictionary = snap.get("map", {})
+		var bases: Array = snap.get("bases", [])
+		if bases.is_empty():
+			bases = map.get("bases", [])
+		for base in bases:
+			var pos := owner_view._point(base.get("pos", []))
+			var team := int(base.get("team", -1))
+			var flicker := 0.10 + 0.05 * sin(t * 7.5 + float(team) * 2.1)
+			var brazier := pos + Vector2(-10.0 if team == 0 else 14.0, -14.0)
+			draw_circle(brazier, 34.0, Color("#F2A03D", flicker * 0.42))
+			draw_circle(brazier, 18.0, Color("#FFBE5C", flicker))
+		for prop in map.get("props", []):
+			if String(prop.get("type", "")) == "altar":
+				var p := owner_view._point(prop.get("pos", []))
+				var radius := float(prop.get("radius", 12.0))
+				var pulse := 0.14 + 0.07 * sin(t * 2.8 + p.x * 0.01)
+				draw_circle(p, radius + 34.0, Color("#3EC8D4", pulse * 0.35))
+				draw_circle(p, radius + 16.0, Color("#78F0F2", pulse * 0.72))

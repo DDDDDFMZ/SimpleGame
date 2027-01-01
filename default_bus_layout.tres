@@ -16,6 +16,10 @@ ratio = 3.0
 attack_us = 10.0
 release_ms = 120.0
 
+[sub_resource type="AudioEffectLowPassFilter" id="AudioEffectLowPassFilter_amb"]
+resource_name = "LowPassFilter"
+cutoff_hz = 1100.0
+
 [resource]
 bus/0/effect/0/effect = SubResource("AudioEffectLimiter_master")
 bus/0/effect/0/enabled = true
@@ -41,3 +45,11 @@ bus/3/mute = false
 bus/3/bypass_fx = false
 bus/3/volume_db = 0.0
 bus/3/send = &"Master"
+bus/4/name = &"Ambience"
+bus/4/solo = false
+bus/4/mute = false
+bus/4/bypass_fx = false
+bus/4/volume_db = 0.0
+bus/4/send = &"Master"
+bus/4/effect/0/effect = SubResource("AudioEffectLowPassFilter_amb")
+bus/4/effect/0/enabled = false

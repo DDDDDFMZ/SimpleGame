@@ -29,6 +29,25 @@
   ],
   "intro_message": "Press B to enlist available guilds. Shield walls blunt arrows; fast flankers hunt bows.",
   "intro_message_cn": "按 B 联络可用协会扩编防线。重盾减伤可抗箭雨，斥候潜行最克敌方后排。",
+  "story_cues": [
+    {
+      "id": "l2_start",
+      "trigger": "start",
+      "speaker": "凯尔",
+      "portrait": "kyle",
+      "text": "马车完好、货物未动，只有人蒸发了……盯紧南路雾隐草里的冷箭！",
+      "duration": 5.0
+    },
+    {
+      "id": "l2_w4_qm",
+      "trigger": "wave",
+      "wave": 4,
+      "speaker": "赤旗税头",
+      "portrait": "red_captain",
+      "text": "空铁链是留给你们的！别想追进雾沼！",
+      "duration": 4.5
+    }
+  ],
   "waves": [
     {
       "time": 20,
