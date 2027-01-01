@@ -162,6 +162,94 @@
       "shadow_ry": 2.5,
       "faction_mode": "native",
       "projectile_style": "none"
+    },
+    "red_ambusher": {
+      "texture": "res://assets/art/units/red_ambusher.png",
+      "frame_size": [24, 24],
+      "cols": 4,
+      "rows": 4,
+      "anchor": [12, 22],
+      "shadow_rx": 5.5,
+      "shadow_ry": 2.2,
+      "faction_mode": "native",
+      "projectile_style": "none"
+    },
+    "red_blight_thrall": {
+      "texture": "res://assets/art/units/red_blight_thrall.png",
+      "frame_size": [24, 24],
+      "cols": 4,
+      "rows": 4,
+      "anchor": [12, 22],
+      "shadow_rx": 5.8,
+      "shadow_ry": 2.3,
+      "faction_mode": "native",
+      "projectile_style": "none"
+    },
+    "red_sapper": {
+      "texture": "res://assets/art/units/red_sapper.png",
+      "frame_size": [24, 24],
+      "cols": 4,
+      "rows": 4,
+      "anchor": [12, 22],
+      "shadow_rx": 6.5,
+      "shadow_ry": 2.5,
+      "faction_mode": "native",
+      "projectile_style": "none"
+    },
+    "outer_pact_altar": {
+      "texture": "res://assets/art/units/outer_pact_altar.png",
+      "frame_size": [32, 32],
+      "cols": 4,
+      "rows": 4,
+      "anchor": [16, 28],
+      "shadow_rx": 12.0,
+      "shadow_ry": 4.2,
+      "faction_mode": "native",
+      "projectile_style": "none"
+    },
+    "white_crown_echo": {
+      "texture": "res://assets/art/units/white_crown_echo.png",
+      "frame_size": [32, 32],
+      "cols": 4,
+      "rows": 4,
+      "anchor": [16, 29],
+      "shadow_rx": 10.5,
+      "shadow_ry": 3.6,
+      "faction_mode": "native",
+      "projectile_style": "arcane_orb"
+    },
+    "soul_wolf": {
+      "texture": "res://assets/art/units/soul_wolf.png",
+      "frame_size": [32, 32],
+      "cols": 4,
+      "rows": 4,
+      "anchor": [16, 26],
+      "shadow_rx": 8.5,
+      "shadow_ry": 2.8,
+      "faction_mode": "native",
+      "projectile_style": "none"
+    },
+    "mud_troll": {
+      "texture": "res://assets/art/units/mud_troll.png",
+      "frame_size": [32, 32],
+      "cols": 4,
+      "rows": 4,
+      "anchor": [16, 28],
+      "shadow_rx": 10.5,
+      "shadow_ry": 3.5,
+      "faction_mode": "native",
+      "projectile_style": "none"
+    },
+    "sunken_drowned": {
+      "texture": "res://assets/art/units/sunken_drowned.png",
+      "frame_size": [32, 32],
+      "cols": 4,
+      "rows": 4,
+      "anchor": [16, 27],
+      "shadow_rx": 7.0,
+      "shadow_ry": 2.6,
+      "faction_mode": "native",
+      "projectile_style": "arcane_orb"
     }
   },
   "props": {

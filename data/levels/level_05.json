@@ -10,6 +10,7 @@
   "intel_cn": "第一幕终局（6 波）：三路齐开且含多名精英与法师；通关后解锁无尽悬赏。",
   "map": "res://data/maps/outer_altar_ruin.json",
   "atmosphere": "altar_storm",
+  "altar_spawn": {"unit": "outer_pact_altar", "pos": [820.0, 450.0], "route": "enemy_mid"},
   "mode": "defense",
   "base_hp": 20,
   "base_damage": 1,
@@ -101,7 +102,9 @@
       "message": "Wave 4: The marsh answers! Split mages push north and mid; bows sweep south.",
       "message_cn": "第 4 波：雾沼共鸣！双线法师分压北林与中桥，三名弓手沿南沼扫射，勿令溅射成灾。",
       "spawns": [
-        {"unit": "rogue", "count": 3, "route": "enemy_north"},
+        {"unit": "rogue", "count": 2, "route": "enemy_north"},
+        {"unit": "red_ambusher", "count": 1, "route": "enemy_north"},
+        {"unit": "red_blight_thrall", "count": 2, "route": "enemy_mid"},
         {"unit": "mage", "count": 1, "route": "enemy_north"},
         {"unit": "mage", "count": 1, "route": "enemy_mid"},
         {"unit": "archer", "count": 3, "route": "enemy_south"},
@@ -114,8 +117,9 @@
       "message": "Wave 5: Noble retainers arrive to silence witnesses before dawn.",
       "message_cn": "第 5 波：灰港贵族私兵赶来灭口！天亮前必须顶住三路合围。",
       "spawns": [
-        {"unit": "knight", "count": 2, "route": "enemy_north"},
-        {"unit": "swordsman", "count": 3, "route": "enemy_mid"},
+        {"unit": "knight", "count": 1, "route": "enemy_north"},
+        {"unit": "red_sapper", "count": 2, "route": "enemy_mid"},
+        {"unit": "swordsman", "count": 2, "route": "enemy_mid"},
         {"unit": "spearman", "count": 2, "route": "enemy_south"},
         {"unit": "knight", "count": 1, "elite": true, "target": true, "route": "enemy_north"}
       ],
@@ -127,10 +131,10 @@
       "message_cn": "第 6 波：外环祭坛将碎，地底却传来白冠回响——这不过是沉都的第一道封印！（第二幕伏笔）",
       "spawns": [
         {"unit": "knight", "count": 1, "route": "enemy_north"},
-        {"unit": "mage", "count": 2, "route": "enemy_mid"},
-        {"unit": "archer", "count": 3, "route": "enemy_south"},
-        {"unit": "swordsman", "count": 4, "route": "enemy_mid"},
-        {"unit": "mage", "count": 1, "elite": true, "target": true, "route": "enemy_north"}
+        {"unit": "mage", "count": 1, "route": "enemy_mid"},
+        {"unit": "archer", "count": 2, "route": "enemy_south"},
+        {"unit": "swordsman", "count": 2, "route": "enemy_mid"},
+        {"unit": "white_crown_echo", "count": 1, "target": true, "route": "enemy_mid"}
       ],
       "route": "enemy_mid"
     }

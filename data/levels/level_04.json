@@ -185,8 +185,13 @@
         },
         {
           "unit": "swordsman",
-          "count": 4,
+          "count": 3,
           "route": "enemy_ford_ambush"
+        },
+        {
+          "unit": "red_sapper",
+          "count": 2,
+          "route": "enemy_bridge_main"
         },
         {
           "unit": "knight",

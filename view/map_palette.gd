@@ -94,6 +94,8 @@ static func paint_tile_into(image: Image, ox: int, oy: int, tile_px: int, base: 
 			_paint_water_tile(image, ox, oy, tile_px, vseed)
 		"rock":
 			_paint_rock_tile(image, ox, oy, tile_px, vseed)
+		"tidal_shoal":
+			_paint_tidal_shoal_tile(image, ox, oy, tile_px, vseed)
 		_:
 			_paint_compact_tile(image, ox, oy, tile_px, base, pattern, gx, gy)
 
@@ -112,6 +114,7 @@ static func _paint_compact_tile(image: Image, ox: int, oy: int, tile_px: int, ba
 		"dense_forest": c = Color("#1C3625")
 		"water": c = Color("#20445C")
 		"rock": c = Color("#4E4842")
+		"tidal_shoal": c = Color("#4E6866")
 	for py in range(tile_px):
 		for px in range(tile_px):
 			var n := _hash_i(gx * 16 + px, gy * 16 + py, 7)
@@ -398,3 +401,31 @@ static func _paint_rock_tile(image: Image, ox: int, oy: int, s: int, v: int) -> 
 			elif n < 0.12:
 				col = dark
 			image.set_pixel(ox + px, oy + py, col)
+
+
+static func _paint_tidal_shoal_tile(image: Image, ox: int, oy: int, s: int, v: int) -> void:
+	var silt := Color("#3D5554")
+	var base := Color("#4E6866")
+	var salt := Color("#7C948E")
+	var puddle := Color("#2B4B56")
+	var gleam := Color("#6E9DA8")
+	for py in range(s):
+		for px in range(s):
+			var n := _hash_i(px, py, v)
+			var wave := sin(float(py) * 0.65 + float(px + (v % 9)) * 0.25)
+			var col := base
+			if wave < -0.52 and n > 0.32:
+				col = puddle
+			elif wave > 0.65 and n > 0.55:
+				col = salt
+			elif n < 0.22:
+				col = silt
+			elif n > 0.88:
+				col = salt
+			image.set_pixel(ox + px, oy + py, col)
+	# Subtle receding tide sheen streaks
+	for r in range(3):
+		var rx := int(_hash_i(r, 13, v) * float(s - 5)) + 1
+		var ry := int(_hash_i(r, 19, v) * float(s - 2)) + 1
+		image.set_pixel(ox + rx, oy + ry, gleam)
+		image.set_pixel(ox + rx + 1, oy + ry, salt)

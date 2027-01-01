@@ -7,6 +7,7 @@ var route: Variant = 0
 var def_id: String = ""
 var elite: bool = false
 var guild_id: String = ""
+var branch_id: String = ""
 var unit_ids: Array = []
 var world_pos: Vector2 = Vector2.ZERO
 var count: int = 1
@@ -74,10 +75,24 @@ static func return_squad(p_ids: Array) -> RefCounted:
 	return c
 
 
-static func forge_guild(p_guild_id: String) -> RefCounted:
+static func forge_guild(p_guild_id: String, p_branch_id: String = "") -> RefCounted:
 	var c := new()
 	c.type = "forge_guild"
 	c.guild_id = p_guild_id
+	c.branch_id = p_branch_id
+	return c
+
+
+static func call_wave_early() -> RefCounted:
+	var c := new()
+	c.type = "call_wave_early"
+	return c
+
+
+static func choose_endless_pact(p_pact_id: String) -> RefCounted:
+	var c := new()
+	c.type = "choose_endless_pact"
+	c.def_id = p_pact_id
 	return c
 
 

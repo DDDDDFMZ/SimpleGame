@@ -319,7 +319,23 @@ func campaign_node(contract_id: int) -> Dictionary:
 	_ensure_data()
 	if game_data == null:
 		return {}
-	return (game_data.campaign_nodes.get(contract_id, {}) as Dictionary).duplicate(true)
+	var found: Dictionary = game_data.node_def(contract_id)
+	return found.duplicate(true)
+
+
+func chapter2_ids() -> Array:
+	_ensure_data()
+	if game_data == null:
+		return []
+	return game_data.chapter2_order.duplicate()
+
+
+func get_chapter2_contracts() -> Array:
+	return chapter2_ids()
+
+
+func is_chapter2_unlocked() -> bool:
+	return star_for(5) > 0
 
 
 func campaign_ids() -> Array:
@@ -395,6 +411,7 @@ func star_for(contract_id: int) -> int:
 func node_strategic_bonus(contract_id: int) -> Dictionary:
 	_ensure_data()
 	var total_gold := 0
+	var total_weaken := 0
 	var texts: Array = []
 	if game_data != null and contract_id > 0:
 		for node_id in game_data.campaign_order:
@@ -403,18 +420,31 @@ func node_strategic_bonus(contract_id: int) -> Dictionary:
 			if int(node.get("bonus_for_node", 0)) == contract_id and star_for(nid) > 0:
 				var bg := int(node.get("bonus_gold", 0))
 				total_gold += bg
+				total_weaken += int(node.get("bonus_weaken_elites", 0))
 				var bt := String(node.get("bonus_text_cn", ""))
 				if bt != "":
 					texts.append(bt)
 	return {
 		"gold": total_gold,
+		"weaken_elites": total_weaken,
 		"texts": texts,
 		"text": "；".join(PackedStringArray(texts)),
 	}
 
 
+func hero_bonus_summary() -> String:
+	var lv := clampi(hero_level, 1, 5)
+	var bonus_lvs := maxi(0, lv - 1)
+	var per_lv_gold := float(game_data.get_balance("hero_gold_per_level", 5.0)) if game_data != null else 5.0
+	var gold_b := 0 if bonus_lvs == 0 else (25 if bonus_lvs >= 4 else int(round(float(bonus_lvs) * (per_lv_gold + 1.0))))
+	var red_pct := int(round(float(bonus_lvs) * (float(game_data.get_balance("hero_order_cost_reduction_per_level", 0.04)) if game_data != null else 0.04) * 100.0))
+	if bonus_lvs == 0:
+		return "团长 Lv.%d（升级后享起始金与战术令折扣）" % lv
+	return "团长 Lv.%d：起始金 +%d · 令费 -%d%%" % [lv, gold_b, red_pct]
+
+
 func profile() -> Dictionary:
-	var strat := node_strategic_bonus(selected_contract) if not endless_mode else {"gold": 0, "text": ""}
+	var strat := node_strategic_bonus(selected_contract) if not endless_mode else {"gold": 0, "weaken_elites": 0, "text": ""}
 	return {
 		"unlocked_guilds": unlocked_guilds.duplicate(),
 		"guild_favor": guild_favor.duplicate(),
@@ -428,6 +458,7 @@ func profile() -> Dictionary:
 		"contract_text": String(contract_bonus().get("text", "")),
 		"contract_bonus": contract_bonus(),
 		"strategic_gold": int(strat.get("gold", 0)),
+		"strategic_weaken_elites": int(strat.get("weaken_elites", 0)),
 		"strategic_text": String(strat.get("text", "")),
 		"preselected_support": selected_support_units.duplicate(),
 		"hero_level": hero_level,
@@ -671,8 +702,8 @@ func expedition_info(contract_id: int) -> Dictionary:
 	if game_data == null:
 		return {}
 	var node := campaign_node(contract_id)
-	var path := game_data.get_level_path(contract_id)
-	var level: Dictionary = game_data.level_defs.get(path, {})
+	var path := game_data.level_path_for(contract_id)
+	var level: Dictionary = game_data.level_defs.get(path, game_data.chapter2_level_defs.get(path, {}))
 	var map_path := String(level.get("map", ""))
 	var map: MapData = game_data.map_for_level(level) if not level.is_empty() else null
 	var choice := String(node.get("issuer_type", "")) == "faction" and not (node.get("allowed_patrons", []) as Array).is_empty()
@@ -757,7 +788,7 @@ func endless_info() -> Dictionary:
 
 func get_level_path(contract_id: int) -> String:
 	_ensure_data()
-	return game_data.get_level_path(contract_id) if game_data != null else ""
+	return game_data.level_path_for(contract_id) if game_data != null else ""
 
 
 func get_contracts() -> Array:
@@ -771,6 +802,8 @@ func get_max_contract() -> int:
 	var maximum := 0
 	for contract_id in game_data.campaign_order:
 		maximum = maxi(maximum, int(contract_id))
+	for ch2_id in game_data.chapter2_order:
+		maximum = maxi(maximum, int(ch2_id))
 	return maximum
 
 
@@ -988,12 +1021,16 @@ func _faction_delta(faction_id: String, earned_stars: int, result: Dictionary) -
 			delta += 1
 			reasons.append("低战损")
 	elif faction_id == "freeports":
-		if int(stats.get("gold_unspent", result.get("gold", 0))) >= 40:
+		var unspent := int(stats.get("gold_unspent", result.get("gold", 0)))
+		var recruited := int(stats.get("units_recruited", 0))
+		var lost := int(stats.get("units_lost", 0))
+		var has_term := String(result.get("contract_term", selected_contract_term)) != ""
+		if unspent >= 40:
 			delta += 1
 			reasons.append("结余充足")
-		if int(stats.get("units_recruited", 0)) > 0 and float(stats.get("avg_unit_cost", 999.0)) <= 40.0:
+		if recruited > 0 and ((has_term and lost <= 5) or (lost <= 3 and unspent >= 50)):
 			delta += 1
-			reasons.append("低成本阵容")
+			reasons.append("高效商约")
 	return {"delta": mini(3, delta), "reasons": reasons}
 
 

@@ -139,6 +139,8 @@ func build_guilds() -> Array:
 			"t3_bonus_text_cn": String(guild.get("t3_bonus_text_cn", "")),
 			"forge_name_cn": String(guild.get("forge_name_cn", "")),
 			"forge_level": forge_lv,
+			"forge_branch": sim.economy.forge_branch(guild_id),
+			"forge_lv3_branches": (guild.get("lv3_branches", []) as Array).duplicate(true),
 			"forge_max": forge_levels.size(),
 			"forge_rank_gate": forge_gate,
 			"forge_unlocked": forge_unlocked,
@@ -154,7 +156,7 @@ func build_guilds() -> Array:
 
 func build_orders() -> Array:
 	var out: Array = []
-	var cd_mult := float(sim.economy.rank_bonus().get("order_cd_mult", 1.0))
+	var cd_mult := float(sim.economy.rank_bonus().get("order_cd_mult", 1.0)) * float(sim.endless_order_cd_mult)
 	for order_id in ["field_heal", "march_drum", "signal_flare", "emergency_veteran"]:
 		var od: Dictionary = sim.economy.order_def(order_id)
 		if od.is_empty():
@@ -493,6 +495,17 @@ func build_full() -> Dictionary:
 		"promo_ready": sim.rep_rank < sim.promo_kills.size() and sim.fame >= int(sim.promo_kills[sim.rep_rank]) and (not sim.economy_enabled or sim.gold >= int(sim.promo_cost[sim.rep_rank])),
 		"rank_bonus": sim.economy.rank_bonus(),
 		"forge_levels": sim.guild_forge_level.duplicate(),
+		"forge_branches": sim.guild_forge_branch.duplicate(),
+		"early_call": sim.wave_spawner.can_call_wave_early(),
+		"early_calls": sim.early_calls,
+		"econ_nodes": sim.map_features.build_snapshot() if sim.map_features != null else [],
+		"tide_state": sim.map_features.build_tide_snapshot() if sim.map_features != null else {"enabled": false, "phase": "low", "timer": 0.0, "cycle_count": 0},
+		"econ_bonus_gold": int(floor(sim.econ_bonus_gold)),
+		"hero_level": sim.hero_level,
+		"hero_gold_bonus": sim.hero_gold_bonus,
+		"hero_order_discount_pct": int(round((1.0 - sim.hero_order_cost_mult) * 100.0)),
+		"pending_endless_choices": sim.pending_endless_choices.duplicate(true),
+		"active_endless_pacts": sim.active_endless_pacts.duplicate(true),
 		"orders": build_orders(),
 		"catalog": build_catalog(),
 		"guilds": build_guilds(),

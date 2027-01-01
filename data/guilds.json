@@ -8,14 +8,18 @@
     "unlock_after": 0,
     "sort_order": 0,
     "t3_bonus": {
-      "hp_mult": 1.10
+      "hp_mult": 1.08
     },
-    "t3_bonus_text_cn": "古铁壁誓 · 全军生命 +10%",
+    "t3_bonus_text_cn": "古铁壁誓 · 全军生命 +8%",
     "forge_name_cn": "铁誓锻炉",
     "forge_levels": [
-      { "cost": 90, "hp_mult": 1.08, "damage_mult": 1.00, "range_mult": 1.00, "heal_mult": 1.00, "cost_mult": 0.96, "text_cn": "生命 +8% · 造价 -4%" },
-      { "cost": 140, "hp_mult": 1.16, "damage_mult": 1.05, "range_mult": 1.00, "heal_mult": 1.00, "cost_mult": 0.93, "text_cn": "生命 +16% · 伤害 +5% · 造价 -7%" },
-      { "cost": 200, "hp_mult": 1.25, "damage_mult": 1.10, "range_mult": 1.00, "heal_mult": 1.00, "cost_mult": 0.90, "text_cn": "生命 +25% · 伤害 +10% · 造价 -10%" }
+      { "cost": 90, "hp_mult": 1.06, "damage_mult": 1.00, "range_mult": 1.00, "heal_mult": 1.00, "cost_mult": 0.96, "text_cn": "生命 +6% · 造价 -4%" },
+      { "cost": 140, "hp_mult": 1.10, "damage_mult": 1.04, "range_mult": 1.00, "heal_mult": 1.00, "cost_mult": 0.94, "text_cn": "生命 +10% · 伤害 +4% · 造价 -6%" },
+      { "cost": 200, "hp_mult": 1.12, "damage_mult": 1.06, "range_mult": 1.00, "heal_mult": 1.00, "cost_mult": 0.92, "text_cn": "生命 +12% · 伤害 +6% · 二选一质变" }
+    ],
+    "lv3_branches": [
+      { "id": "iron_thorns", "name_cn": "棘铁反甲", "desc_cn": "铁誓盾墙单位受近战攻击时反弹 22% 伤害" },
+      { "id": "iron_phalanx", "name_cn": "联盾磐阵", "desc_cn": "铁誓单位为 40px 内邻近友军提供 12% 减伤" }
     ],
     "tiers": [
       {
@@ -49,14 +53,18 @@
     "unlock_after": 1,
     "sort_order": 1,
     "t3_bonus": {
-      "damage_mult": 1.10
+      "damage_mult": 1.08
     },
-    "t3_bonus_text_cn": "穿雾猎印 · 全军伤害 +10%",
+    "t3_bonus_text_cn": "穿雾猎印 · 全军伤害 +8%",
     "forge_name_cn": "绿荫矢坊",
     "forge_levels": [
-      { "cost": 95, "hp_mult": 1.00, "damage_mult": 1.08, "range_mult": 1.08, "heal_mult": 1.00, "cost_mult": 1.00, "text_cn": "伤害 +8% · 射程 +8%" },
-      { "cost": 145, "hp_mult": 1.00, "damage_mult": 1.15, "range_mult": 1.14, "heal_mult": 1.00, "cost_mult": 0.95, "text_cn": "伤害 +15% · 射程 +14% · 造价 -5%" },
-      { "cost": 210, "hp_mult": 1.00, "damage_mult": 1.24, "range_mult": 1.20, "heal_mult": 1.00, "cost_mult": 0.92, "text_cn": "伤害 +24% · 射程 +20% · 造价 -8%" }
+      { "cost": 95, "hp_mult": 1.00, "damage_mult": 1.06, "range_mult": 1.06, "heal_mult": 1.00, "cost_mult": 1.00, "text_cn": "伤害 +6% · 射程 +6%" },
+      { "cost": 145, "hp_mult": 1.00, "damage_mult": 1.10, "range_mult": 1.10, "heal_mult": 1.00, "cost_mult": 0.96, "text_cn": "伤害 +10% · 射程 +10% · 造价 -4%" },
+      { "cost": 210, "hp_mult": 1.00, "damage_mult": 1.12, "range_mult": 1.14, "heal_mult": 1.00, "cost_mult": 0.94, "text_cn": "伤害 +12% · 射程 +14% · 二选一质变" }
+    ],
+    "lv3_branches": [
+      { "id": "verdant_pierce", "name_cn": "破雾贯矢", "desc_cn": "绿荫远程攻击可穿透命中后方 1 名敌军(65%伤)" },
+      { "id": "verdant_shadow", "name_cn": "伏影连环", "desc_cn": "绿荫单位伏击首击或击杀后加速重新隐蔽并提速" }
     ],
     "tiers": [
       {
@@ -90,15 +98,19 @@
     "unlock_after": 2,
     "sort_order": 2,
     "t3_bonus": {
-      "damage_mult": 1.08,
-      "heal_mult": 1.15
+      "damage_mult": 1.06,
+      "heal_mult": 1.12
     },
-    "t3_bonus_text_cn": "双星共鸣 · 全军伤害 +8%、治疗 +15%",
+    "t3_bonus_text_cn": "双星共鸣 · 全军伤害 +6%、治疗 +12%",
     "forge_name_cn": "星环铭坛",
     "forge_levels": [
-      { "cost": 100, "hp_mult": 1.00, "damage_mult": 1.08, "range_mult": 1.08, "heal_mult": 1.10, "cost_mult": 1.00, "text_cn": "伤害 +8% · 治疗 +10% · 射程 +8%" },
-      { "cost": 150, "hp_mult": 1.00, "damage_mult": 1.15, "range_mult": 1.12, "heal_mult": 1.18, "cost_mult": 0.95, "text_cn": "伤害 +15% · 治疗 +18% · 射程 +12% · 造价 -5%" },
-      { "cost": 220, "hp_mult": 1.00, "damage_mult": 1.24, "range_mult": 1.18, "heal_mult": 1.28, "cost_mult": 0.92, "text_cn": "伤害 +24% · 治疗 +28% · 射程 +18% · 造价 -8%" }
+      { "cost": 100, "hp_mult": 1.00, "damage_mult": 1.06, "range_mult": 1.06, "heal_mult": 1.08, "cost_mult": 1.00, "text_cn": "伤害 +6% · 治疗 +8% · 射程 +6%" },
+      { "cost": 150, "hp_mult": 1.00, "damage_mult": 1.10, "range_mult": 1.10, "heal_mult": 1.14, "cost_mult": 0.96, "text_cn": "伤害 +10% · 治疗 +14% · 射程 +10% · 造价 -4%" },
+      { "cost": 220, "hp_mult": 1.00, "damage_mult": 1.12, "range_mult": 1.14, "heal_mult": 1.18, "cost_mult": 0.94, "text_cn": "伤害 +12% · 治疗 +18% · 射程 +14% · 二选一质变" }
+    ],
+    "lv3_branches": [
+      { "id": "arcane_aegis", "name_cn": "潮汐护佑", "desc_cn": "星环溢出治疗转化为临时护盾(上限 30% 最大生命)" },
+      { "id": "arcane_frost", "name_cn": "霜星滞涌", "desc_cn": "星环法术溅射附带 2.0 秒 25% 减速" }
     ],
     "tiers": [
       {

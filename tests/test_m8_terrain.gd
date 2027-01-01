@@ -61,7 +61,7 @@ func _test_terrain_queries(map: MapData) -> void:
 	_check(map.terrain_char_at_world(Vector2(150, 200)) == "h", "high-ground tile loaded")
 	_check(map.terrain_char_at_world(Vector2(620, 200)) == "s", "swamp tile loaded")
 	_check(is_equal_approx(nav.speed_mult_at(Vector2(620, 200)), 0.65), "swamp speed multiplier")
-	_check(is_equal_approx(nav.damage_mult_at(Vector2(150, 200)), 1.1), "high-ground damage multiplier")
+	_check(is_equal_approx(nav.damage_mult_at(Vector2(150, 200)), 1.2), "high-ground damage multiplier")
 	_check(nav.concealment_at(Vector2(300, 100)), "grass supports concealment")
 
 
@@ -102,7 +102,7 @@ func _test_high_ground_damage(data: GameData) -> void:
 	sim2._perform_attack(attacker2, target2)
 	var flat_damage := hp2 - target2.hp
 	_check(high_damage > flat_damage, "high ground increases damage")
-	_check(absf(high_damage / maxf(0.01, flat_damage) - 1.1) < 0.02, "high-ground bonus is about 10%")
+	_check(absf(high_damage / maxf(0.01, flat_damage) - 1.2) < 0.02, "high-ground bonus is about 20%")
 
 
 func _test_concealment(data: GameData) -> void:

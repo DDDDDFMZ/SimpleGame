@@ -67,7 +67,9 @@
       "message": "Wave 3: The depot steward locks down the ford with steel.",
       "message_cn": "第 3 波：黑仓铁链管事带术士督阵！用照明弹破隐集中斩杀。",
       "spawns": [
-        {"unit": "spearman", "count": 3, "route": "enemy_bridge_main"},
+        {"unit": "spearman", "count": 2, "route": "enemy_bridge_main"},
+        {"unit": "red_ambusher", "count": 2, "route": "enemy_ridge_flank"},
+        {"unit": "red_sapper", "count": 1, "route": "enemy_bridge_main"},
         {"unit": "mage", "count": 1, "route": "enemy_bridge_main"},
         {"unit": "swordsman", "count": 2, "route": "enemy_ford_ambush"},
         {"unit": "mage", "count": 1, "target": true, "route": "enemy_bridge_main"}

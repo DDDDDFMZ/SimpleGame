@@ -8,7 +8,15 @@ func _initialize() -> void:
 	var ok := data.load_all()
 	_check(ok, "GameData loads")
 	_check(data.errors.is_empty(), "GameData has no validation errors")
-	_check(data.unit_defs.size() == 14, "fourteen units loaded (8 recruitable + veteran + 4 support + emergency veteran)")
+	_check(data.unit_defs.size() == 22, "twenty-two units loaded (8 recruitable + veteran + 4 support + emergency veteran + 3 Red-Banner + altar + boss + 3 Ch2 beasts)")
+	var recruitable_count := 0
+	for uid in data.unit_defs:
+		if bool(data.unit_defs[uid].get("recruitable", false)) and not bool(data.unit_defs[uid].get("hidden", false)):
+			recruitable_count += 1
+	_check(recruitable_count == 8, "player regular recruitable cards remain strictly capped at 8 (got %d)" % recruitable_count)
+	for eid in ["red_ambusher", "red_blight_thrall", "red_sapper", "outer_pact_altar", "white_crown_echo", "soul_wolf", "mud_troll", "sunken_drowned"]:
+		_check(data.unit_defs.has(eid) and bool(data.unit_defs[eid]["hidden"]) and not bool(data.unit_defs[eid]["recruitable"]), "%s is hidden and non-recruitable" % eid)
+	_check(data.chapter2_nodes.size() == 3, "three Chapter 2 sample nodes loaded")
 	_check(data.guild_defs.size() == 3, "three guilds loaded")
 	_check(data.origin_defs.size() == 3, "three origins loaded")
 	_check(data.faction_defs.size() == 2, "two factions loaded")
@@ -32,9 +40,10 @@ func _initialize() -> void:
 	_check(int(data.guild_defs["iron"]["tiers"][1]["cap"]) == 3, "Iron tier 1 cap loaded")
 	_check(int(data.guild_defs["verdant"]["tiers"][1]["cap"]) == 2 and int(data.guild_defs["verdant"]["tiers"][2]["cap"]) == 2, "Verdant tier 1/2 caps loaded")
 	_check(int(data.guild_defs["arcane"]["tiers"][0]["cap"]) == 2, "Arcane tier 0 cap loaded")
-	_check(is_equal_approx(float(data.guild_defs["iron"]["t3_bonus"].get("hp_mult", 0.0)), 1.10), "Iron T3 HP bonus loaded")
-	_check(is_equal_approx(float(data.guild_defs["verdant"]["t3_bonus"].get("damage_mult", 0.0)), 1.10), "Verdant T3 damage bonus loaded")
-	_check(is_equal_approx(float(data.guild_defs["arcane"]["t3_bonus"].get("heal_mult", 0.0)), 1.15), "Arcane T3 heal bonus loaded")
+	_check(is_equal_approx(float(data.guild_defs["iron"]["t3_bonus"].get("hp_mult", 0.0)), 1.08), "Iron T3 HP bonus loaded")
+	_check(is_equal_approx(float(data.guild_defs["verdant"]["t3_bonus"].get("damage_mult", 0.0)), 1.08), "Verdant T3 damage bonus loaded")
+	_check(is_equal_approx(float(data.guild_defs["arcane"]["t3_bonus"].get("heal_mult", 0.0)), 1.12), "Arcane T3 heal bonus loaded")
+	_check((data.guild_defs["iron"].get("lv3_branches", []) as Array).size() == 2, "Iron Lv3 forge branches loaded")
 	_check(data.counters["melee"]["heavy"] == 0.75, "counter matrix loaded")
 	_check(int(data.get_balance("base_pop", 0)) == 8, "balance JSON load")
 	_check(data.get_balance("promo_kills", []) == [1, 2, 4], "balance arrays load")

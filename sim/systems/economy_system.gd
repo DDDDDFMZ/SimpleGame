@@ -63,11 +63,16 @@ func rank_bonus(rank: int = -1) -> Dictionary:
 
 
 func effective_stipend() -> float:
-	return sim.stipend + float(rank_bonus().get("stipend_bonus", 0.0))
+	var feat_bonus := float(sim.map_features.stipend_bonus()) if sim.map_features != null else 0.0
+	return sim.stipend + float(rank_bonus().get("stipend_bonus", 0.0)) + float(sim.endless_stipend_bonus) + feat_bonus
 
 
 func forge_level(guild_id: String) -> int:
 	return int(sim.guild_forge_level.get(guild_id, 0))
+
+
+func forge_branch(guild_id: String) -> String:
+	return String(sim.guild_forge_branch.get(guild_id, ""))
 
 
 func forge_bonus(guild_id: String, level: int = -1) -> Dictionary:
@@ -128,46 +133,58 @@ func effective_def(def_id: String) -> Dictionary:
 	var d: Dictionary = sim.unit_defs[def_id].duplicate(true)
 	var guild_id := String(d.get("guild", ""))
 	var base_cost := float(d.get("cost", 0))
+	var stat_cap := float(sim.data.get_balance("stat_mult_cap", 1.38))
 	var total_cost_mult := 1.0
+
+	# Additive stacking across favor / guild T3 / reputation rank / forge layers
+	var hp_add := 0.0
+	var dmg_add := 0.0
+	var rng_add := 0.0
+	var heal_add := 0.0
 
 	# 1. Guild favor bonus
 	var f_level := favor_level(guild_id)
 	if f_level > 0:
 		var stat_per_level := float(sim.data.get_balance("favor_level_hp_damage", 0.02))
 		var cost_per_level := float(sim.data.get_balance("favor_level_cost", 0.01))
-		var stat_mult := 1.0 + stat_per_level * f_level
-		d["hp"] = float(d.get("hp", 100.0)) * stat_mult
-		d["damage"] = float(d.get("damage", 10.0)) * stat_mult
+		hp_add += stat_per_level * f_level
+		dmg_add += stat_per_level * f_level
 		total_cost_mult *= maxf(0.5, 1.0 - cost_per_level * f_level)
 
 	# 2. Guild T3 bonus
 	if int(sim.guild_tier.get(guild_id, -1)) >= 3 and sim.guild_defs.has(guild_id):
 		var bonus: Dictionary = sim.guild_defs[guild_id].get("t3_bonus", {})
-		d["hp"] = float(d.get("hp", 100.0)) * float(bonus.get("hp_mult", 1.0))
-		d["damage"] = float(d.get("damage", 10.0)) * float(bonus.get("damage_mult", 1.0))
-		d["range"] = float(d.get("range", 0.0)) * float(bonus.get("range_mult", 1.0))
-		d["heal_amount"] = float(d.get("heal_amount", 0.0)) * float(bonus.get("heal_mult", 1.0))
+		hp_add += float(bonus.get("hp_mult", 1.0)) - 1.0
+		dmg_add += float(bonus.get("damage_mult", 1.0)) - 1.0
+		rng_add += float(bonus.get("range_mult", 1.0)) - 1.0
+		heal_add += float(bonus.get("heal_mult", 1.0)) - 1.0
 
 	# 3. Reputation rank bonus (applies globally to all player units)
 	var rb := rank_bonus()
-	var rb_hp := float(rb.get("hp_mult", 1.0))
-	var rb_dmg := float(rb.get("damage_mult", 1.0))
-	if rb_hp != 1.0 or rb_dmg != 1.0:
-		d["hp"] = float(d.get("hp", 100.0)) * rb_hp
-		d["damage"] = float(d.get("damage", 10.0)) * rb_dmg
+	hp_add += float(rb.get("hp_mult", 1.0)) - 1.0
+	dmg_add += float(rb.get("damage_mult", 1.0)) - 1.0
 
 	# 4. Guild Armory Forge bonus
 	if guild_id != "" and forge_level(guild_id) > 0:
 		var fb := forge_bonus(guild_id)
-		d["hp"] = float(d.get("hp", 100.0)) * float(fb.get("hp_mult", 1.0))
-		d["damage"] = float(d.get("damage", 10.0)) * float(fb.get("damage_mult", 1.0))
-		d["range"] = float(d.get("range", 0.0)) * float(fb.get("range_mult", 1.0))
-		d["heal_amount"] = float(d.get("heal_amount", 0.0)) * float(fb.get("heal_mult", 1.0))
+		hp_add += float(fb.get("hp_mult", 1.0)) - 1.0
+		dmg_add += float(fb.get("damage_mult", 1.0)) - 1.0
+		rng_add += float(fb.get("range_mult", 1.0)) - 1.0
+		heal_add += float(fb.get("heal_mult", 1.0)) - 1.0
 		total_cost_mult *= float(fb.get("cost_mult", 1.0))
 
-	# 5. Contract cost multiplier
+	d["hp"] = float(d.get("hp", 100.0)) * minf(stat_cap, 1.0 + hp_add)
+	d["damage"] = float(d.get("damage", 10.0)) * minf(stat_cap, 1.0 + dmg_add)
+	d["range"] = float(d.get("range", 0.0)) * minf(stat_cap, 1.0 + rng_add)
+	d["heal_amount"] = float(d.get("heal_amount", 0.0)) * minf(stat_cap, 1.0 + heal_add)
+
+	# 5. Contract, endless pact & econ-node warehouse cost multipliers
 	if sim.contract_cost_mult != 1.0:
 		total_cost_mult *= sim.contract_cost_mult
+	if sim.endless_cost_mult != 1.0:
+		total_cost_mult *= sim.endless_cost_mult
+	if sim.map_features != null:
+		total_cost_mult *= float(sim.map_features.recruit_cost_mult())
 
 	if base_cost > 0.0:
 		d["cost"] = int(round(base_cost * maxf(0.5, total_cost_mult)))
@@ -221,6 +238,36 @@ func apply_guild_action(guild_id: String) -> void:
 	})
 
 
+func _rescale_player_units(old_defs: Dictionary, guild_filter: String = "") -> void:
+	for u in sim.units:
+		if not u.alive or u.team != sim.PLAYER:
+			continue
+		if guild_filter != "" and String(u.def.get("guild", "")) != guild_filter:
+			continue
+		if not old_defs.has(u.def_id):
+			continue
+		var old_d: Dictionary = old_defs[u.def_id]
+		var new_d := effective_def(u.def_id)
+		var hp_ratio := float(new_d.get("hp", 1.0)) / maxf(0.01, float(old_d.get("hp", 1.0)))
+		var dmg_ratio := float(new_d.get("damage", 1.0)) / maxf(0.01, float(old_d.get("damage", 1.0)))
+		var rng_ratio := float(new_d.get("range", 0.0)) / maxf(0.01, float(old_d.get("range", 0.0))) if float(old_d.get("range", 0.0)) > 0.0 else 1.0
+		var heal_ratio := float(new_d.get("heal_amount", 0.0)) / maxf(0.01, float(old_d.get("heal_amount", 0.0))) if float(old_d.get("heal_amount", 0.0)) > 0.0 else 1.0
+		var cur_pct := clampf(u.hp / maxf(1.0, u.max_hp), 0.0, 1.0)
+		u.max_hp *= hp_ratio
+		u.hp = maxf(1.0, u.max_hp * cur_pct) if u.hp > 0.0 else 0.0
+		u.damage *= dmg_ratio
+		u.attack_range *= rng_ratio
+		u.heal_amount *= heal_ratio
+
+
+func _snapshot_player_defs() -> Dictionary:
+	var out: Dictionary = {}
+	for u in sim.units:
+		if u.alive and u.team == sim.PLAYER and not out.has(u.def_id):
+			out[u.def_id] = effective_def(u.def_id)
+	return out
+
+
 func apply_promote() -> void:
 	if sim.rep_rank >= sim.promo_kills.size():
 		sim._error_code("ERR_RANK_MAX", [], "声望已达最高等级")
@@ -233,23 +280,14 @@ func apply_promote() -> void:
 	if sim.economy_enabled and sim.gold < cost:
 		sim._error_code("ERR_NO_GOLD", [], "金币不足")
 		return
-	var old_rb := rank_bonus(sim.rep_rank)
+	var old_defs := _snapshot_player_defs()
 	if sim.economy_enabled:
 		sim.gold -= cost
 		sim.gold_spent_promote += cost
 	sim.rep_rank += 1
 	recompute_cap()
+	_rescale_player_units(old_defs)
 	var new_rb := rank_bonus(sim.rep_rank)
-	var hp_ratio := float(new_rb.get("hp_mult", 1.0)) / maxf(0.01, float(old_rb.get("hp_mult", 1.0)))
-	var dmg_ratio := float(new_rb.get("damage_mult", 1.0)) / maxf(0.01, float(old_rb.get("damage_mult", 1.0)))
-	if not is_equal_approx(hp_ratio, 1.0) or not is_equal_approx(dmg_ratio, 1.0):
-		for u in sim.units:
-			if not u.alive or u.team != sim.PLAYER:
-				continue
-			var cur_pct := clampf(u.hp / maxf(1.0, u.max_hp), 0.0, 1.0)
-			u.max_hp *= hp_ratio
-			u.hp = maxf(1.0, u.max_hp * cur_pct) if u.hp > 0.0 else 0.0
-			u.damage *= dmg_ratio
 	var spawned_free_vet := false
 	if bool(new_rb.get("free_veteran", false)) and not sim.player_spawns.is_empty():
 		var spawn_id := String(sim.player_spawns[0].get("id", ""))
@@ -271,7 +309,7 @@ func apply_promote() -> void:
 	})
 
 
-func apply_forge(guild_id: String) -> void:
+func apply_forge(guild_id: String, branch_id: String = "") -> void:
 	if not guild_is_unlocked(guild_id) or int(sim.guild_tier.get(guild_id, -1)) < 0:
 		sim._error_code("ERR_GUILD_LOCKED", [], "需先与协会建交")
 		return
@@ -290,35 +328,38 @@ func apply_forge(guild_id: String) -> void:
 	if sim.economy_enabled and sim.gold < cost:
 		sim._error_code("ERR_NO_GOLD", [], "金币不足")
 		return
-	var old_fb := forge_bonus(guild_id, cur_lv)
+	var old_defs := _snapshot_player_defs()
 	if sim.economy_enabled:
 		sim.gold -= cost
 		sim.gold_spent_forge += cost
 	var new_lv := cur_lv + 1
 	sim.guild_forge_level[guild_id] = new_lv
-	var new_fb := forge_bonus(guild_id, new_lv)
-	var hp_ratio := float(new_fb["hp_mult"]) / maxf(0.01, float(old_fb["hp_mult"]))
-	var dmg_ratio := float(new_fb["damage_mult"]) / maxf(0.01, float(old_fb["damage_mult"]))
-	var rng_ratio := float(new_fb["range_mult"]) / maxf(0.01, float(old_fb["range_mult"]))
-	var heal_ratio := float(new_fb["heal_mult"]) / maxf(0.01, float(old_fb["heal_mult"]))
-	for u in sim.units:
-		if not u.alive or u.team != sim.PLAYER:
-			continue
-		if String(u.def.get("guild", "")) != guild_id:
-			continue
-		var cur_pct := clampf(u.hp / maxf(1.0, u.max_hp), 0.0, 1.0)
-		u.max_hp *= hp_ratio
-		u.hp = maxf(1.0, u.max_hp * cur_pct) if u.hp > 0.0 else 0.0
-		u.damage *= dmg_ratio
-		u.attack_range *= rng_ratio
-		u.heal_amount *= heal_ratio
+	var chosen_branch := ""
+	if new_lv >= 3:
+		var branches: Array = guild.get("lv3_branches", [])
+		if branch_id != "":
+			for b in branches:
+				if String(b.get("id", "")) == branch_id:
+					chosen_branch = branch_id
+					break
+		if chosen_branch == "" and not branches.is_empty():
+			chosen_branch = String(branches[0].get("id", ""))
+		sim.guild_forge_branch[guild_id] = chosen_branch
+	_rescale_player_units(old_defs, guild_id)
 	mark_dirty()
 	sim.snapshot_builder.mark_stats_dirty()
 	var forge_name := String(guild.get("forge_name_cn", guild.get("name_cn", guild_id)))
-	sim._set_message("MSG_FORGED", [forge_name, new_lv], "%s 升至 Lv.%d" % [forge_name, new_lv], 2.5)
+	var b_suffix := ""
+	if chosen_branch != "":
+		for b in guild.get("lv3_branches", []):
+			if String(b.get("id", "")) == chosen_branch:
+				b_suffix = " · %s" % String(b.get("name_cn", chosen_branch))
+				break
+	sim._set_message("MSG_FORGED" if b_suffix == "" else "", [forge_name, new_lv], "%s 升至 Lv.%d%s" % [forge_name, new_lv, b_suffix], 2.5)
 	sim.emit_event("forge_upgraded", Vector2.ZERO, {
 		"guild_id": guild_id,
 		"level": new_lv,
+		"branch_id": chosen_branch,
 		"cost": cost,
 	})
 
@@ -341,6 +382,8 @@ func order_cost(order_id: String) -> int:
 	var total := base + step * uses
 	if cap > 0:
 		total = mini(total, cap)
+	if sim.hero_order_cost_mult < 0.999 and total > 0:
+		total = maxi(10, int(round(float(total) * sim.hero_order_cost_mult)))
 	return total
 
 
@@ -440,7 +483,7 @@ func apply_order(order_id: String, world_pos: Vector2, route: Variant = 0) -> vo
 		sim.gold -= cost
 		sim.gold_spent_orders += cost
 	sim.order_uses[order_id] = int(sim.order_uses.get(order_id, 0)) + 1
-	var cd_mult := float(rank_bonus().get("order_cd_mult", 1.0))
+	var cd_mult := float(rank_bonus().get("order_cd_mult", 1.0)) * float(sim.endless_order_cd_mult)
 	sim.order_cooldowns[order_id] = float(od.get("cooldown", 20.0)) * cd_mult
 	mark_dirty()
 	sim.snapshot_builder.mark_stats_dirty()
@@ -599,7 +642,7 @@ func on_unit_killed(target: SimUnit, source_team: int) -> void:
 	if not sim.economy_enabled:
 		return
 	if target.team == sim.ENEMY and source_team == sim.PLAYER:
-		var bounty_mult := float(rank_bonus().get("bounty_mult", 1.0))
+		var bounty_mult := float(rank_bonus().get("bounty_mult", 1.0)) * float(sim.endless_bounty_mult)
 		var cost := float(target.def.get("cost", 0))
 		var ratio := float(sim.data.get_balance("elite_bounty_ratio", 0.55)) if target.is_elite else float(sim.data.get_balance("bounty_ratio", 0.35))
 		sim.gold += maxf(1.0, cost * ratio) * bounty_mult

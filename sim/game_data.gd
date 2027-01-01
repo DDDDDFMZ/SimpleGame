@@ -107,6 +107,28 @@ const BALANCE_SCHEMA := {
 	"road_capacity_px_per_unit": {"type": "number", "required": false},
 	"road_capacity_max": {"type": "number", "required": false},
 	"station_spacing": {"type": "number", "required": false},
+	"stat_mult_cap": {"type": "number", "required": false},
+	"early_call_gold_mult": {"type": "number", "required": false},
+	"early_call_cd_ratio": {"type": "number", "required": false},
+	"endless_wave_gold_base": {"type": "number", "required": false},
+	"endless_wave_gold_per_wave": {"type": "number", "required": false},
+	"hero_gold_per_level": {"type": "number", "required": false},
+	"hero_order_cost_reduction_per_level": {"type": "number", "required": false},
+	"high_ground_range_mult": {"type": "number", "required": false},
+	"blight_burst_damage": {"type": "number", "required": false},
+	"blight_burst_radius": {"type": "number", "required": false},
+	"shield_breaker_heavy_mult": {"type": "number", "required": false},
+	"altar_destroy_gold": {"type": "number", "required": false},
+	"endless_scale_start_wave": {"type": "number", "required": false},
+	"endless_enemy_hp_scale_per_wave": {"type": "number", "required": false},
+	"endless_enemy_dmg_scale_per_wave": {"type": "number", "required": false},
+	"pounce_backline_mult": {"type": "number", "required": false},
+	"mud_regen_base": {"type": "number", "required": false},
+	"mud_regen_swamp": {"type": "number", "required": false},
+	"drowned_burst_damage": {"type": "number", "required": false},
+	"drowned_burst_radius": {"type": "number", "required": false},
+	"drowned_chill_mult": {"type": "number", "required": false},
+	"drowned_chill_duration": {"type": "number", "required": false},
 }
 
 var units_path: String = UNITS_PATH
@@ -131,6 +153,10 @@ var campaign: Dictionary = {}
 var campaign_nodes: Dictionary = {}
 var campaign_order: Array = []
 var campaign_edges: Array = []
+var chapter2_nodes: Dictionary = {}
+var chapter2_order: Array = []
+var chapter2_edges: Array = []
+var chapter2_level_defs: Dictionary = {}
 var factions_unlock_after: int = 0
 var endless_after_nodes: Array = []
 var level_paths: Dictionary = {}
@@ -167,6 +193,10 @@ func load_all() -> bool:
 	campaign_nodes.clear()
 	campaign_order.clear()
 	campaign_edges.clear()
+	chapter2_nodes.clear()
+	chapter2_order.clear()
+	chapter2_edges.clear()
+	chapter2_level_defs.clear()
 	factions_unlock_after = 0
 	endless_after_nodes.clear()
 	level_paths.clear()
@@ -266,6 +296,9 @@ func _load_units() -> void:
 			"recruitable": _as_bool(d.get("recruitable"), true),
 			"hidden": _as_bool(d.get("hidden"), false),
 			"enemy_pool": _as_bool(d.get("enemy_pool"), true),
+			"is_structure": _as_bool(d.get("is_structure"), false),
+			"is_boss": _as_bool(d.get("is_boss"), false),
+			"min_endless_wave": _as_int(d.get("min_endless_wave"), 1),
 			"charter_faction": String(d.get("charter_faction", "")),
 			"charter_rank": _as_int(d.get("charter_rank"), 0),
 			"cost": _as_int(d.get("cost"), 0),
@@ -371,6 +404,19 @@ func _load_guilds() -> void:
 					if float(entry[mk]) <= 0.0:
 						errors.append("%s.%s: forge_levels.%s must be positive numeric" % [guilds_path, guild_id, mk])
 				forge_levels.append(entry)
+		var lv3_branches: Array = []
+		var raw_branches: Variant = d.get("lv3_branches", [])
+		if raw_branches is Array:
+			for raw_br in raw_branches:
+				if typeof(raw_br) == TYPE_DICTIONARY:
+					var br: Dictionary = raw_br
+					var br_id := String(br.get("id", "")).strip_edges()
+					if br_id != "":
+						lv3_branches.append({
+							"id": br_id,
+							"name_cn": String(br.get("name_cn", br_id)),
+							"desc_cn": String(br.get("desc_cn", "")),
+						})
 		var name_cn := String(d.get("name_cn", d.get("name", guild_id)))
 		guild_defs[guild_id] = {
 			"id": guild_id,
@@ -385,6 +431,7 @@ func _load_guilds() -> void:
 			"t3_bonus_text_cn": String(d.get("t3_bonus_text_cn", "")),
 			"forge_name_cn": String(d.get("forge_name_cn", name_cn + "锻造")),
 			"forge_levels": forge_levels,
+			"lv3_branches": lv3_branches,
 			"tiers": tiers,
 		}
 	for def_id in unit_order:
@@ -625,6 +672,7 @@ func _load_campaign_v2(raw_nodes: Array) -> void:
 			"optional": _as_bool(node.get("optional", false), false),
 			"bonus_for_node": _as_int(node.get("bonus_for_node", 0), 0),
 			"bonus_gold": _as_int(node.get("bonus_gold", 0), 0),
+			"bonus_weaken_elites": _as_int(node.get("bonus_weaken_elites", 0), 0),
 			"bonus_text_cn": String(node.get("bonus_text_cn", "")),
 			"x": x,
 			"y": y,
@@ -657,6 +705,88 @@ func _load_campaign_v2(raw_nodes: Array) -> void:
 			var from_id := _as_int((raw_edge as Array)[0], 0)
 			var to_id := _as_int((raw_edge as Array)[1], 0)
 			campaign_edges.append([from_id, to_id])
+	_load_chapter2_campaign()
+
+
+func _load_chapter2_campaign() -> void:
+	var raw_ch2: Variant = campaign.get("chapter2_nodes", [])
+	if not (raw_ch2 is Array):
+		return
+	var sortable: Array = []
+	for raw in raw_ch2:
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var node: Dictionary = raw
+		var node_id := _as_int(node.get("id", 0), 0)
+		if node_id <= 0 or chapter2_nodes.has(node_id):
+			errors.append("%s: invalid/duplicate chapter2 node %d" % [campaign_path, node_id])
+			continue
+		var requires: Array = []
+		var raw_req: Variant = node.get("requires", [])
+		if raw_req is Array:
+			for req in raw_req:
+				var rid := _as_int(req, 0)
+				if rid > 0:
+					requires.append(rid)
+		var entry := {
+			"id": node_id,
+			"chapter": 2,
+			"path": String(node.get("path", "")),
+			"requires": requires,
+			"issuer_type": String(node.get("issuer_type", "origin_guild")),
+			"issuer_id": String(node.get("issuer_id", "")),
+			"allowed_patrons": [],
+			"tier": _as_int(node.get("tier", 3), 3),
+			"title_cn": String(node.get("title_cn", "")),
+			"optional": _as_bool(node.get("optional", false), false),
+			"x": _as_float(node.get("x", 40.0)),
+			"y": _as_float(node.get("y", 120.0)),
+			"sort_order": _as_int(node.get("sort_order", node_id), node_id),
+		}
+		chapter2_nodes[node_id] = entry
+		sortable.append({"id": node_id, "sort_order": int(entry["sort_order"])})
+		var lp := String(entry["path"])
+		if lp == "" or not FileAccess.file_exists(lp):
+			errors.append("%s: chapter2 node %d path missing %s" % [campaign_path, node_id, lp])
+		else:
+			var ldef := _read_json(lp)
+			chapter2_level_defs[lp] = ldef
+			var mp := String(ldef.get("map", ""))
+			if mp == "":
+				errors.append("%s: chapter2 level has no map path" % lp)
+			elif not map_defs.has(mp):
+				var md := MapData.load_file(mp, terrain_defs)
+				map_defs[mp] = md
+				for me in md.errors:
+					errors.append("%s: %s" % [mp, String(me)])
+	sortable.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a["sort_order"]) == int(b["sort_order"]):
+			return int(a["id"]) < int(b["id"])
+		return int(a["sort_order"]) < int(b["sort_order"])
+	)
+	for item in sortable:
+		chapter2_order.append(int(item["id"]))
+	var raw_ch2_edges: Variant = campaign.get("chapter2_edges", [])
+	if raw_ch2_edges is Array:
+		for re in raw_ch2_edges:
+			if re is Array and (re as Array).size() >= 2:
+				chapter2_edges.append([_as_int((re as Array)[0], 0), _as_int((re as Array)[1], 0)])
+
+
+func node_def(node_id: int) -> Dictionary:
+	if campaign_nodes.has(node_id):
+		return campaign_nodes[node_id]
+	if chapter2_nodes.has(node_id):
+		return chapter2_nodes[node_id]
+	return {}
+
+
+func level_path_for(node_id: int) -> String:
+	if level_paths.has(node_id):
+		return String(level_paths[node_id])
+	if chapter2_nodes.has(node_id):
+		return String(chapter2_nodes[node_id].get("path", ""))
+	return ""
 
 
 func _load_campaign_v1() -> void:

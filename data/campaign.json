@@ -46,8 +46,9 @@
       "issuer_id": "",
       "optional": true,
       "bonus_for_node": 5,
-      "bonus_gold": 25,
-      "bonus_text_cn": "夜袭黑仓截断补给：终局起始金 +25",
+      "bonus_gold": 60,
+      "bonus_weaken_elites": 2,
+      "bonus_text_cn": "夜袭黑仓截断补给：终局起始金 +60，削减中后段 2 名敌军精英",
       "tier": 2,
       "sort_order": 4,
       "title_cn": "1-3S 夜袭黑仓",
@@ -110,5 +111,47 @@
   "endless": {
     "after_nodes": [5],
     "path": "res://data/levels/endless.json"
-  }
+  },
+  "chapter2_nodes": [
+    {
+      "id": 101,
+      "path": "res://data/levels/level_ch2_01.json",
+      "requires": [5],
+      "issuer_type": "origin_guild",
+      "issuer_id": "",
+      "tier": 3,
+      "sort_order": 1,
+      "title_cn": "2-1 潮灯初燃",
+      "x": 70,
+      "y": 136
+    },
+    {
+      "id": 102,
+      "path": "res://data/levels/level_ch2_02.json",
+      "requires": [101],
+      "issuer_type": "other_guild",
+      "issuer_id": "",
+      "tier": 3,
+      "sort_order": 2,
+      "title_cn": "2-2 暗河渡盐",
+      "x": 250,
+      "y": 136
+    },
+    {
+      "id": 103,
+      "path": "res://data/levels/level_ch2_03.json",
+      "requires": [102],
+      "issuer_type": "origin_guild",
+      "issuer_id": "",
+      "tier": 3,
+      "sort_order": 3,
+      "title_cn": "2-3 沉渊熄炉",
+      "x": 430,
+      "y": 136
+    }
+  ],
+  "chapter2_edges": [
+    [101, 102],
+    [102, 103]
+  ]
 }

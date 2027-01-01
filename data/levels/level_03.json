@@ -138,6 +138,16 @@
           "route": "enemy_north"
         },
         {
+          "unit": "red_ambusher",
+          "count": 2,
+          "route": "enemy_north"
+        },
+        {
+          "unit": "red_blight_thrall",
+          "count": 2,
+          "route": "enemy_mid"
+        },
+        {
           "unit": "archer",
           "count": 2,
           "route": "enemy_mid"

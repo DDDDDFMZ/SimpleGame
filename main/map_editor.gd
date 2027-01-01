@@ -4,7 +4,20 @@ const AppThemeScript := preload("res://ui/theme/app_theme.gd")
 const TerrainDefsScript := preload("res://sim/terrain_defs.gd")
 const MapRendererScript := preload("res://view/map_renderer.gd")
 
-enum EditMode { TERRAIN, ROUTE }
+enum EditMode { TERRAIN, ROUTE, ECON_NODE }
+
+const ECON_KIND_LABELS := {
+	"star_lighthouse": "星灯塔",
+	"salt_warehouse": "盐仓",
+	"tide_caravan": "渡船",
+	"soul_furnace": "魂炉",
+}
+const ECON_KIND_COLORS := {
+	"star_lighthouse": Color("#6CE6DC"),
+	"salt_warehouse": Color("#F5D46B"),
+	"tide_caravan": Color("#9CE3D4"),
+	"soul_furnace": Color("#E86F64"),
+}
 
 const VIEW_W := 640.0
 const VIEW_H := 360.0
@@ -27,6 +40,8 @@ var brush_size: int = 1
 var edit_mode: int = EditMode.TERRAIN
 var selected_enemy_spawn_id: String = ""
 var selected_checkpoint_index: int = -1
+var selected_econ_kind: String = "star_lighthouse"
+var selected_econ_node_id: String = ""
 var hover_cell: Vector2i = Vector2i(-1, -1)
 var view_zoom: float = 1.0
 var view_center: Vector2 = Vector2(800, 450)
@@ -48,8 +63,16 @@ var _hint_lbl: Label
 var _map_title_lbl: Label
 var _mode_terrain_btn: Button
 var _mode_route_btn: Button
+var _mode_econ_btn: Button
 var _terrain_section: VBoxContainer
 var _route_section: VBoxContainer
+var _econ_section: VBoxContainer
+var _econ_kind_buttons: Dictionary = {}
+var _econ_list_box: VBoxContainer
+var _econ_info_lbl: Label
+var _econ_name_edit: LineEdit
+var _econ_cue_cap_edit: LineEdit
+var _econ_cue_lost_edit: LineEdit
 var _tile_info_lbl: Label
 var _tile_swatch: ColorRect
 var _enemy_routes_box: VBoxContainer
@@ -183,6 +206,14 @@ func _build_ui() -> void:
 	AppThemeScript.apply_btn_icon(_mode_route_btn, AppThemeScript.ICON_EDITOR_ROUTE, 12)
 	_mode_route_btn.pressed.connect(func() -> void: set_edit_mode(EditMode.ROUTE))
 	mode_row.add_child(_mode_route_btn)
+	_mode_econ_btn = Button.new()
+	_mode_econ_btn.name = "ModeEconButton"
+	_mode_econ_btn.text = "据点 [3]"
+	_mode_econ_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mode_econ_btn.custom_minimum_size = Vector2(0.0, 22.0)
+	_mode_econ_btn.add_theme_font_size_override("font_size", 8)
+	_mode_econ_btn.pressed.connect(func() -> void: set_edit_mode(EditMode.ECON_NODE))
+	mode_row.add_child(_mode_econ_btn)
 
 	var panel_scroll := ScrollContainer.new()
 	panel_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -354,6 +385,124 @@ func _build_ui() -> void:
 	clear_cp_btn.pressed.connect(clear_enemy_checkpoints)
 	cp_btns.add_child(clear_cp_btn)
 
+	# --- Econ Node Section ---
+	_econ_section = VBoxContainer.new()
+	_econ_section.add_theme_constant_override("separation", 3)
+	_econ_section.visible = false
+	vbox.add_child(_econ_section)
+
+	var ec_lbl := Label.new()
+	ec_lbl.text = "经济据点（regions.econ_node）"
+	ec_lbl.add_theme_font_size_override("font_size", 8)
+	ec_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
+	_econ_section.add_child(ec_lbl)
+
+	var kind_grid := GridContainer.new()
+	kind_grid.columns = 2
+	kind_grid.add_theme_constant_override("h_separation", 2)
+	kind_grid.add_theme_constant_override("v_separation", 2)
+	_econ_section.add_child(kind_grid)
+	for ekind in ["star_lighthouse", "salt_warehouse", "tide_caravan", "soul_furnace"]:
+		var kb := Button.new()
+		kb.text = String(ECON_KIND_LABELS[ekind])
+		kb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		kb.custom_minimum_size = Vector2(0.0, 18.0)
+		kb.add_theme_font_size_override("font_size", 8)
+		var k_val: String = ekind
+		kb.pressed.connect(func() -> void:
+			selected_econ_kind = k_val
+			_refresh_econ_ui()
+		)
+		kind_grid.add_child(kb)
+		_econ_kind_buttons[ekind] = kb
+
+	_econ_list_box = VBoxContainer.new()
+	_econ_list_box.add_theme_constant_override("separation", 2)
+	_econ_section.add_child(_econ_list_box)
+
+	var ec_mgmt := HBoxContainer.new()
+	ec_mgmt.add_theme_constant_override("separation", 3)
+	_econ_section.add_child(ec_mgmt)
+	var ec_add := Button.new()
+	ec_add.text = "+ 新增据点"
+	ec_add.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ec_add.custom_minimum_size = Vector2(0.0, 20.0)
+	ec_add.add_theme_font_size_override("font_size", 8)
+	ec_add.pressed.connect(func() -> void:
+		if map != null:
+			place_econ_node(selected_econ_kind, view_center)
+	)
+	ec_mgmt.add_child(ec_add)
+	var ec_del := Button.new()
+	ec_del.text = "- 删除据点"
+	ec_del.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ec_del.custom_minimum_size = Vector2(0.0, 20.0)
+	ec_del.add_theme_font_size_override("font_size", 8)
+	ec_del.add_theme_color_override("font_color", AppThemeScript.TEXT_RED)
+	ec_del.pressed.connect(remove_selected_econ_node)
+	ec_mgmt.add_child(ec_del)
+
+	var ec_rad := HBoxContainer.new()
+	ec_rad.add_theme_constant_override("separation", 3)
+	_econ_section.add_child(ec_rad)
+	var ec_rlbl := Label.new()
+	ec_rlbl.text = "影响半径"
+	ec_rlbl.add_theme_font_size_override("font_size", 8)
+	ec_rlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ec_rad.add_child(ec_rlbl)
+	var er_dec := Button.new()
+	er_dec.text = "-10"
+	er_dec.custom_minimum_size = Vector2(30.0, 18.0)
+	er_dec.add_theme_font_size_override("font_size", 8)
+	er_dec.pressed.connect(func() -> void: adjust_selected_econ_radius(-10.0))
+	ec_rad.add_child(er_dec)
+	var er_inc := Button.new()
+	er_inc.text = "+10"
+	er_inc.custom_minimum_size = Vector2(30.0, 18.0)
+	er_inc.add_theme_font_size_override("font_size", 8)
+	er_inc.pressed.connect(func() -> void: adjust_selected_econ_radius(10.0))
+	ec_rad.add_child(er_inc)
+
+	_econ_info_lbl = Label.new()
+	_econ_info_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_econ_info_lbl.custom_minimum_size = Vector2(180.0, 0.0)
+	_econ_info_lbl.add_theme_font_size_override("font_size", 8)
+	_econ_info_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_ACCENT)
+	_econ_section.add_child(_econ_info_lbl)
+
+	_econ_name_edit = LineEdit.new()
+	_econ_name_edit.placeholder_text = "据点显示名"
+	_econ_name_edit.add_theme_font_size_override("font_size", 8)
+	_econ_name_edit.text_submitted.connect(func(txt: String) -> void:
+		var en := _selected_econ_node()
+		if not en.is_empty():
+			en["name_cn"] = txt
+			_refresh_econ_ui()
+			if _overlay != null:
+				_overlay.queue_redraw()
+	)
+	_econ_section.add_child(_econ_name_edit)
+
+	_econ_cue_cap_edit = LineEdit.new()
+	_econ_cue_cap_edit.placeholder_text = "夺取/摧毁播报台词"
+	_econ_cue_cap_edit.add_theme_font_size_override("font_size", 8)
+	_econ_cue_cap_edit.text_submitted.connect(func(txt: String) -> void:
+		var en := _selected_econ_node()
+		if not en.is_empty():
+			en["story_cue_capture"] = txt
+	)
+	_econ_section.add_child(_econ_cue_cap_edit)
+
+	_econ_cue_lost_edit = LineEdit.new()
+	_econ_cue_lost_edit.placeholder_text = "失守/遭劫播报台词"
+	_econ_cue_lost_edit.add_theme_font_size_override("font_size", 8)
+	_econ_cue_lost_edit.text_submitted.connect(func(txt: String) -> void:
+		var en := _selected_econ_node()
+		if not en.is_empty():
+			en["story_cue_lost"] = txt
+	)
+	_econ_section.add_child(_econ_cue_lost_edit)
+
 	# --- Actions ---
 	var actions := GridContainer.new()
 	actions.columns = 2
@@ -442,16 +591,21 @@ func set_edit_mode(mode: int) -> void:
 	drag_marker = {}
 	_refresh_mode_ui()
 	_refresh_enemy_routes_ui()
+	_refresh_econ_ui()
 	if _overlay != null:
 		_overlay.queue_redraw()
 
 
 func _refresh_mode_ui() -> void:
 	var is_terrain := edit_mode == EditMode.TERRAIN
+	var is_route := edit_mode == EditMode.ROUTE
+	var is_econ := edit_mode == EditMode.ECON_NODE
 	if _terrain_section != null:
 		_terrain_section.visible = is_terrain
 	if _route_section != null:
-		_route_section.visible = not is_terrain
+		_route_section.visible = is_route
+	if _econ_section != null:
+		_econ_section.visible = is_econ
 	if _mode_terrain_btn != null:
 		_mode_terrain_btn.add_theme_stylebox_override("normal", AppThemeScript.make_button_style(
 			AppThemeScript.BG_BUTTON_ACTIVE if is_terrain else AppThemeScript.BG_BUTTON,
@@ -460,15 +614,23 @@ func _refresh_mode_ui() -> void:
 		))
 	if _mode_route_btn != null:
 		_mode_route_btn.add_theme_stylebox_override("normal", AppThemeScript.make_button_style(
-			AppThemeScript.BG_BUTTON_ACTIVE if not is_terrain else AppThemeScript.BG_BUTTON,
-			AppThemeScript.BORDER_GOLD if not is_terrain else AppThemeScript.BORDER_MUTED,
-			2 if not is_terrain else 1
+			AppThemeScript.BG_BUTTON_ACTIVE if is_route else AppThemeScript.BG_BUTTON,
+			AppThemeScript.BORDER_GOLD if is_route else AppThemeScript.BORDER_MUTED,
+			2 if is_route else 1
+		))
+	if _mode_econ_btn != null:
+		_mode_econ_btn.add_theme_stylebox_override("normal", AppThemeScript.make_button_style(
+			AppThemeScript.BG_BUTTON_ACTIVE if is_econ else AppThemeScript.BG_BUTTON,
+			AppThemeScript.BORDER_GOLD if is_econ else AppThemeScript.BORDER_MUTED,
+			2 if is_econ else 1
 		))
 	if _hint_lbl != null:
 		if is_terrain:
 			_hint_lbl.text = "左画 · 右擦 · 中拖平移 · 滚轮缩放 · 拖基地/出生口"
-		else:
+		elif is_route:
 			_hint_lbl.text = "左点空地加路点 · 拖路点/出生口 · 右点删路点 · [/] 调半径"
+		else:
+			_hint_lbl.text = "左点空地放据点 · 拖动移动 · 右点删除 · [/] 调影响半径"
 
 
 func format_terrain_properties(ch: String) -> String:
@@ -534,6 +696,7 @@ func _load_map(path: String) -> void:
 	message = ""
 	_refresh_palette()
 	_refresh_enemy_routes_ui()
+	_refresh_econ_ui()
 	_refresh_hover_label()
 	_refresh_status()
 
@@ -800,6 +963,153 @@ func _refresh_enemy_routes_ui() -> void:
 				_cp_info_lbl.text = "敌线 %s 共 %d 个路点\n点击地图空白处追加区域路点" % [selected_enemy_spawn_id, cps.size()]
 
 
+func econ_node_count() -> int:
+	if map == null:
+		return 0
+	return map.econ_nodes().size()
+
+
+func _selected_econ_node() -> Dictionary:
+	if map == null:
+		return {}
+	for r in map.regions:
+		if String(r.get("type", "")) == "econ_node" and String(r.get("id", "")) == selected_econ_node_id:
+			return r
+	return {}
+
+
+func place_econ_node(kind: String, world_pos: Vector2) -> Dictionary:
+	if map == null:
+		return {}
+	var k := kind if ECON_KIND_LABELS.has(kind) else "star_lighthouse"
+	var idx := 1
+	var nid := "%s_%d" % [k, idx]
+	var exists := true
+	while exists:
+		exists = false
+		for r in map.regions:
+			if String(r.get("id", "")) == nid:
+				exists = true
+				idx += 1
+				nid = "%s_%d" % [k, idx]
+				break
+	var wp := Vector2(clampf(world_pos.x, 20.0, map.world_width - 20.0), clampf(world_pos.y, 20.0, map.world_height - 20.0))
+	var node := {
+		"id": nid,
+		"type": "econ_node",
+		"kind": k,
+		"name_cn": String(ECON_KIND_LABELS[k]),
+		"x": wp.x,
+		"y": wp.y,
+		"radius": 64.0,
+		"owner": "enemy" if k == "soul_furnace" else "neutral",
+		"capture_time": 4.0,
+		"income_per_sec": 1.2 if k == "star_lighthouse" else 0.0,
+		"reveal_radius": 180.0 if k == "star_lighthouse" else 0.0,
+		"payout_gold": 45.0 if k == "salt_warehouse" else (80.0 if k == "tide_caravan" else (90.0 if k == "soul_furnace" else 0.0)),
+		"payout_interval": 25.0 if k == "salt_warehouse" else (42.0 if k == "tide_caravan" else 0.0),
+		"cost_discount": 0.05 if k == "salt_warehouse" else 0.0,
+		"reward_fame": 1 if (k == "tide_caravan" or k == "soul_furnace") else 0,
+		"story_cue_capture": "",
+		"story_cue_lost": "",
+	}
+	map.regions.append(node)
+	selected_econ_node_id = nid
+	_refresh_econ_ui()
+	if _overlay != null:
+		_overlay.queue_redraw()
+	return node
+
+
+func adjust_selected_econ_radius(delta: float) -> void:
+	var en := _selected_econ_node()
+	if en.is_empty():
+		return
+	en["radius"] = clampf(float(en.get("radius", 64.0)) + delta, 24.0, 200.0)
+	_refresh_econ_ui()
+	if _overlay != null:
+		_overlay.queue_redraw()
+
+
+func remove_selected_econ_node() -> void:
+	if map == null or selected_econ_node_id == "":
+		return
+	for i in range(map.regions.size() - 1, -1, -1):
+		var r: Dictionary = map.regions[i]
+		if String(r.get("type", "")) == "econ_node" and String(r.get("id", "")) == selected_econ_node_id:
+			map.regions.remove_at(i)
+			break
+	selected_econ_node_id = ""
+	_refresh_econ_ui()
+	if _overlay != null:
+		_overlay.queue_redraw()
+
+
+func _hit_econ_node(world: Vector2) -> Dictionary:
+	if map == null:
+		return {}
+	for i in range(map.regions.size() - 1, -1, -1):
+		var r: Dictionary = map.regions[i]
+		if String(r.get("type", "")) != "econ_node":
+			continue
+		var ep := Vector2(float(r.get("x", 0.0)), float(r.get("y", 0.0)))
+		if world.distance_to(ep) <= maxf(20.0, 18.0 / maxf(0.2, _view_scale())):
+			return r
+	return {}
+
+
+func _refresh_econ_ui() -> void:
+	for k in _econ_kind_buttons:
+		var kb: Button = _econ_kind_buttons[k]
+		var is_sel := String(k) == selected_econ_kind
+		kb.add_theme_stylebox_override("normal", AppThemeScript.make_button_style(
+			AppThemeScript.BG_BUTTON_ACTIVE if is_sel else AppThemeScript.BG_BUTTON,
+			AppThemeScript.BORDER_GOLD if is_sel else AppThemeScript.BORDER_MUTED,
+			2 if is_sel else 1
+		))
+	if _econ_list_box == null:
+		return
+	for c in _econ_list_box.get_children():
+		c.queue_free()
+	var list: Array = map.econ_nodes() if map != null else []
+	for en in list:
+		var eid := String(en.get("id", ""))
+		var b := Button.new()
+		var kname := String(ECON_KIND_LABELS.get(String(en.get("kind", "")), String(en.get("kind", ""))))
+		b.text = "%s (%s)" % [String(en.get("name_cn", eid)), kname]
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.custom_minimum_size = Vector2(0.0, 18.0)
+		b.add_theme_font_size_override("font_size", 8)
+		var is_cur := eid == selected_econ_node_id
+		b.add_theme_stylebox_override("normal", AppThemeScript.make_button_style(
+			AppThemeScript.BG_BUTTON_ACTIVE if is_cur else AppThemeScript.BG_BUTTON,
+			AppThemeScript.BORDER_GOLD if is_cur else AppThemeScript.BORDER_MUTED,
+			2 if is_cur else 1
+		))
+		b.pressed.connect(func() -> void:
+			selected_econ_node_id = eid
+			_refresh_econ_ui()
+			if _overlay != null:
+				_overlay.queue_redraw()
+		)
+		_econ_list_box.add_child(b)
+	var cur := _selected_econ_node()
+	if _econ_info_lbl != null:
+		if cur.is_empty():
+			_econ_info_lbl.text = "共 %d 个据点 · 左点空地放置" % list.size()
+		else:
+			_econ_info_lbl.text = "选中：%s (%.0f, %.0f)\n半径 r=%.0f · 类型 %s" % [
+				String(cur.get("id", "")), float(cur.get("x", 0.0)), float(cur.get("y", 0.0)),
+				float(cur.get("radius", 64.0)), String(cur.get("kind", ""))
+			]
+	if _econ_name_edit != null:
+		_econ_name_edit.text = String(cur.get("name_cn", "")) if not cur.is_empty() else ""
+	if _econ_cue_cap_edit != null:
+		_econ_cue_cap_edit.text = String(cur.get("story_cue_capture", "")) if not cur.is_empty() else ""
+	if _econ_cue_lost_edit != null:
+		_econ_cue_lost_edit.text = String(cur.get("story_cue_lost", "")) if not cur.is_empty() else ""
+
+
 func _find_levels() -> void:
 	levels.clear()
 	if map == null or GameState.game_data == null:
@@ -810,6 +1120,11 @@ func _find_levels() -> void:
 		var level: Dictionary = data.level_defs.get(path, {})
 		if String(level.get("map", "")) == map.source_path:
 			levels.append({"contract": int(contract_id), "endless": false, "name": String(level.get("name_cn", ""))})
+	for ch2_id in data.chapter2_order:
+		var ch2_path := data.level_path_for(int(ch2_id))
+		var ch2_level: Dictionary = data.chapter2_level_defs.get(ch2_path, {})
+		if String(ch2_level.get("map", "")) == map.source_path:
+			levels.append({"contract": int(ch2_id), "endless": false, "name": String(ch2_level.get("name_cn", ""))})
 	var endless: Dictionary = data.level_defs.get(data.endless_path, {})
 	if String(endless.get("map", "")) == map.source_path:
 		levels.append({"contract": 0, "endless": true, "name": "无尽悬赏"})
@@ -982,7 +1297,16 @@ func _on_canvas_gui_input(event: InputEvent) -> void:
 		elif event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed:
 				var world := _local_to_world(event.position)
-				if edit_mode == EditMode.ROUTE:
+				if edit_mode == EditMode.ECON_NODE:
+					var hit_en := _hit_econ_node(world)
+					if not hit_en.is_empty():
+						selected_econ_node_id = String(hit_en.get("id", ""))
+						drag_marker = {"ref": hit_en, "field": "xy"}
+						_refresh_econ_ui()
+						_overlay.queue_redraw()
+					else:
+						place_econ_node(selected_econ_kind, world)
+				elif edit_mode == EditMode.ROUTE:
 					var cp_hit := _hit_checkpoint(world)
 					if not cp_hit.is_empty():
 						selected_enemy_spawn_id = String(cp_hit["spawn_id"])
@@ -1014,7 +1338,13 @@ func _on_canvas_gui_input(event: InputEvent) -> void:
 				painting = false
 				drag_marker = {}
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			if edit_mode == EditMode.ROUTE:
+			if edit_mode == EditMode.ECON_NODE:
+				if event.pressed:
+					var hit_en := _hit_econ_node(_local_to_world(event.position))
+					if not hit_en.is_empty():
+						selected_econ_node_id = String(hit_en.get("id", ""))
+						remove_selected_econ_node()
+			elif edit_mode == EditMode.ROUTE:
 				if event.pressed:
 					var cp_hit := _hit_checkpoint(_local_to_world(event.position))
 					if not cp_hit.is_empty():
@@ -1036,9 +1366,15 @@ func _on_canvas_gui_input(event: InputEvent) -> void:
 			wp.x = clampf(wp.x, 10.0, map.world_width - 10.0)
 			wp.y = clampf(wp.y, 10.0, map.world_height - 10.0)
 			var obj: Dictionary = drag_marker["ref"]
-			obj[String(drag_marker["field"])] = wp
-			if edit_mode == EditMode.ROUTE:
-				_refresh_enemy_routes_ui()
+			var fld := String(drag_marker["field"])
+			if fld == "xy":
+				obj["x"] = wp.x
+				obj["y"] = wp.y
+				_refresh_econ_ui()
+			else:
+				obj[fld] = wp
+				if edit_mode == EditMode.ROUTE:
+					_refresh_enemy_routes_ui()
 			_overlay.queue_redraw()
 		elif edit_mode == EditMode.TERRAIN and painting:
 			_paint_at(world_hover, selected_terrain)
@@ -1086,8 +1422,17 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	match event.keycode:
 		KEY_1: set_edit_mode(EditMode.TERRAIN)
 		KEY_2: set_edit_mode(EditMode.ROUTE)
-		KEY_BRACKETLEFT: adjust_selected_checkpoint_radius(-10.0)
-		KEY_BRACKETRIGHT: adjust_selected_checkpoint_radius(10.0)
+		KEY_3: set_edit_mode(EditMode.ECON_NODE)
+		KEY_BRACKETLEFT:
+			if edit_mode == EditMode.ECON_NODE:
+				adjust_selected_econ_radius(-10.0)
+			else:
+				adjust_selected_checkpoint_radius(-10.0)
+		KEY_BRACKETRIGHT:
+			if edit_mode == EditMode.ECON_NODE:
+				adjust_selected_econ_radius(10.0)
+			else:
+				adjust_selected_checkpoint_radius(10.0)
 		KEY_F5: _save_map()
 		KEY_F8: _validate_map()
 		KEY_F9:
@@ -1161,6 +1506,27 @@ class _MarkerOverlay extends Control:
 			if is_sel:
 				draw_circle(p, 7.5, Color("#F5D46B"), false, 1.4)
 			draw_circle(r, 3.0, Color("#D9A441", alpha_mult), false, 1.0)
+
+		# Econ nodes overlay (always visible, highlighted in ECON_NODE mode)
+		for en in editor.map.econ_nodes():
+			var eid := String(en.get("id", ""))
+			var ekind := String(en.get("kind", "star_lighthouse"))
+			var ep: Vector2 = editor._world_to_local(Vector2(float(en.get("x", 0.0)), float(en.get("y", 0.0))))
+			var er := float(en.get("radius", 64.0)) * sc
+			var is_sel_en: bool = eid == editor.selected_econ_node_id
+			var base_col: Color = editor.ECON_KIND_COLORS.get(ekind, Color("#6CE6DC"))
+			var draw_col := Color("#F5D46B") if is_sel_en else base_col
+			draw_circle(ep, er, Color(draw_col.r, draw_col.g, draw_col.b, 0.14 if is_sel_en else 0.07))
+			draw_circle(ep, er, Color(draw_col.r, draw_col.g, draw_col.b, 0.80), false, 1.8 if is_sel_en else 1.0)
+			if ekind == "star_lighthouse":
+				var rr := float(en.get("reveal_radius", 180.0)) * sc
+				draw_circle(ep, rr, Color("#7CF0EA", 0.25), false, 1.0)
+			elif ekind == "tide_caravan":
+				draw_dashed_line(ep, editor._world_to_local(player_base_pos), Color("#9CE3D4", 0.55), 1.1, 4.0)
+			var pts := PackedVector2Array([ep + Vector2(0, -6), ep + Vector2(6, 0), ep + Vector2(0, 6), ep + Vector2(-6, 0)])
+			draw_colored_polygon(pts, draw_col)
+			if font != null:
+				draw_string(font, ep + Vector2(8, -4), String(en.get("name_cn", eid)), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, draw_col)
 
 		# Subtle cell hover highlight in terrain mode
 		if editor.edit_mode == editor.EditMode.TERRAIN and editor.hover_cell.x >= 0 and editor.hover_cell.y >= 0:

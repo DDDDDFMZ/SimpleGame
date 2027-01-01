@@ -63,6 +63,8 @@ func _initialize() -> void:
 	gs.origin_chosen = true
 	gs.selected_patron = ""
 	gs.selected_contract_term = ""
+	var old_hero_level: int = int(gs.hero_level)
+	gs.hero_level = 1
 	gs.stars = {"1": 3, "2": 3, "3": 2, "4": 2}
 	gs.selected_contract = 5
 	gs.endless_mode = false
@@ -75,12 +77,13 @@ func _initialize() -> void:
 
 	gs.stars["7"] = 2
 	var bonus_after: Dictionary = gs.node_strategic_bonus(5)
-	_check(int(bonus_after.get("gold", 0)) == 25, "clearing 1-3S grants +25 gold bonus to node 5")
-	_check(String(bonus_after.get("text", "")).contains("+25"), "strategic bonus text mentions +25")
+	_check(int(bonus_after.get("gold", 0)) == 60, "clearing 1-3S grants +60 gold bonus to node 5")
+	_check(int(bonus_after.get("weaken_elites", 0)) == 2, "clearing 1-3S weakens 2 elites in node 5")
+	_check(String(bonus_after.get("text", "")).contains("+60"), "strategic bonus text mentions +60")
 	var sim5_after := BattleSim.new(1, 20, 1, lvl5, true, gs.profile(), data)
-	_check(is_equal_approx(sim5_after.gold, base_gold + 25.0), "node 5 BattleSim receives +25 strategic gold")
+	_check(is_equal_approx(sim5_after.gold, base_gold + 60.0), "node 5 BattleSim receives +60 strategic gold")
 	var exp_info: Dictionary = gs.expedition_info(5)
-	_check(int(exp_info.get("strategic_gold", 0)) == 25, "expedition_info carries strategic_gold=25")
+	_check(int(exp_info.get("strategic_gold", 0)) == 60, "expedition_info carries strategic_gold=60")
 
 	# 5. Verify level_select mounts Ch01 region bg and non-overlapping 7 node rects
 	var sel: Node = load("res://main/level_select.tscn").instantiate()
@@ -102,6 +105,7 @@ func _initialize() -> void:
 	sel.queue_free()
 	await process_frame
 
+	gs.hero_level = old_hero_level
 	gs.save_service_override = _prev_save_service
 	isolated_save.queue_free()
 	_cleanup_temp()

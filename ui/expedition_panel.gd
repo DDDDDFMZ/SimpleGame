@@ -169,7 +169,8 @@ func open(p_contract_id: int, current_patron: String = "", current_term: String 
 	var audio := _audio()
 	if audio != null:
 		audio.play_ui("ui_panel_open")
-		audio.play_bgm("bgm_expedition_prep", 0.8)
+		if audio.get_current_bgm() == "":
+			audio.play_bgm("bgm_title_hub", 0.8)
 
 
 func open_endless(current_support: Array = []) -> void:
@@ -188,7 +189,8 @@ func open_endless(current_support: Array = []) -> void:
 	var audio := _audio()
 	if audio != null:
 		audio.play_ui("ui_panel_open")
-		audio.play_bgm("bgm_expedition_prep", 0.8)
+		if audio.get_current_bgm() == "":
+			audio.play_bgm("bgm_title_hub", 0.8)
 
 
 func close() -> void:
@@ -198,7 +200,6 @@ func close() -> void:
 	var audio := _audio()
 	if audio != null:
 		audio.play_ui("ui_panel_close")
-		audio.play_bgm("bgm_title_hub", 0.8)
 	closed.emit()
 
 
@@ -268,8 +269,8 @@ func _refresh_header() -> void:
 	var stipend_val := float(info.get("stipend", 0.0))
 	var thresh: Array = info.get("star_thresholds", [])
 	var star_cond := (" · 2★≥%d / 3★≥%d" % [int(thresh[0]), int(thresh[1])]) if thresh.size() >= 2 else ""
-	_meta_lbl.text = "地图:%s · %s · 起始金%s (+%.1f/s) · 基地%d%s" % [
-		String(info.get("map_name", "")), waves_text, gold_text, stipend_val, int(info.get("base_hp", 20)), star_cond
+	_meta_lbl.text = "地图:%s · %s · 起始金%s (+%.1f/s) · 基地%d%s · %s" % [
+		String(info.get("map_name", "")), waves_text, gold_text, stipend_val, int(info.get("base_hp", 20)), star_cond, GameState.hero_bonus_summary()
 	]
 	_meta_lbl.add_theme_font_size_override("font_size", 8)
 	_brief_lbl.text = String(info.get("brief", ""))

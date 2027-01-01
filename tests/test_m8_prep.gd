@@ -38,22 +38,33 @@ func _initialize() -> void:
 	var select_scene: Node = load("res://main/level_select.tscn").instantiate()
 	root.add_child(select_scene)
 	await process_frame
+	var audio := root.get_node_or_null("AudioService")
 	select_scene._start_contract(1)
 	var panel = select_scene.expedition_panel
 	_check(panel.visible, "node 1 opens the expedition panel")
 	_check(not panel.is_choice, "node 1 has no patron choice")
 	_check(panel.faction_ids.is_empty(), "node 1 does not list factions")
 	_check(panel.selected_patron == "", "node 1 starts with no patron")
+	if audio != null:
+		_check(audio.get_current_bgm() == "bgm_title_hub", "node 1 expedition keeps hub BGM")
 	panel.close()
+	if audio != null:
+		_check(audio.get_current_bgm() == "bgm_title_hub", "closing node 1 keeps hub BGM")
 	select_scene._start_contract(4)
 	_check(panel.visible, "noble node opens the expedition panel")
 	_check(panel.is_choice, "noble node is a patron-choice node")
 	_check(panel.faction_ids.size() == 2, "noble node lists crown and free ports")
+	if audio != null:
+		_check(audio.get_current_bgm() == "bgm_title_hub", "noble node expedition keeps hub BGM")
 	panel.close()
 	select_scene._start_endless()
 	_check(panel.visible and panel.is_endless, "endless opens the expedition panel")
 	_check(panel.info.get("title", "") == "无尽悬赏", "endless panel uses endless info")
+	if audio != null:
+		_check(audio.get_current_bgm() == "bgm_title_hub", "endless expedition keeps hub BGM")
 	panel.close()
+	if audio != null:
+		_check(audio.get_current_bgm() == "bgm_title_hub", "closing endless keeps hub BGM")
 
 	select_scene.queue_free()
 	await process_frame

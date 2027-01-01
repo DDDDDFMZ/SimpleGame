@@ -1,0 +1,69 @@
+{
+  "contract": 103,
+  "id": "level_ch2_03",
+  "name": "Extinguish the Soul Furnace",
+  "name_cn": "2-3 沉渊熄炉",
+  "map": "res://data/maps/ch2_drowned_furnace.json",
+  "atmosphere": "altar_storm",
+  "mode": "defense",
+  "base_hp": 22,
+  "starting_gold": 230,
+  "stipend": 3.4,
+  "star_thresholds": [14, 19],
+  "available_guilds": ["iron", "verdant", "arcane"],
+  "brief_cn": "点亮北堤星灯、护送南堤渡船，并前压拆毁中央赤旗魂账炉。",
+  "story_preview_cn": "沉都外围最深处的魂账炉正在持续泵送低态沉雾。不熄灭它，灰港的潮线永远无法回落。",
+  "story_full_cn": "魂账炉碎裂时，炉灰里滚出的不是炭块，而是一枚枚刻着王廷年号的封蜡残印。雾渊之下，还有更深的账没算清。",
+  "intel_cn": "摧毁赤旗魂账炉可一次性缴获 +90金 与 +1 功勋；三类异兽混编登场。",
+  "tidal_cycle": { "period": 28.0, "warn_duration": 3.0, "flood_duration": 10.0 },
+  "story_cues": [
+    {
+      "id": "ch2_3_start",
+      "trigger": "start",
+      "speaker": "奥尔德里克",
+      "portrait": "alderic",
+      "text": "那座魂账炉在源源不断往外喷黑雾。不拆掉它，我们只能越打越亏！",
+      "duration": 5.0
+    }
+  ],
+  "waves": [
+    {
+      "time": 8.0,
+      "message_cn": "第 1 波：赤旗护炉队自三路逼近！",
+      "spawns": [
+        { "unit": "soul_wolf", "route": "enemy_north", "count": 2 },
+        { "unit": "swordsman", "route": "enemy_mid", "count": 3 },
+        { "unit": "sunken_drowned", "route": "enemy_south", "count": 1 }
+      ]
+    },
+    {
+      "time": 26.0,
+      "message_cn": "第 2 波：泥壳巨魔与溺魂联手压制堤道！",
+      "spawns": [
+        { "unit": "mud_troll", "route": "enemy_mid", "count": 1, "target": true },
+        { "unit": "sunken_drowned", "route": "enemy_north", "count": 2 },
+        { "unit": "red_blight_thrall", "route": "enemy_south", "count": 2 }
+      ]
+    },
+    {
+      "time": 46.0,
+      "message_cn": "第 3 波：破盾工兵与狼群直扑后排！",
+      "spawns": [
+        { "unit": "red_sapper", "route": "enemy_mid", "count": 2, "elite": true },
+        { "unit": "soul_wolf", "route": "enemy_north", "count": 3 },
+        { "unit": "sunken_drowned", "route": "enemy_south", "count": 2 }
+      ]
+    },
+    {
+      "time": 68.0,
+      "message_cn": "第 4 波：魂炉末潮！粉碎残印迎接退潮！",
+      "spawns": [
+        { "unit": "mud_troll", "route": "enemy_north", "count": 1, "elite": true, "target": true },
+        { "unit": "mud_troll", "route": "enemy_south", "count": 1, "elite": true },
+        { "unit": "sunken_drowned", "route": "enemy_mid", "count": 2, "target": true },
+        { "unit": "soul_wolf", "route": "enemy_north", "count": 2 },
+        { "unit": "red_ambusher", "route": "enemy_south", "count": 1 }
+      ]
+    }
+  ]
+}

@@ -29,8 +29,8 @@ func _physics_process(delta: float) -> void:
 	if sim == null or paused:
 		return
 
-	_accumulator += delta
 	var step := 1.0 / TICK_HZ
+	_accumulator = minf(_accumulator + minf(delta, 0.25), step * float(MAX_STEPS_PER_FRAME))
 	var steps := 0
 
 	while _accumulator >= step and steps < MAX_STEPS_PER_FRAME:

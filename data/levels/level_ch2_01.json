@@ -1,0 +1,65 @@
+{
+  "contract": 101,
+  "id": "level_ch2_01",
+  "name": "Starlight Rekindled",
+  "name_cn": "2-1 潮灯初燃",
+  "map": "res://data/maps/ch2_star_shoal.json",
+  "atmosphere": "sunken_tide",
+  "mode": "defense",
+  "base_hp": 22,
+  "starting_gold": 190,
+  "stipend": 3.0,
+  "star_thresholds": [14, 19],
+  "available_guilds": ["iron", "verdant", "arcane"],
+  "brief_cn": "夺回北渡星灯与南栈盐仓，抵御雾渊失魂狼与泥壳巨魔。",
+  "story_preview_cn": "白冠外印崩裂后，沉都外缘潮水返涌。灰鸦小队必须先点亮校潮星灯、稳住盐仓补给，方能深入雾渊。",
+  "story_full_cn": "星灯重新刺破死潮的瞬间，滩涂下的沉都残碑浮出半寸——失魂狼并非野生野兽，颈上仍勒着早已锈断的港务号牌。",
+  "intel_cn": "两处中立据点可前压占领；潮汐滩涂随周期淹没，请勿滞留。",
+  "tidal_cycle": { "period": 30.0, "warn_duration": 3.0, "flood_duration": 9.0 },
+  "story_cues": [
+    {
+      "id": "ch2_1_start",
+      "trigger": "start",
+      "speaker": "老柯恩",
+      "portrait": "old_cohen",
+      "text": "别光守营门！推上去把北渡星灯和南边盐仓占下来，退潮捷径马上能走。",
+      "duration": 5.0
+    }
+  ],
+  "waves": [
+    {
+      "time": 8.0,
+      "message_cn": "第 1 波：潮退雾散，失魂狼沿着浅滩摸上来了！",
+      "spawns": [
+        { "unit": "soul_wolf", "route": "enemy_north", "count": 2 },
+        { "unit": "swordsman", "route": "enemy_south", "count": 2 }
+      ]
+    },
+    {
+      "time": 26.0,
+      "message_cn": "第 2 波：泥壳巨魔踏破浅滩，注意保护后排弓法！",
+      "spawns": [
+        { "unit": "mud_troll", "route": "enemy_north", "count": 1, "target": true },
+        { "unit": "soul_wolf", "route": "enemy_south", "count": 2 }
+      ]
+    },
+    {
+      "time": 46.0,
+      "message_cn": "第 3 波：狼群与赤旗伏击手南北夹击！",
+      "spawns": [
+        { "unit": "soul_wolf", "route": "enemy_north", "count": 3 },
+        { "unit": "red_ambusher", "route": "enemy_south", "count": 2, "elite": true }
+      ]
+    },
+    {
+      "time": 66.0,
+      "message_cn": "第 4 波：巨魔压阵，守住星灯与防线！",
+      "spawns": [
+        { "unit": "mud_troll", "route": "enemy_north", "count": 1, "elite": true, "target": true },
+        { "unit": "mud_troll", "route": "enemy_south", "count": 1 },
+        { "unit": "soul_wolf", "route": "enemy_north", "count": 2 },
+        { "unit": "archer", "route": "enemy_south", "count": 2 }
+      ]
+    }
+  ]
+}

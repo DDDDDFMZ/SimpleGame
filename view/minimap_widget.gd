@@ -106,6 +106,23 @@ func _draw() -> void:
 		var rally: Dictionary = route.get("rally", {})
 		var rp := world_to_local(rally.get("pos", []), world_w, world_h)
 		draw_circle(rp, 2.2, Color("#D9A441") if String(route.get("id", "")) == active_route_id else Color("#8A8498"))
+	for en in snapshot.get("econ_nodes", []):
+		if not (en is Dictionary):
+			continue
+		var ep := world_to_local(en.get("pos", []), world_w, world_h)
+		var owner := String(en.get("owner", "neutral"))
+		var ecol := Color("#9E9CA8")
+		if owner == "player":
+			ecol = Color("#6CE6DC")
+		elif owner == "enemy":
+			ecol = Color("#E86F64")
+		elif owner == "destroyed":
+			ecol = Color("#5A5660")
+		var dpts := PackedVector2Array([ep + Vector2(0, -3.5), ep + Vector2(3.5, 0), ep + Vector2(0, 3.5), ep + Vector2(-3.5, 0)])
+		draw_colored_polygon(dpts, ecol)
+		if en.has("caravan") and en["caravan"] is Dictionary:
+			var cp := world_to_local((en["caravan"] as Dictionary).get("pos", []), world_w, world_h)
+			draw_circle(cp, 2.4, Color("#F5D46B"))
 	for u in snapshot.get("units", []):
 		if int(u.get("team", 0)) != 0 and bool(u.get("concealed", false)):
 			continue

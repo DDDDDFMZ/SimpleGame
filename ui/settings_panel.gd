@@ -3,6 +3,7 @@ extends Control
 
 const PlatformUIScript := preload("res://ui/platform_ui.gd")
 const AppThemeScript := preload("res://ui/theme/app_theme.gd")
+const PlaytestLogScript := preload("res://ui/playtest_log.gd")
 
 signal closed
 signal station_order_changed(order: Array)
@@ -28,6 +29,9 @@ var _station_box: VBoxContainer
 var _formation_btn: Button
 var _replay_tut_btn: Button
 var _tut_status_lbl: Label
+var _log_count_lbl: Label
+var _log_copy_btn: Button
+var _log_open_dir_btn: Button
 var _path_label: Label
 var _master_slider: HSlider
 var _master_val: Label
@@ -291,6 +295,54 @@ func _build_ui() -> void:
 	)
 	tut_row.add_child(_replay_tut_btn)
 
+	var log_row := HBoxContainer.new()
+	log_row.add_theme_constant_override("separation", 6)
+	ctrl_tab.add_child(log_row)
+	var log_lbl := Label.new()
+	log_lbl.text = "盲测反馈日志"
+	log_lbl.add_theme_font_size_override("font_size", 8)
+	log_row.add_child(log_lbl)
+	_log_count_lbl = Label.new()
+	_log_count_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_log_count_lbl.add_theme_font_size_override("font_size", 8)
+	_log_count_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_MUTED)
+	log_row.add_child(_log_count_lbl)
+	_log_copy_btn = Button.new()
+	_log_copy_btn.name = "CopyLatestLogButton"
+	_log_copy_btn.text = "复制最近摘要"
+	_log_copy_btn.custom_minimum_size = Vector2(88.0, 20.0)
+	_log_copy_btn.add_theme_font_size_override("font_size", 8)
+	_log_copy_btn.pressed.connect(func() -> void:
+		var txt: String = PlaytestLogScript.latest_summary_text()
+		if txt == "":
+			if _log_count_lbl != null:
+				_log_count_lbl.text = "暂无本地日志"
+			return
+		if DisplayServer.get_name() != "headless":
+			DisplayServer.clipboard_set(txt)
+		if _log_count_lbl != null:
+			_log_count_lbl.text = "已复制最近摘要 ✓"
+			_log_count_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
+	)
+	log_row.add_child(_log_copy_btn)
+	_log_open_dir_btn = Button.new()
+	_log_open_dir_btn.name = "OpenLogDirButton"
+	_log_open_dir_btn.text = "打开日志目录"
+	_log_open_dir_btn.custom_minimum_size = Vector2(88.0, 20.0)
+	_log_open_dir_btn.add_theme_font_size_override("font_size", 8)
+	_log_open_dir_btn.pressed.connect(func() -> void:
+		var d: String = PlaytestLogScript.effective_dir()
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(d))
+		if DisplayServer.get_name() != "headless":
+			OS.shell_open(ProjectSettings.globalize_path(d))
+	)
+	log_row.add_child(_log_open_dir_btn)
+	var log_hint := Label.new()
+	log_hint.text = "纯本地脱敏记录（绝不联网上传），仅用于自愿提交盲测反馈。"
+	log_hint.add_theme_font_size_override("font_size", 8)
+	log_hint.add_theme_color_override("font_color", AppThemeScript.TEXT_MUTED)
+	ctrl_tab.add_child(log_hint)
+
 	# Audio tab (index 3)
 	var audio_tab := VBoxContainer.new()
 	audio_tab.name = "音频"
@@ -450,6 +502,14 @@ func _refresh_values() -> void:
 		else:
 			_tut_status_lbl.text = "当前状态：未完成（自动展示）"
 			_tut_status_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_BLUE)
+	if _log_count_lbl != null:
+		var log_files: Array = PlaytestLogScript.list_logs()
+		_log_count_lbl.text = "已记录 %d 场本地日志" % log_files.size()
+		_log_count_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_MUTED)
+	if _log_copy_btn != null:
+		_log_copy_btn.disabled = PlaytestLogScript.list_logs().is_empty()
+	if _log_open_dir_btn != null:
+		_log_open_dir_btn.visible = not is_android
 
 
 func _make_volume_row(label_text: String, on_changed: Callable) -> Dictionary:

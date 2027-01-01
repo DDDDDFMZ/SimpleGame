@@ -619,6 +619,26 @@ func _nearest_alive_base(team: int, from_pos: Vector2) -> RefCounted:
 	return best
 
 
+func _nearby_high_ground(from_pos: Vector2, base_pos: Vector2) -> Vector2:
+	var cur_cell: Vector2i = sim.map_data.world_to_cell(from_pos)
+	var base_dist := from_pos.distance_to(base_pos)
+	var best := Vector2.ZERO
+	var best_d := 60.0
+	for dy in range(-3, 4):
+		for dx in range(-3, 4):
+			var c := Vector2i(cur_cell.x + dx, cur_cell.y + dy)
+			if not sim.map_nav.is_walkable_cell(c):
+				continue
+			if sim.map_data.terrain_char_at_world(sim.map_nav.cell_center(c)) != "h":
+				continue
+			var cp: Vector2 = sim.map_nav.cell_center(c)
+			var d := from_pos.distance_to(cp)
+			if d < best_d and cp.distance_to(base_pos) <= base_dist + 20.0:
+				best_d = d
+				best = cp
+	return best
+
+
 func _advance_enemy_checkpoints(u: SimUnit, checkpoints: Array, base_pos: Vector2) -> void:
 	if checkpoints.is_empty() or u.checkpoint_index >= checkpoints.size():
 		return
@@ -663,6 +683,14 @@ func follow_enemy_flow(u: SimUnit, dt: float) -> bool:
 				return true
 		else:
 			steer_toward(u, ztarget, dt)
+			u.state = "advance"
+			return true
+
+	# Lightweight enemy tactical AI: ranged units opportunistically step onto nearby high ground.
+	if u.attack_type == "ranged" and not u.is_boss and sim.map_data.elevation_at_world(u.pos) <= 0:
+		var hg_pos := _nearby_high_ground(u.pos, nearest_base.pos)
+		if hg_pos != Vector2.ZERO:
+			steer_toward(u, hg_pos, dt)
 			u.state = "advance"
 			return true
 

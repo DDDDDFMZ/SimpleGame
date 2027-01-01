@@ -18,5 +18,49 @@
   "available_guilds": ["iron", "verdant", "arcane"],
   "intro_message": "Endless bounties. Hold all lanes; score = waves + kills + remaining base HP.",
   "intro_message_cn": "无尽悬赏。守住三岔口；得分 = 波数 + 击杀 + 剩余基地。",
-  "waves": []
+  "waves": [],
+  "endless_pacts": [
+    {
+      "id": "high_tide_interest",
+      "name_cn": "高潮加息",
+      "desc_cn": "敌军生命 +15%，全赏金 +40%",
+      "enemy_hp_mult": 1.15,
+      "bounty_mult": 1.40
+    },
+    {
+      "id": "swift_mist",
+      "name_cn": "急行夜雾",
+      "desc_cn": "敌军移速 +18%，战术令冷却 -25%",
+      "enemy_speed_mult": 1.18,
+      "order_cd_mult": 0.75
+    },
+    {
+      "id": "twin_bounty",
+      "name_cn": "精锐悬赏",
+      "desc_cn": "每 3 波双悬赏头目，击杀赏金 +35%",
+      "double_target": true,
+      "bounty_mult": 1.35
+    },
+    {
+      "id": "iron_discount",
+      "name_cn": "铁誓急铸",
+      "desc_cn": "全军造价 -10%，敌军生命 +10%",
+      "cost_mult": 0.90,
+      "enemy_hp_mult": 1.10
+    },
+    {
+      "id": "blood_stipend",
+      "name_cn": "雾潮津贴",
+      "desc_cn": "每秒津贴 +1.0，敌军移速 +12%",
+      "stipend_bonus": 1.0,
+      "enemy_speed_mult": 1.12
+    },
+    {
+      "id": "war_chest",
+      "name_cn": "战时银匣",
+      "desc_cn": "立即获得 +140 金，敌军生命 +12%",
+      "instant_gold": 140,
+      "enemy_hp_mult": 1.12
+    }
+  ]
 }

@@ -17,7 +17,11 @@ const WORLD_BG_PATH := "res://assets/art/ui/world_map_v4_bg.jpg"
 
 var levels: Array = []
 var contract_ids: Array = []
+var ch2_contract_ids: Array = []
+var active_chapter: int = 1
 var levels_by_id: Dictionary = {}
+var _ch1_btn: Button
+var _ch2_btn: Button
 var message: String = ""
 var save_panel_open: bool = false
 var pending_new_game: bool = false
@@ -78,6 +82,10 @@ func _ready() -> void:
 		var level := _load_json(GameState.get_level_path(int(contract)))
 		levels.append(level)
 		levels_by_id[int(contract)] = level
+	for ch2_id in GameState.get_chapter2_contracts():
+		var cid2 := int(ch2_id)
+		ch2_contract_ids.append(cid2)
+		levels_by_id[cid2] = _load_json(GameState.get_level_path(cid2))
 	if not contract_ids.is_empty():
 		selected_node = int(contract_ids[0])
 	if GameState.load_status == "recovered":
@@ -265,7 +273,10 @@ func _build_ui() -> void:
 	_node_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_node_layer)
 
-	for contract_id in contract_ids:
+	var all_node_ids: Array = contract_ids.duplicate()
+	for cid2 in ch2_contract_ids:
+		all_node_ids.append(int(cid2))
+	for contract_id in all_node_ids:
 		var cid := int(contract_id)
 		var rect := _node_rect(cid)
 		var btn := Button.new()
@@ -346,6 +357,27 @@ func _build_ui() -> void:
 		_node_star_labels[cid] = slbl
 		_node_plates[cid] = plate
 		_node_scales[cid] = 1.0
+
+	# Compact chapter switcher positioned cleanly below header (no overlap with header or node 1)
+	var ch_bar := HBoxContainer.new()
+	ch_bar.name = "ChapterSwitchBar"
+	ch_bar.position = Vector2(8.0, 52.0)
+	ch_bar.add_theme_constant_override("separation", 3)
+	add_child(ch_bar)
+	_ch1_btn = Button.new()
+	_ch1_btn.name = "Chapter1Button"
+	_ch1_btn.text = "第一章"
+	_ch1_btn.custom_minimum_size = Vector2(54.0, 18.0)
+	_ch1_btn.add_theme_font_size_override("font_size", 8)
+	_ch1_btn.pressed.connect(func() -> void: set_chapter(1))
+	ch_bar.add_child(_ch1_btn)
+	_ch2_btn = Button.new()
+	_ch2_btn.name = "Chapter2Button"
+	_ch2_btn.text = "第二章·雾渊"
+	_ch2_btn.custom_minimum_size = Vector2(76.0, 18.0)
+	_ch2_btn.add_theme_font_size_override("font_size", 8)
+	_ch2_btn.pressed.connect(func() -> void: set_chapter(2))
+	ch_bar.add_child(_ch2_btn)
 
 	# Floating hover description card (animates open when hovering a scroll/banner marker)
 	_hover_card = PanelContainer.new()
@@ -774,6 +806,20 @@ func queue_redraw_compat() -> void:
 	_refresh_ui()
 
 
+func set_chapter(chapter: int) -> void:
+	if chapter == 2 and ch2_contract_ids.is_empty():
+		return
+	active_chapter = 2 if chapter == 2 else 1
+	hovered_node = 0
+	if active_chapter == 2 and not ch2_contract_ids.is_empty():
+		selected_node = int(ch2_contract_ids[0])
+	elif not contract_ids.is_empty():
+		selected_node = int(contract_ids[0])
+	_refresh_ui()
+	if _edge_layer != null:
+		_edge_layer.queue_redraw()
+
+
 func _refresh_ui() -> void:
 	if _origin_lbl == null:
 		return
@@ -781,10 +827,25 @@ func _refresh_ui() -> void:
 	_xp_lbl.text = "XP %d/%d" % [GameState.hero_xp, GameState.hero_xp_to_next()]
 	_faction_lbl.text = _faction_line()
 	_msg_lbl.text = message
+	if _ch1_btn != null:
+		_ch1_btn.add_theme_stylebox_override("normal", AppThemeScript.make_button_style(
+			AppThemeScript.BG_BUTTON_ACTIVE if active_chapter == 1 else AppThemeScript.BG_BUTTON,
+			AppThemeScript.BORDER_GOLD if active_chapter == 1 else AppThemeScript.BORDER_MUTED, 1
+		))
+	if _ch2_btn != null:
+		_ch2_btn.visible = not ch2_contract_ids.is_empty()
+		_ch2_btn.add_theme_stylebox_override("normal", AppThemeScript.make_button_style(
+			AppThemeScript.BG_BUTTON_ACTIVE if active_chapter == 2 else AppThemeScript.BG_BUTTON,
+			AppThemeScript.BORDER_GOLD if active_chapter == 2 else AppThemeScript.BORDER_MUTED, 1
+		))
 
 	for cid in _node_buttons:
 		var cid_i := int(cid)
 		var btn: Button = _node_buttons[cid]
+		var in_active_ch: bool = (active_chapter == 2 and ch2_contract_ids.has(cid_i)) or (active_chapter == 1 and contract_ids.has(cid_i))
+		btn.visible = in_active_ch
+		if not in_active_ch:
+			continue
 		var marker: TextureRect = _node_marker_rects[cid]
 		var nlbl: Label = _node_name_labels[cid]
 		var slbl: Label = _node_star_labels[cid]
@@ -1229,7 +1290,8 @@ class _EdgeLayer extends Control:
 	func _draw() -> void:
 		if owner_select == null or GameState.game_data == null:
 			return
-		for edge in GameState.game_data.campaign_edges:
+		var edges: Array = GameState.game_data.chapter2_edges if owner_select.active_chapter == 2 else GameState.game_data.campaign_edges
+		for edge in edges:
 			var from_id := int(edge[0])
 			var to_id := int(edge[1])
 			var from_node := GameState.campaign_node(from_id)

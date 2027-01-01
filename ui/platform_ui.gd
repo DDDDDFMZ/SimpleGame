@@ -7,6 +7,7 @@ extends RefCounted
 
 static var touch_ui_override: int = -1
 static var android_override: int = -1
+static var safe_margins_override: Dictionary = {}
 
 
 static func is_android() -> bool:
@@ -41,6 +42,13 @@ static func viewport_size(node: Node = null) -> Vector2:
 
 
 static func safe_margins(node: Node = null) -> Dictionary:
+	if not safe_margins_override.is_empty():
+		return {
+			"left": float(safe_margins_override.get("left", 0.0)),
+			"top": float(safe_margins_override.get("top", 0.0)),
+			"right": float(safe_margins_override.get("right", 0.0)),
+			"bottom": float(safe_margins_override.get("bottom", 0.0)),
+		}
 	var zero := {"left": 0.0, "top": 0.0, "right": 0.0, "bottom": 0.0}
 	if DisplayServer.get_name() == "headless":
 		return zero

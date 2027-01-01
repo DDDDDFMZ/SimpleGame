@@ -388,7 +388,7 @@ func get_last_water_analysis() -> Dictionary:
 
 func apply_water_profile(profile_name: String) -> void:
 	var key := profile_name.strip_edges()
-	if key == "night_mist":
+	if key == "night_mist" or key == "sunken_tide":
 		key = "altar_storm"
 	if not (key in ["harbor_dusk", "ash_afternoon", "mist_dusk", "storm_gorge", "night_raid", "altar_storm"]):
 		key = "ash_afternoon"

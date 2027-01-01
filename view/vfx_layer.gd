@@ -267,6 +267,59 @@ func consume_events(events: Array, battle_view: Node) -> void:
 			"forge_upgraded":
 				_spawn_ring(pos, 38.0, 0.45, Color("#F5D46B", 0.90), 2.0)
 				_spawn_burst(pos, 10, Color("#D9A441"), 44.0, 0.42, 2.2)
+			"blight_burst":
+				var br := maxf(24.0, float(payload.get("radius", 56.0)))
+				_spawn_ring(pos, br, 0.40, Color("#4AC4C8", 0.85), 2.4)
+				_spawn_burst(pos, 12, Color("#304044"), 52.0, 0.48, 3.0)
+				if battle_view != null and battle_view.has_method("request_camera_shake"):
+					battle_view.request_camera_shake(1.8, 0.14)
+			"altar_pulse":
+				_spawn_ring(pos, 86.0, 0.70, Color("#56DCE0", 0.65), 2.0)
+			"altar_shattered":
+				_spawn_ring(pos, 96.0, 0.75, Color("#F5D46B", 0.95), 3.2)
+				_spawn_burst(pos, 18, Color("#78F0F2"), 75.0, 0.65, 3.2)
+				_spawn_float_text(pos + Vector2(0.0, -24.0), "+%d金!" % int(payload.get("gold", 90)), Color("#F5D46B"), 1.0)
+				if battle_view != null and battle_view.has_method("request_camera_shake"):
+					battle_view.request_camera_shake(4.5, 0.35)
+			"boss_phase_changed":
+				_spawn_ring(pos, 130.0, 0.75, Color("#98F4F6", 0.95), 3.4)
+				_spawn_burst(pos, 18, Color("#D6D2C4"), 82.0, 0.60, 3.0)
+				_spawn_float_text(pos + Vector2(0.0, -28.0), "破盾狂暴!", Color("#E86F64"), 1.05)
+				if battle_view != null and battle_view.has_method("request_camera_shake"):
+					battle_view.request_camera_shake(4.0, 0.30)
+			"drowned_burst":
+				var dr := maxf(24.0, float(payload.get("radius", 64.0)))
+				_spawn_ring(pos, dr, 0.45, Color("#6CE6DC", 0.85), 2.2)
+				_spawn_burst(pos, 12, Color("#88F4F0"), 56.0, 0.46, 2.6)
+				_spawn_float_text(pos + Vector2(0.0, -18.0), "冻潮", Color("#88F4F0"), 0.85)
+			"econ_node_captured":
+				_spawn_ring(pos, 68.0, 0.65, Color("#6CE6DC", 0.95), 2.8)
+				_spawn_burst(pos, 14, Color("#8AF5EC"), 54.0, 0.55, 2.6)
+				_spawn_float_text(pos + Vector2(0.0, -26.0), "已控制", Color("#6CE6DC"), 1.0)
+			"econ_node_lost":
+				_spawn_ring(pos, 64.0, 0.55, Color("#E86F64", 0.90), 2.4)
+				_spawn_float_text(pos + Vector2(0.0, -26.0), "失守!", Color("#E86F64"), 1.0)
+			"econ_node_payout":
+				_spawn_ring(pos, 42.0, 0.45, Color("#F5D46B", 0.90), 2.0)
+				_spawn_float_text(pos + Vector2(0.0, -22.0), "+%d金" % int(payload.get("gold", 45)), Color("#F5D46B"), 0.95)
+			"caravan_arrived":
+				_spawn_ring(pos, 58.0, 0.60, Color("#F5D46B", 0.95), 2.6)
+				_spawn_float_text(pos + Vector2(0.0, -24.0), "+%d金!" % int(payload.get("gold", 80)), Color("#F5D46B"), 1.05)
+			"caravan_raided":
+				_spawn_ring(pos, 64.0, 0.55, Color("#E86F64", 0.92), 2.6)
+				_spawn_burst(pos, 12, Color("#E08A3C"), 50.0, 0.48, 2.6)
+				_spawn_float_text(pos + Vector2(0.0, -24.0), "商队遭劫!", Color("#E86F64"), 1.0)
+				if battle_view != null and battle_view.has_method("request_camera_shake"):
+					battle_view.request_camera_shake(2.6, 0.20)
+			"econ_node_destroyed":
+				_spawn_ring(pos, 96.0, 0.75, Color("#F5D46B", 0.95), 3.2)
+				_spawn_burst(pos, 18, Color("#78F0F2"), 75.0, 0.65, 3.2)
+				_spawn_float_text(pos + Vector2(0.0, -26.0), "+%d金!" % int(payload.get("gold", 90)), Color("#F5D46B"), 1.05)
+				if battle_view != null and battle_view.has_method("request_camera_shake"):
+					battle_view.request_camera_shake(4.2, 0.32)
+			"tide_warning":
+				if battle_view != null and battle_view.has_method("request_camera_shake"):
+					battle_view.request_camera_shake(1.6, 0.25)
 			"tactical_order_used":
 				var oid := String(payload.get("order_id", ""))
 				var orad := maxf(24.0, float(payload.get("radius", 60.0)))

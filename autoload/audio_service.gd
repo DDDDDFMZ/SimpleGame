@@ -438,6 +438,10 @@ func play_ambience_for_atmosphere(atmo: String, fade_s: float = 1.5) -> bool:
 			return play_ambience("amb_mist_rain", fade_s)
 		"night_raid", "altar_storm", "night_mist":
 			return play_ambience("amb_marsh_tide", fade_s)
+		"sunken_tide":
+			if (manifest.get("ambience", {}) as Dictionary).has("amb_sunken_tide"):
+				return play_ambience("amb_sunken_tide", fade_s)
+			return play_ambience("amb_marsh_tide", fade_s)
 		_:
 			return play_ambience("amb_mist_rain", fade_s)
 

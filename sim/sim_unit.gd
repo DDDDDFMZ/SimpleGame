@@ -51,6 +51,11 @@ var charge_used: bool = false
 var stationary_time: float = 0.0
 var is_elite: bool = false
 var is_target: bool = false
+var is_structure: bool = false
+var linked_econ_node_id: String = ""
+var is_boss: bool = false
+var boss_phase: int = 1
+var ability_timer: float = 0.0
 var spawn_wave: int = 0
 var paid_cost: int = 0
 var spawn_time: float = -999.0
@@ -68,6 +73,8 @@ var heal_cd: float = 0.0
 var heal_amount: float = 0.0
 var heal_interval: float = 0.0
 var heal_range: float = 0.0
+var shield_hp: float = 0.0
+var shield_expire: float = 0.0
 
 # M8.6 grid movement / formation state.
 var goal_pos: Vector2 = Vector2.ZERO
@@ -131,6 +138,15 @@ func _init(p_id: int, p_team: int, p_def_id: String, p_def: Dictionary, p_pos: V
 	heal_amount = float(def.get("heal_amount", 0.0))
 	heal_interval = float(def.get("heal_interval", 0.0))
 	heal_range = float(def.get("heal_range", 0.0))
+	is_structure = bool(def.get("is_structure", false))
+	is_boss = bool(def.get("is_boss", false))
+	boss_phase = 1
+	if is_boss:
+		shield_hp = max_hp * 0.22
+		shield_expire = 99999.0
+		ability_timer = 10.0
+	elif is_structure:
+		ability_timer = 18.0
 
 
 func set_position(new_pos: Vector2) -> void:

@@ -416,6 +416,79 @@ func _draw() -> void:
 	draw_rect(Rect2(0.0, 0.0, world_w, world_h), Color("#14101C", 0.65), false, 4.0)
 	draw_rect(Rect2(0.0, 0.0, world_w, world_h), Color("#4A4658", 0.8), false, 1.5)
 
+	# Dynamic tidal shoal overlay
+	var tide_state: Dictionary = last_snapshot.get("tide_state", {})
+	if bool(tide_state.get("enabled", false)):
+		var tphase := String(tide_state.get("phase", "low"))
+		var rows: Array = map.get("terrain_rows", [])
+		var cs := float(map.get("cell_size", 20.0))
+		if tphase == "rising" or tphase == "high":
+			var pulse := 0.5 + 0.5 * sin(_sway_time * (8.0 if tphase == "rising" else 3.0))
+			var fill_col := Color(0.18, 0.42, 0.52, 0.22 + 0.16 * pulse) if tphase == "rising" else Color(0.09, 0.26, 0.36, 0.62 + 0.08 * pulse)
+			for ry in range(rows.size()):
+				var row_s := String(rows[ry])
+				for rx in range(row_s.length()):
+					if row_s.substr(rx, 1) == "t":
+						draw_rect(Rect2(rx * cs, ry * cs, cs, cs), fill_col)
+						if tphase == "high" and (rx + ry) % 2 == 0:
+							draw_line(Vector2(rx * cs + 3.0, ry * cs + cs * 0.5), Vector2(rx * cs + cs - 4.0, ry * cs + cs * 0.5), Color(0.72, 0.90, 0.95, 0.34), 1.0)
+
+	# Chapter 2+ story-driven economic strongpoints
+	for en in last_snapshot.get("econ_nodes", []):
+		if not (en is Dictionary):
+			continue
+		var ep := _point(en.get("pos", []))
+		var er := float(en.get("radius", 64.0))
+		var ekind := String(en.get("kind", "star_lighthouse"))
+		var eowner := String(en.get("owner", "neutral"))
+		var prog := clampf(float(en.get("capture_progress", 0.0)), 0.0, 1.0)
+		var ring_col := Color("#9E9CA8")
+		if eowner == "player":
+			ring_col = Color("#6CE6DC")
+		elif eowner == "enemy":
+			ring_col = Color("#E86F64")
+		elif eowner == "destroyed":
+			ring_col = Color("#5A5660")
+		draw_circle(ep, er, Color(ring_col.r, ring_col.g, ring_col.b, 0.07))
+		draw_arc(ep, er, 0.0, TAU, 36, Color(ring_col.r, ring_col.g, ring_col.b, 0.48), 1.3)
+		if prog > 0.01 and eowner != "destroyed":
+			draw_arc(ep, 20.0, -PI * 0.5, -PI * 0.5 + TAU * prog, 24, Color("#F5D46B") if eowner != "player" else Color("#6CE6DC"), 2.4)
+		if ekind == "star_lighthouse":
+			var rev_r := float(en.get("reveal_radius", 180.0))
+			if eowner == "player" and rev_r > 0.0:
+				draw_arc(ep, rev_r, 0.0, TAU, 48, Color("#7CF0EA", 0.25), 1.2)
+			draw_rect(Rect2(ep.x - 7.0, ep.y - 18.0, 14.0, 20.0), Color("#343A4A"))
+			draw_circle(ep + Vector2(0.0, -18.0), 6.0, Color("#7CF0EA") if eowner == "player" else Color("#8A8E96"))
+		elif ekind == "salt_warehouse":
+			draw_rect(Rect2(ep.x - 13.0, ep.y - 9.0, 26.0, 18.0), Color("#7A5A3A"))
+			draw_rect(Rect2(ep.x - 11.0, ep.y - 7.0, 22.0, 10.0), Color("#D6CFB8"))
+			draw_rect(Rect2(ep.x - 13.0, ep.y - 9.0, 26.0, 18.0), Color("#241911"), false, 1.3)
+			var p_int := float(en.get("payout_interval", 25.0))
+			if eowner == "player" and p_int > 0.0:
+				var p_left := clampf(float(en.get("payout_timer", 0.0)) / p_int, 0.0, 1.0)
+				draw_arc(ep, 17.0, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - p_left), 20, Color("#F5D46B"), 2.0)
+		elif ekind == "tide_caravan":
+			draw_rect(Rect2(ep.x - 11.0, ep.y - 5.0, 22.0, 10.0), Color("#6A4B31"))
+			draw_circle(ep, 4.0, Color("#F5D46B"))
+			if en.has("caravan") and en["caravan"] is Dictionary:
+				var cv: Dictionary = en["caravan"]
+				var cp := _point(cv.get("pos", []))
+				var chp := float(cv.get("hp", 0.0))
+				var cmax := maxf(1.0, float(cv.get("max_hp", 220.0)))
+				draw_arc(cp, 95.0, 0.0, TAU, 36, Color("#F5D46B", 0.35 if bool(cv.get("escorted", false)) else 0.16), 1.0)
+				draw_rect(Rect2(cp.x - 11.0, cp.y - 6.0, 22.0, 12.0), Color("#8A6840"))
+				draw_rect(Rect2(cp.x - 8.0, cp.y - 5.0, 16.0, 8.0), Color("#E6DEC8"))
+				draw_rect(Rect2(cp.x - 11.0, cp.y - 6.0, 22.0, 12.0), Color("#14101C"), false, 1.2)
+				draw_rect(Rect2(cp.x - 12.0, cp.y - 12.0, 24.0, 3.0), Color("#14101C", 0.85))
+				draw_rect(Rect2(cp.x - 11.0, cp.y - 11.0, 22.0 * clampf(chp / cmax, 0.0, 1.0), 1.5), Color("#82DC96"))
+		elif ekind == "soul_furnace":
+			var fc := Color("#E86F64") if eowner != "destroyed" else Color("#525056")
+			draw_arc(ep, 18.0, 0.0, TAU, 24, fc, 2.0)
+		var elbl := String(en.get("name_cn", ""))
+		if elbl != "":
+			draw_string(font, ep + Vector2(-24.0, -24.0), elbl, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color("#14101C"))
+			draw_string(font, ep + Vector2(-25.0, -25.0), elbl, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, ring_col)
+
 	# Terrain & narrative props
 	for prop in map.get("props", []):
 		var p := _point(prop.get("pos", []))
@@ -600,6 +673,12 @@ func _apply_atmosphere_params(atmo: String) -> void:
 			density = 0.20
 			vig = 0.40
 			wind = Vector2(0.026, 0.010)
+		"sunken_tide":
+			fog_col = Color(0.28, 0.56, 0.64, 1.0)
+			tint_col = Color(0.08, 0.20, 0.26, 0.11)
+			density = 0.17
+			vig = 0.34
+			wind = Vector2(0.030, 0.012)
 	_fog_mat.set_shader_parameter("u_fog_color", fog_col)
 	_fog_mat.set_shader_parameter("u_tint_color", tint_col)
 	_fog_mat.set_shader_parameter("u_fog_density", density)
@@ -641,3 +720,9 @@ class _GlowOverlay extends Node2D:
 				var pulse := 0.14 + 0.07 * sin(t * 2.8 + p.x * 0.01)
 				draw_circle(p, radius + 34.0, Color("#3EC8D4", pulse * 0.35))
 				draw_circle(p, radius + 16.0, Color("#78F0F2", pulse * 0.72))
+		for en in snap.get("econ_nodes", []):
+			if en is Dictionary and String(en.get("kind", "")) == "star_lighthouse" and String(en.get("owner", "")) == "player":
+				var ep := owner_view._point(en.get("pos", []))
+				var lpulse := 0.16 + 0.07 * sin(t * 2.6 + ep.x * 0.02)
+				draw_circle(ep + Vector2(0.0, -18.0), 46.0, Color("#4AC4C8", lpulse * 0.38))
+				draw_circle(ep + Vector2(0.0, -18.0), 22.0, Color("#9CF4F2", lpulse * 0.75))

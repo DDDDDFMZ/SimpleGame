@@ -9,6 +9,7 @@ func _initialize() -> void:
 	await _test_fifo_recruit_queue()
 	await _test_sort_mode_persistence_and_catalog_order()
 	await _test_pull_up_mapping_and_mutex()
+	await _test_sim_runner_clamp()
 	await _test_water_shader_and_profiles()
 	await _test_non_blocking_props_no_stuck()
 	if failures == 0:
@@ -130,13 +131,16 @@ func _test_sort_mode_persistence_and_catalog_order() -> void:
 
 
 func _test_pull_up_mapping_and_mutex() -> void:
-	_check(BattleHUD.pull_up_count_from_dy(0.0) == 0, "dy=0 cancels pull-up")
-	_check(BattleHUD.pull_up_count_from_dy(15.0) == 0, "dy<16 stays cancel")
-	_check(BattleHUD.pull_up_count_from_dy(18.0) == 1, "dy=18 maps to x1")
-	_check(BattleHUD.pull_up_count_from_dy(36.0) == 2, "dy=36 maps to x2")
-	_check(BattleHUD.pull_up_count_from_dy(55.0) == 3, "dy=55 maps to x3")
-	_check(BattleHUD.pull_up_count_from_dy(75.0) == 4, "dy=75 maps to x4")
-	_check(BattleHUD.pull_up_count_from_dy(100.0) == 5, "dy>=88 maps to x5")
+	# Pure Y hit-test mapping (100px..190px -> 5 rungs of 18px each)
+	_check(BattleHUD.pull_up_count_from_y(191.0, 100.0, 190.0, 5) == 0, "y below bottom edge cancels")
+	_check(BattleHUD.pull_up_count_from_y(190.0, 100.0, 190.0, 5) == 1, "y on bottom edge maps to x1")
+	_check(BattleHUD.pull_up_count_from_y(181.0, 100.0, 190.0, 5) == 1, "y center of rung 1 maps to x1")
+	_check(BattleHUD.pull_up_count_from_y(163.0, 100.0, 190.0, 5) == 2, "y center of rung 2 maps to x2")
+	_check(BattleHUD.pull_up_count_from_y(145.0, 100.0, 190.0, 5) == 3, "y center of rung 3 maps to x3")
+	_check(BattleHUD.pull_up_count_from_y(127.0, 100.0, 190.0, 5) == 4, "y center of rung 4 maps to x4")
+	_check(BattleHUD.pull_up_count_from_y(109.0, 100.0, 190.0, 5) == 5, "y center of rung 5 maps to x5")
+	_check(BattleHUD.pull_up_count_from_y(100.0, 100.0, 190.0, 5) == 5, "y on top edge maps to x5")
+	_check(BattleHUD.pull_up_count_from_y(40.0, 100.0, 190.0, 5) == 5, "y above top edge clamps to x5")
 
 	var hud := BattleHUD.new()
 	root.add_child(hud)
@@ -147,29 +151,92 @@ func _test_pull_up_mapping_and_mutex() -> void:
 		"routes": [{"id": "north", "name": "北线", "used": 0, "rally": {}}],
 		"cooldowns": {"north": {}},
 	}, 0)
+	await process_frame
+	var card0: Dictionary = hud.displayed_catalog()[0]
+	var btn_rect: Rect2 = (hud.card_buttons[0] as Button).get_global_rect()
 	var batch_events: Array = []
 	hud.spawn_batch_requested.connect(func(id: String, cnt: int) -> void: batch_events.append([id, cnt]))
 
-	# Pull-Up gesture suppresses tooltip and emits batch on release
-	hud._begin_card_press(0, hud.displayed_catalog()[0], Vector2(500.0, 320.0), false, -1)
-	hud._update_card_drag(0, hud.displayed_catalog()[0], Vector2(500.0, 260.0)) # dy = 60 -> x3
-	_check(hud._card_pull_active and hud._card_pull_count == 3 and hud._pull_preview_panel.visible, "pull-up activates scale preview at x3")
+	# 1. Start near TOP edge vs BOTTOM edge of card button -> exact WYSIWYG match with every rung rect
+	var start_top := Vector2(btn_rect.get_center().x, btn_rect.position.y + 3.0)
+	var start_bot := Vector2(btn_rect.get_center().x, btn_rect.end.y - 3.0)
+	for start_label in [["top", start_top], ["bottom", start_bot]]:
+		var lbl: String = start_label[0]
+		var sp: Vector2 = start_label[1]
+		hud._begin_card_press(0, card0, sp, false, -1)
+		# Trigger pull-up activation above button
+		hud._update_card_drag(0, card0, Vector2(sp.x, btn_rect.position.y - 4.0))
+		_check(hud._card_pull_active and hud._pull_preview_panel.visible, "pull-up opens from %s edge" % lbl)
+		var all_match := true
+		for n in range(1, 6):
+			var rrect := hud.get_pull_rung_global_rect(n)
+			var target := rrect.get_center()
+			hud._update_card_drag(0, card0, target)
+			if hud._card_pull_count != n:
+				all_match = false
+				printerr("  mismatch (%s): target rung %d at y=%.1f gave %d" % [lbl, n, target.y, hud._card_pull_count])
+		_check(all_match, "pull-up matches exact rendered rung rects from %s start" % lbl)
+		hud._end_card_press(0, btn_rect.get_center()) # cancel inside button
+
+	_check(batch_events.is_empty(), "releasing inside button cancels without emitting batch")
+
+	# 2. Verify no missing-glyph U+25B8 ("▸") in pull preview labels
+	var glyph_bad := hud._pull_header_lbl.text.contains("▸")
+	for rl_item in hud._pull_rung_labels:
+		if (rl_item as Label).text.contains("▸"):
+			glyph_bad = true
+	_check(not glyph_bad, "pull preview contains no missing-glyph U+25B8 character")
+
+	# 3. 200x micro-drag inside rung 3 must cause 0 size changes and 0 visual updates
+	hud._begin_card_press(0, card0, start_bot, false, -1)
+	hud._update_card_drag(0, card0, Vector2(start_bot.x, btn_rect.position.y - 4.0))
+	var r3 := hud.get_pull_rung_global_rect(3)
+	hud._update_card_drag(0, card0, r3.get_center())
+	var fixed_size: Vector2 = hud._pull_preview_panel.size
+	var updates_before: int = hud._pull_visual_updates
+	var size_stable := true
+	for k in range(200):
+		var jitter_y := r3.position.y + 2.0 + fmod(float(k) * 0.13, maxf(1.0, r3.size.y - 4.0))
+		hud._update_card_drag(0, card0, Vector2(r3.get_center().x + float((k % 5) - 2), jitter_y))
+		if hud._pull_preview_panel.size != fixed_size:
+			size_stable = false
+	_check(size_stable, "pull preview panel size stays constant during 200 micro-drags")
+	_check(hud._pull_visual_updates == updates_before, "200 micro-drags inside x3 trigger 0 redundant visual updates (delta=%d)" % (hud._pull_visual_updates - updates_before))
+
+	# Pull-up stays mutually exclusive with long-press tooltip and emits x3 on release
 	hud._process(0.5)
 	_check(not hud._card_long_shown, "pull-up stays mutually exclusive with long-press tooltip")
-	hud._end_card_press(0, Vector2(500.0, 260.0))
-	_check(batch_events.size() == 1 and int(batch_events[0][1]) == 3, "releasing pull-up emits batch x3")
+	hud._end_card_press(0, r3.get_center())
+	_check(batch_events.size() == 1 and int(batch_events[0][1]) == 3, "releasing pull-up at rung 3 emits batch x3")
 
-	# Stationary long-press opens tooltip and suppresses purchase / pull-up
-	hud._begin_card_press(0, hud.displayed_catalog()[0], Vector2(500.0, 320.0), false, -1)
+	# 4. Stationary long-press opens tooltip and suppresses pull-up
+	hud._begin_card_press(0, card0, btn_rect.get_center(), false, -1)
 	hud._process(0.4)
 	_check(hud._card_long_shown and hud._tooltip_panel.visible, "stationary 0.4s long-press opens tooltip")
-	hud._update_card_drag(0, hud.displayed_catalog()[0], Vector2(500.0, 250.0))
+	hud._update_card_drag(0, card0, Vector2(btn_rect.get_center().x, btn_rect.position.y - 40.0))
 	_check(not hud._card_pull_active, "long-press prevents subsequent pull-up activation")
-	hud._end_card_press(0, Vector2(500.0, 250.0))
+	hud._end_card_press(0, Vector2(btn_rect.get_center().x, btn_rect.position.y - 40.0))
 	_check(batch_events.size() == 1, "long-press release emits no batch spawn")
 
 	hud.queue_free()
 	await process_frame
+
+
+func _test_sim_runner_clamp() -> void:
+	var gd := GameData.new()
+	gd.load_all()
+	var sim := BattleSim.new(1, 20, 1, {"name_cn": "卡顿钳制测试", "mode": "defense", "waves": [], "starting_gold": 0.0, "stipend": 0.0}, true, {"origin_id": "iron_veteran"}, gd)
+	var runner := SimRunner.new()
+	runner.setup(sim)
+	var emitted := [0]
+	runner.ticked.connect(func(_snap: Dictionary) -> void: emitted[0] += 1)
+	runner._physics_process(5.0)
+	var step := 1.0 / SimRunner.TICK_HZ
+	_check(emitted[0] == SimRunner.MAX_STEPS_PER_FRAME, "5s stall runs at most MAX_STEPS_PER_FRAME ticks (got %d)" % emitted[0])
+	_check(runner._accumulator <= step + 0.0001, "accumulator does not retain stall backlog (got %.4f)" % runner._accumulator)
+	runner._physics_process(0.0)
+	_check(emitted[0] == SimRunner.MAX_STEPS_PER_FRAME, "no catch-up avalanche ticks after stall")
+	runner.free()
 
 
 func _test_water_shader_and_profiles() -> void:

@@ -21,6 +21,7 @@ const WaveSpawnerScript := preload("res://sim/systems/wave_spawner.gd")
 const SquadControllerScript := preload("res://sim/systems/squad_controller.gd")
 const CombatSystemScript := preload("res://sim/systems/combat_system.gd")
 const SnapshotBuilderScript := preload("res://sim/systems/snapshot_builder.gd")
+const MapFeatureSystemScript := preload("res://sim/systems/map_feature_system.gd")
 
 var seed: int = 1
 var rng := RandomNumberGenerator.new()
@@ -122,7 +123,22 @@ var contract_gold_bonus: int = 0
 var contract_pop_bonus: int = 0
 var contract_cost_mult: float = 1.0
 var strategic_gold_bonus: int = 0
+var strategic_weaken_elites: int = 0
 var strategic_text: String = ""
+var hero_level: int = 0
+var hero_gold_bonus: int = 0
+var hero_order_cost_mult: float = 1.0
+var early_calls: int = 0
+var wave_time_offset: float = 0.0
+var pending_endless_choices: Array = []
+var active_endless_pacts: Array = []
+var endless_enemy_hp_mult: float = 1.0
+var endless_enemy_speed_mult: float = 1.0
+var endless_bounty_mult: float = 1.0
+var endless_order_cd_mult: float = 1.0
+var endless_cost_mult: float = 1.0
+var endless_stipend_bonus: float = 0.0
+var endless_double_target: bool = false
 var charter_used: int = 0
 var charter_counts: Dictionary = {}
 var player_units_lost: int = 0
@@ -144,6 +160,7 @@ var gold_refunded_dismiss: int = 0
 var rep_rank: int = 0
 var guild_tier: Dictionary = {}
 var guild_forge_level: Dictionary = {}
+var guild_forge_branch: Dictionary = {}
 var guild_usage: Dictionary = {}
 var order_cooldowns: Dictionary = {}
 var order_uses: Dictionary = {}
@@ -171,6 +188,7 @@ var endless_wave: int = 0
 var endless_timer: float = 10.0
 var kills: int = 0
 var score: int = 0
+var econ_bonus_gold: float = 0.0
 var finished: bool = false
 var winner: int = -1
 
@@ -179,6 +197,7 @@ var wave_spawner: RefCounted
 var squad_controller: RefCounted
 var combat_system: RefCounted
 var snapshot_builder: RefCounted
+var map_features: RefCounted
 
 
 func _init(p_seed: int = 1, p_base_hp: int = 20, p_base_damage: int = 1, p_level: Dictionary = {}, p_economy: bool = true, p_profile: Dictionary = {}, p_data: GameData = null) -> void:
@@ -236,9 +255,22 @@ func _init(p_seed: int = 1, p_base_hp: int = 20, p_base_damage: int = 1, p_level
 	_init_bases(p_base_hp, p_base_damage)
 	_init_routes()
 	stipend = float(level.get("stipend", 2.5))
-	gold = float(level.get("starting_gold", 150.0)) + patron_gold_bonus + contract_gold_bonus + strategic_gold_bonus
+	gold = float(level.get("starting_gold", 150.0)) + patron_gold_bonus + contract_gold_bonus + strategic_gold_bonus + hero_gold_bonus
 
-	waves = level.get("waves", [])
+	waves = (level.get("waves", []) as Array).duplicate(true)
+	if strategic_weaken_elites > 0 and not waves.is_empty():
+		var left_to_weaken := strategic_weaken_elites
+		for wi in range(waves.size() - 1, -1, -1):
+			if left_to_weaken <= 0:
+				break
+			var spawns: Array = waves[wi].get("spawns", [])
+			for si in range(spawns.size()):
+				if left_to_weaken <= 0:
+					break
+				var sp: Dictionary = spawns[si]
+				if bool(sp.get("elite", false)):
+					sp["elite"] = false
+					left_to_weaken -= 1
 	wave_count = waves.size()
 	for wave in waves:
 		for spawn in wave.get("spawns", []):
@@ -260,6 +292,7 @@ func _init(p_seed: int = 1, p_base_hp: int = 20, p_base_damage: int = 1, p_level
 	for guild_id in guild_order:
 		guild_tier[guild_id] = 0 if origin_guild != "" and origin_free_tier0 and guild_id == origin_guild else -1
 		guild_forge_level[guild_id] = 0
+		guild_forge_branch[guild_id] = ""
 		guild_usage[guild_id] = 0
 	economy.recompute_cap()
 	if origin_guild != "":
@@ -268,6 +301,19 @@ func _init(p_seed: int = 1, p_base_hp: int = 20, p_base_damage: int = 1, p_level
 	if preselected is Array:
 		for value in preselected:
 			_spawn_preselected_support(String(value))
+	var altar_raw: Variant = level.get("altar_spawn", {})
+	if typeof(altar_raw) == TYPE_DICTIONARY and not (altar_raw as Dictionary).is_empty():
+		var ad: Dictionary = altar_raw
+		var altar_id := String(ad.get("unit", "outer_pact_altar"))
+		var altar_route := String(ad.get("route", "enemy_mid"))
+		if unit_defs.has(altar_id) and _spawn_unit(ENEMY, altar_route, altar_id, false, false, 0, true, false):
+			var altar_u: SimUnit = units[units.size() - 1]
+			var raw_pos: Variant = ad.get("pos", [])
+			if raw_pos is Array and (raw_pos as Array).size() >= 2:
+				var apos: Vector2 = map_nav.snap_to_walkable(Vector2(float(raw_pos[0]), float(raw_pos[1])), 6.0)
+				altar_u.set_position(apos)
+				altar_u.last_move_pos = apos
+	map_features = MapFeatureSystemScript.new(self)
 
 
 func _init_profile(p_profile: Dictionary) -> void:
@@ -305,7 +351,19 @@ func _init_profile(p_profile: Dictionary) -> void:
 		contract_pop_bonus = int(contract_bonus.get("pop", 0))
 		contract_cost_mult = maxf(0.1, float(contract_bonus.get("cost_mult", 1.0)))
 	strategic_gold_bonus = int(p_profile.get("strategic_gold", 0))
+	strategic_weaken_elites = maxi(0, int(p_profile.get("strategic_weaken_elites", 0)))
 	strategic_text = String(p_profile.get("strategic_text", ""))
+	if p_profile.has("hero_level"):
+		hero_level = clampi(int(p_profile.get("hero_level", 1)), 1, 5)
+		var bonus_levels := maxi(0, hero_level - 1)
+		var per_lv_gold := float(data.get_balance("hero_gold_per_level", 5.0))
+		hero_gold_bonus = 0 if bonus_levels == 0 else (25 if bonus_levels >= 4 else int(round(float(bonus_levels) * (per_lv_gold + 1.0))))
+		var red := float(data.get_balance("hero_order_cost_reduction_per_level", 0.04))
+		hero_order_cost_mult = clampf(1.0 - float(bonus_levels) * red, 0.70, 1.0)
+	else:
+		hero_level = 0
+		hero_gold_bonus = 0
+		hero_order_cost_mult = 1.0
 
 
 func _load_balance_constants() -> void:
@@ -526,10 +584,22 @@ func queue_promote() -> void:
 	commands.append(BattleCommandScript.promote())
 
 
-func queue_forge(guild_id: String) -> void:
+func queue_forge(guild_id: String, branch_id: String = "") -> void:
 	if finished or not guild_defs.has(guild_id):
 		return
-	commands.append(BattleCommandScript.forge_guild(guild_id))
+	commands.append(BattleCommandScript.forge_guild(guild_id, branch_id))
+
+
+func queue_call_wave_early() -> void:
+	if finished:
+		return
+	commands.append(BattleCommandScript.call_wave_early())
+
+
+func queue_choose_endless_pact(pact_id: String) -> void:
+	if finished or pact_id == "":
+		return
+	commands.append(BattleCommandScript.choose_endless_pact(pact_id))
 
 
 func queue_order(order_id: String, world_pos: Vector2 = Vector2.ZERO, route: Variant = 0) -> void:
@@ -601,6 +671,8 @@ func tick() -> void:
 	_apply_commands()
 	economy.process_recruit_queue()
 	wave_spawner.update(TICK_DT)
+	if map_features != null:
+		map_features.update(TICK_DT)
 	spatial_grid.rebuild(units)
 	squad_controller.update_squads(TICK_DT)
 	combat_system.build_combat_clusters()
@@ -660,7 +732,14 @@ func _apply_commands() -> void:
 			"promote":
 				economy.apply_promote()
 			"forge_guild":
-				economy.apply_forge(String(cmd["guild"]) if cmd is Dictionary else cmd.guild_id)
+				if cmd is Dictionary:
+					economy.apply_forge(String(cmd["guild"]), String(cmd.get("branch_id", "")))
+				else:
+					economy.apply_forge(cmd.guild_id, cmd.branch_id)
+			"call_wave_early":
+				wave_spawner.call_wave_early()
+			"choose_endless_pact":
+				wave_spawner.apply_endless_pact(String(cmd.get("pact_id", "")) if cmd is Dictionary else cmd.def_id)
 			"tactical_order":
 				if cmd is Dictionary:
 					economy.apply_order(String(cmd["order_id"]), cmd.get("pos", Vector2.ZERO), cmd.get("route", 0))
@@ -689,11 +768,17 @@ func _update_unit(u: SimUnit, dt: float) -> void:
 	u.attack_cd = maxf(0.0, u.attack_cd - dt)
 	u.combat_cooldown = maxf(0.0, u.combat_cooldown - dt)
 	combat_system.update_heal(u, dt)
+	if u.is_structure:
+		combat_system.update_special_unit(u, dt)
+		return
+	if u.is_boss or u.has_ability("mud_regen"):
+		combat_system.update_special_unit(u, dt)
 
 	var target: SimUnit = combat_system.find_target(u)
 	var keep_target_id := -1
 	var start_pos := u.pos
-	if target != null and u.pos.distance_to(target.pos) <= u.attack_range:
+	var eff_range: float = combat_system.effective_attack_range(u)
+	if target != null and u.pos.distance_to(target.pos) <= eff_range:
 		u.state = "attack"
 		u.target_id = target.id
 		keep_target_id = target.id
@@ -715,14 +800,14 @@ func _update_unit(u: SimUnit, dt: float) -> void:
 	var engaged_target := false
 	if target != null and not u.move_priority:
 		var t_dist := u.pos.distance_to(target.pos)
-		if t_dist > u.attack_range:
+		if t_dist > eff_range:
 			var is_retaliating := target.id == u.last_attacker_id and elapsed - u.last_hit_time <= threat_memory
 			var leash := melee_leash_radius if u.attack_type == "melee" else ranged_leash_radius
 			if is_retaliating:
 				leash = maxf(leash, retaliate_radius)
 			var allow_engage := false
 			if u.has_guard_pos:
-				var max_target_dist := leash + u.attack_range
+				var max_target_dist := leash + eff_range
 				allow_engage = target.pos.distance_to(u.guard_pos) <= max_target_dist and u.pos.distance_to(u.guard_pos) <= leash + 20.0
 			elif u.team == ENEMY or u.squad_id < 0:
 				allow_engage = true
@@ -843,7 +928,7 @@ func _check_finished() -> void:
 		return
 	if defense_mode and wave_count > 0 and next_wave_index >= wave_count:
 		for u in units:
-			if u.alive and u.team == ENEMY:
+			if u.alive and u.team == ENEMY and not u.is_structure:
 				return
 		for p in projectiles:
 			if not p.done and p.team == ENEMY:
@@ -926,6 +1011,10 @@ func _spawn_unit(team: int, route_value: Variant, def_id: String, elite: bool = 
 
 	var spawn_pos: Vector2 = map_nav.snap_to_walkable(spawn_data.get("pos", map_data.base_pos(team)), 6.0)
 	var unit := SimUnit.new(next_id, team, def_id, def, spawn_pos, elite, is_target)
+	if team == ENEMY and endless_mode:
+		unit.max_hp *= endless_enemy_hp_mult
+		unit.hp = unit.max_hp
+		unit.speed *= endless_enemy_speed_mult
 	unit.spawn_wave = wave_number
 	unit.spawn_time = elapsed
 	unit.paid_cost = paid_cost

@@ -1,0 +1,66 @@
+{
+  "contract": 102,
+  "id": "level_ch2_02",
+  "name": "Salt Ferry Crossing",
+  "name_cn": "2-2 暗河渡盐",
+  "map": "res://data/maps/ch2_salt_ferry.json",
+  "atmosphere": "sunken_tide",
+  "mode": "defense",
+  "base_hp": 22,
+  "starting_gold": 210,
+  "stipend": 3.2,
+  "star_thresholds": [14, 19],
+  "available_guilds": ["iron", "verdant", "arcane"],
+  "brief_cn": "护送暗河押盐渡船抵港，同时控住北栈星灯与南闸盐税栈。",
+  "story_preview_cn": "自由港盐船必须穿过暗河退潮窗口运入防雾粗盐。若放任渡船被劫，赤旗伏兵将借雾反扑。",
+  "story_full_cn": "最后一船防雾盐卸上栈桥时，船夫从船底捞起一盏熄灭的幽蓝沉灯——灯芯里刻着沉都守桥人的旧姓。",
+  "intel_cn": "护航渡船每班抵港赏 +80金 与 +1 功勋；沉都溺魂阵亡会爆裂冻潮。",
+  "tidal_cycle": { "period": 30.0, "warn_duration": 3.0, "flood_duration": 9.0 },
+  "story_cues": [
+    {
+      "id": "ch2_2_start",
+      "trigger": "start",
+      "speaker": "自由港船长",
+      "portrait": "helena",
+      "text": "派人盯紧中渡那条盐船！有人护着走得快一倍，被劫了可就亏大了。",
+      "duration": 5.0
+    }
+  ],
+  "waves": [
+    {
+      "time": 8.0,
+      "message_cn": "第 1 波：失魂狼与赤旗先遣盯上了盐船！",
+      "spawns": [
+        { "unit": "soul_wolf", "route": "enemy_mid", "count": 2 },
+        { "unit": "spearman", "route": "enemy_north", "count": 2 }
+      ]
+    },
+    {
+      "time": 26.0,
+      "message_cn": "第 2 波：沉都溺魂现身！阵亡时会爆裂冻潮减速。",
+      "spawns": [
+        { "unit": "sunken_drowned", "route": "enemy_mid", "count": 2, "target": true },
+        { "unit": "soul_wolf", "route": "enemy_south", "count": 2 }
+      ]
+    },
+    {
+      "time": 46.0,
+      "message_cn": "第 3 波：三路合围，护住中渡盐船！",
+      "spawns": [
+        { "unit": "mud_troll", "route": "enemy_mid", "count": 1, "elite": true },
+        { "unit": "sunken_drowned", "route": "enemy_north", "count": 2 },
+        { "unit": "red_sapper", "route": "enemy_south", "count": 2 }
+      ]
+    },
+    {
+      "time": 68.0,
+      "message_cn": "第 4 波：沉雾压顶，雾渊异兽倾巢而出！",
+      "spawns": [
+        { "unit": "mud_troll", "route": "enemy_north", "count": 1 },
+        { "unit": "sunken_drowned", "route": "enemy_mid", "count": 2, "elite": true, "target": true },
+        { "unit": "soul_wolf", "route": "enemy_south", "count": 3 },
+        { "unit": "archer", "route": "enemy_mid", "count": 2 }
+      ]
+    }
+  ]
+}

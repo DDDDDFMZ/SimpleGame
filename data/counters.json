@@ -5,7 +5,7 @@
   },
   "ranged": {
     "light": 1.0,
-    "heavy": 1.0
+    "heavy": 0.75
   },
   "siege": {
     "light": 0.5,

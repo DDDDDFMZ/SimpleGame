@@ -53,9 +53,9 @@ func _initialize() -> void:
 				missing_sfx += 1
 	_check(missing_sfx == 0 and total_wavs >= 39, "all 34 SFX IDs (%d WAV files incl. layered_v2 variants) exist on disk" % total_wavs)
 
-	# 2b. Ambience beds verification (3 seamless OGG loops)
+	# 2b. Ambience beds verification (seamless OGG loops)
 	var amb_map: Dictionary = manifest.get("ambience", {})
-	_check(amb_map.size() == 3, "manifest contains 3 Ambience entries (got %d)" % amb_map.size())
+	_check(amb_map.size() >= 3, "manifest contains >=3 Ambience entries (got %d)" % amb_map.size())
 	var missing_amb := 0
 	for aid in amb_map:
 		var aentry: Dictionary = amb_map[aid]
@@ -63,7 +63,7 @@ func _initialize() -> void:
 		if not FileAccess.file_exists(apath):
 			printerr("MISSING AMBIENCE: ", aid, " -> ", apath)
 			missing_amb += 1
-	_check(missing_amb == 0, "all 3 Ambience OGG files exist on disk")
+	_check(missing_amb == 0, "all %d Ambience OGG files exist on disk" % amb_map.size())
 
 	# 3. SettingsService audio volume/mute persistence + clamping
 	var settings_script: Script = load("res://autoload/settings_service.gd")

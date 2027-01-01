@@ -500,6 +500,13 @@
       "volume_db": -5.0,
       "loop": true,
       "source": "layered_v2"
+    },
+    "amb_sunken_tide": {
+      "path": "res://assets/audio/ambience/amb_sunken_tide.ogg",
+      "bus": "Ambience",
+      "volume_db": -5.0,
+      "loop": true,
+      "source": "layered_v2"
     }
   }
 }

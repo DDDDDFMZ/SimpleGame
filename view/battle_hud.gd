@@ -16,6 +16,9 @@ signal charter_requested(def_id: String)
 signal guild_action_requested(guild_id: String)
 signal guild_panel_opened
 signal forge_requested(guild_id: String)
+signal forge_branch_requested(guild_id: String, branch_id: String)
+signal call_wave_early_requested
+signal endless_pact_chosen(pact_id: String)
 signal order_requested(order_id: String, world_pos: Vector2)
 signal order_mode_changed(order_id: String, radius: float)
 signal dismiss_requested(unit_ids: Array)
@@ -41,6 +44,7 @@ signal follow_toggle_requested
 signal home_requested
 signal world_touch_tap(screen_pos: Vector2)
 signal guide_close_requested
+signal copy_summary_requested
 signal station_order_changed(order: Array)
 
 const VIEW_W := 640.0
@@ -57,6 +61,13 @@ const TOUCH_DRAG_THRESHOLD := 10.0
 const TOUCH_LONG_PRESS_S := 0.45
 const CARD_LONG_PRESS_S := 0.35
 const CARD_PULL_DEADZONE := 10.0
+const CARD_PULL_ACTIVATE_DY := 12.0
+const PULL_PANEL_W := 98.0
+const PULL_HEADER_H := 16.0
+const PULL_RUNG_GAP := 2.0
+const PULL_PAD_X := 5.0
+const PULL_PAD_TOP := 4.0
+const PULL_PAD_BOTTOM := 3.0
 const RECRUIT_PANEL_W := 164.0
 const RECRUIT_PANEL_H := 90.0
 const QUEUE_BAR_W := 146.0
@@ -117,10 +128,22 @@ var _queue_clear_btn: Button
 var _queue_icons_row: HBoxContainer
 var _queue_icon_buttons: Array = []
 var _queue_more_lbl: Label
-var _pull_preview_panel: PanelContainer
-var _pull_preview_lbl: Label
+var _pull_preview_panel: Control
+var _pull_header_lbl: Label
+var _pull_rung_panels: Array = []
+var _pull_rung_labels: Array = []
+var _pull_rung_idle_style: StyleBoxFlat
+var _pull_rung_active_style: StyleBoxFlat
+var _pull_rung_top_y: float = 0.0
+var _pull_rung_bottom_y: float = 0.0
+var _pull_highlighted_count: int = -1
+var _pull_visual_updates: int = 0
 var guild_buttons: Array = []
 var forge_buttons: Array = []
+var _forge_branch_rows: Array = []
+var _btn_early_call: Button
+var _endless_pact_modal: Control
+var _endless_pact_buttons: Array = []
 var order_buttons: Array = []
 var promote_btn: Button
 var selection_tab_buttons: Array = []
@@ -176,6 +199,9 @@ var _result_story_expanded: bool = false
 var _result_story_box: PanelContainer
 var _result_story_lbl: Label
 var _result_story_toggle_btn: Button
+var _result_copy_btn: Button
+var _result_summary_available: bool = false
+var last_copied_feedback: String = ""
 var _err_lbl: Label
 var _wave_lbl: Label
 var _tooltip_panel: PanelContainer
@@ -239,11 +265,25 @@ var _card_down_elapsed: float = 0.0
 var _card_long_shown: bool = false
 var _card_down_pos: Vector2 = Vector2.ZERO
 var _card_down_def_id: String = ""
+var _card_down_card: Dictionary = {}
 var _card_down_shift: bool = false
 var _card_pull_active: bool = false
 var _card_pull_count: int = 0
 var _card_suppress_pressed: bool = false
 var _card_active_touch_id: int = -1
+var _cached_catalog_source: Array = []
+var _cached_catalog_mode: String = ""
+var _cached_catalog_dirty: bool = true
+var _cached_displayed_catalog: Array = []
+var _card_afford_state: Array = []
+var _card_icon_ids: Array = []
+var _card_cost_color_state: Array = []
+var _order_style_state: Array = []
+var _guild_style_state: int = -1
+var _promo_style_state: int = -1
+var _touch_box_style_state: int = -1
+var _touch_rally_style_state: int = -1
+var _touch_follow_style_state: int = -1
 var _ui_built: bool = false
 
 
@@ -282,6 +322,7 @@ func _on_display_settings_changed() -> void:
 	var next_sort := String(svc.get_recruit_sort_mode())
 	if next_sort != _recruit_sort_mode:
 		_recruit_sort_mode = next_sort
+		_cached_catalog_dirty = true
 		_refresh_cards(int(snapshot.get("gold", 0)), int(snapshot.get("pop_used", 0)), int(snapshot.get("pop_max", 8)))
 	_apply_hud_opacity(float(svc.get_hud_opacity()))
 	_apply_saved_panel_layouts()
@@ -310,11 +351,11 @@ func _process(delta: float) -> void:
 	if _dismiss_confirm_until > 0.0 and _hud_clock >= _dismiss_confirm_until:
 		_dismiss_confirm_until = 0.0
 		_refresh_dismiss_button()
-	if not paused and bool(snapshot.get("promo_ready", false)) and _btn_promote_top != null:
+	if not paused and bool(snapshot.get("promo_ready", false)) and _btn_promote_top != null and _promo_style_state == 2:
 		_promo_pulse_time += delta
 		var pulse := 0.5 + 0.5 * sin(_promo_pulse_time * 6.0)
 		_promo_ready_style.border_color = AppThemeScript.BORDER_GOLD.lerp(Color("#FFF3CC"), pulse)
-		_btn_promote_top.add_theme_stylebox_override("normal", _promo_ready_style)
+		_btn_promote_top.queue_redraw()
 	if paused or panel_open or charter_open or guide_open or station_order_open or bool(snapshot.get("finished", false)):
 		return
 	if _story_cue_timer > 0.0:
@@ -398,6 +439,10 @@ func _ensure_ui() -> void:
 	_promo_ready_style = AppThemeScript.make_button_style(Color(0.24, 0.17, 0.06, 0.94), AppThemeScript.BORDER_GOLD_HI, 2)
 	_promo_warn_style = AppThemeScript.make_button_style(Color(0.16, 0.12, 0.08, 0.88), Color("#B38229"), 1)
 	_promo_idle_style = AppThemeScript.make_button_style(Color(0.09, 0.08, 0.13, 0.80), AppThemeScript.BORDER_MUTED, 1)
+	_pull_rung_idle_style = AppThemeScript.make_button_style(Color(0.09, 0.08, 0.13, 0.90), AppThemeScript.BORDER_MUTED, 1)
+	_pull_rung_idle_style.shadow_size = 0
+	_pull_rung_active_style = AppThemeScript.make_button_style(Color(0.32, 0.23, 0.07, 0.98), AppThemeScript.BORDER_GOLD_HI, 1)
+	_pull_rung_active_style.shadow_size = 0
 
 	var cn := AppThemeScript.make_tex_style(AppThemeScript.HUD_CARD_NORMAL_TEX, 5, 5.0, 5.0, 5.0, 4.0, true)
 	var cl := AppThemeScript.make_tex_style(AppThemeScript.HUD_CARD_LOCKED_TEX, 5, 5.0, 5.0, 5.0, 4.0, true)
@@ -630,6 +675,15 @@ func _ensure_ui() -> void:
 	_wave_lbl.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	_wave_lbl.add_theme_font_size_override("font_size", 8)
 	_wave_panel.body.add_child(_wave_lbl)
+	_btn_early_call = Button.new()
+	_btn_early_call.name = "EarlyCallButton"
+	_btn_early_call.text = "提前召波"
+	_btn_early_call.custom_minimum_size = Vector2(0.0, 18.0)
+	_btn_early_call.add_theme_font_size_override("font_size", 7)
+	_btn_early_call.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
+	_btn_early_call.visible = false
+	_btn_early_call.pressed.connect(func() -> void: call_wave_early_requested.emit())
+	_wave_panel.body.add_child(_btn_early_call)
 
 	# Dockable checklist box
 	_checklist_panel = DockablePanelScript.new("checklist", "首局步骤 [F2]", Vector2(184.0, 88.0), AppThemeScript.ICON_SUPPORT, false)
@@ -941,20 +995,60 @@ func _ensure_ui() -> void:
 		card_buttons[i] = btn
 		_card_overlays[i] = {"hk": hk_lbl, "q": q_badge, "cost": cost_lbl, "shade": shade, "cd": cd_lbl}
 
-	# Pull-Up vertical batch scale preview
-	_pull_preview_panel = PanelContainer.new()
+	# Pull-Up vertical batch scale preview (fixed-size WYSIWYG ruler, zero relayout during drag)
+	_pull_preview_panel = Control.new()
 	_pull_preview_panel.name = "PullPreviewPanel"
 	_pull_preview_panel.visible = false
 	_pull_preview_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	AppThemeScript.apply_panel_frame(_pull_preview_panel, AppThemeScript.BORDER_GOLD_HI)
 	add_child(_pull_preview_panel)
-	_pull_preview_lbl = Label.new()
-	_pull_preview_lbl.custom_minimum_size = Vector2(78.0, 0.0)
-	_pull_preview_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_pull_preview_lbl.add_theme_font_size_override("font_size", 8)
-	_pull_preview_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
-	_pull_preview_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_pull_preview_panel.add_child(_pull_preview_lbl)
+
+	var pull_bg := Panel.new()
+	pull_bg.name = "PullPreviewBg"
+	pull_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pull_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var pull_sb := AppThemeScript.make_tex_style(AppThemeScript.HUD_PANEL_TEX, 6, 0.0, 0.0, 0.0, 0.0, true)
+	if pull_sb != null:
+		pull_bg.add_theme_stylebox_override("panel", pull_sb)
+	else:
+		pull_bg.add_theme_stylebox_override("panel", AppThemeScript.make_panel_style(Color(0.06, 0.05, 0.09, 0.96), AppThemeScript.BORDER_GOLD_HI, 2))
+	_pull_preview_panel.add_child(pull_bg)
+
+	_pull_header_lbl = Label.new()
+	_pull_header_lbl.name = "PullHeaderLabel"
+	_pull_header_lbl.position = Vector2(PULL_PAD_X, PULL_PAD_TOP)
+	_pull_header_lbl.size = Vector2(PULL_PANEL_W - PULL_PAD_X * 2.0, PULL_HEADER_H)
+	_pull_header_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pull_header_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_pull_header_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_pull_header_lbl.clip_text = true
+	_pull_header_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_pull_header_lbl.add_theme_font_size_override("font_size", 8)
+	_pull_header_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
+	_pull_header_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pull_preview_panel.add_child(_pull_header_lbl)
+
+	_pull_rung_panels.clear()
+	_pull_rung_labels.clear()
+	for i in range(5):
+		var r_count := 5 - i
+		var rp := Panel.new()
+		rp.name = "PullRung%d" % r_count
+		rp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rp.add_theme_stylebox_override("panel", _pull_rung_idle_style)
+		_pull_preview_panel.add_child(rp)
+		var rl := Label.new()
+		rl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		rl.text = "×%d" % r_count
+		rl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		rl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		rl.autowrap_mode = TextServer.AUTOWRAP_OFF
+		rl.clip_text = true
+		rl.add_theme_font_size_override("font_size", 8)
+		rl.add_theme_color_override("font_color", AppThemeScript.TEXT_BODY)
+		rl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rp.add_child(rl)
+		_pull_rung_panels.append(rp)
+		_pull_rung_labels.append(rl)
 
 	# Card tooltip
 	_tooltip_panel = PanelContainer.new()
@@ -973,6 +1067,7 @@ func _ensure_ui() -> void:
 	_build_pause_modal()
 	_build_station_modal()
 	_build_guide_modal()
+	_build_endless_pact_modal()
 	_build_result_modal()
 
 	# Non-blocking story cue banner (bottom-left above tactical order bar, clears minimap/selection)
@@ -1202,6 +1297,29 @@ func _build_guide_modal() -> void:
 	row.add_child(close_btn)
 
 
+func _build_endless_pact_modal() -> void:
+	var m := _make_modal_overlay(Rect2(90.0, 96.0, 460.0, 168.0), "雾潮悬赏契约 · 三选一")
+	_endless_pact_modal = m["overlay"]
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	m["vbox"].add_child(row)
+	for i in range(3):
+		var btn := Button.new()
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size = Vector2(130.0, 92.0)
+		btn.add_theme_font_size_override("font_size", 8)
+		btn.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
+		btn.pressed.connect(func() -> void:
+			var pid := String(btn.get_meta("pact_id", ""))
+			if pid != "":
+				endless_pact_chosen.emit(pid)
+		)
+		row.add_child(btn)
+		_endless_pact_buttons.append(btn)
+
+
 func _build_result_modal() -> void:
 	var m := _make_modal_overlay(Rect2(130.0, 56.0, 380.0, 232.0), "战斗结算")
 	_result_modal = m["overlay"]
@@ -1253,8 +1371,15 @@ func _build_result_modal() -> void:
 	_result_story_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD)
 	sv.add_child(_result_story_lbl)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
+	row.add_theme_constant_override("separation", 6)
 	m["vbox"].add_child(row)
+	_result_copy_btn = Button.new()
+	_result_copy_btn.name = "CopySummaryButton"
+	_result_copy_btn.text = "复制战局摘要"
+	_result_copy_btn.custom_minimum_size = Vector2(92.0, 22.0)
+	_result_copy_btn.add_theme_font_size_override("font_size", 8)
+	_result_copy_btn.pressed.connect(func() -> void: copy_summary_requested.emit())
+	row.add_child(_result_copy_btn)
 	for entry in [["重试", "retry"], ["下一关", "next"], ["返回委托", "levels"]]:
 		var btn := Button.new()
 		btn.text = entry[0]
@@ -1269,6 +1394,7 @@ func _build_result_modal() -> void:
 func update_snapshot(p_snapshot: Dictionary, p_active_route: int) -> void:
 	_ensure_ui()
 	snapshot = p_snapshot
+	_cached_catalog_dirty = true
 	active_route = clampi(p_active_route, 0, maxi(0, int(snapshot.get("routes", []).size()) - 1))
 	if station_order.is_empty() or not station_order_open:
 		station_order = snapshot.get("station_order", []).duplicate()
@@ -1415,14 +1541,24 @@ func _relayout() -> void:
 	minimap_widget.position = Vector2(mm_x, mm_y)
 	minimap_widget.size = MINIMAP_RECT.size
 	minimap_widget.visible = not _minimap_collapsed
+	var is_touch := PlatformUIScript.is_touch_ui()
+	if _btn_early_call != null:
+		_btn_early_call.custom_minimum_size = Vector2(0.0, 22.0 if is_touch else 18.0)
+	if _btn_recruit_sort != null:
+		_btn_recruit_sort.custom_minimum_size = Vector2(72.0, 20.0 if is_touch else 16.0)
+	if _queue_clear_btn != null:
+		_queue_clear_btn.custom_minimum_size = Vector2(20.0, 16.0) if is_touch else Vector2(14.0, 12.0)
 	if _minimap_collapsed:
 		_btn_minimap_toggle.text = "小地图"
-		_btn_minimap_toggle.size = Vector2(46.0, 18.0)
-		_btn_minimap_toggle.position = Vector2(vp.x - sr - 54.0, mm_y)
+		var tw := 52.0 if is_touch else 46.0
+		var th := 22.0 if is_touch else 18.0
+		_btn_minimap_toggle.size = Vector2(tw, th)
+		_btn_minimap_toggle.position = Vector2(vp.x - sr - tw - 8.0, mm_y)
 	else:
 		_btn_minimap_toggle.text = "−"
-		_btn_minimap_toggle.size = Vector2(18.0, 16.0)
-		_btn_minimap_toggle.position = Vector2(mm_x + MINIMAP_RECT.size.x - 18.0, mm_y)
+		var toggle_sz := Vector2(24.0, 22.0) if is_touch else Vector2(18.0, 16.0)
+		_btn_minimap_toggle.size = toggle_sz
+		_btn_minimap_toggle.position = Vector2(mm_x + MINIMAP_RECT.size.x - toggle_sz.x, mm_y)
 
 	var top_w := clampf(mm_x - sl - 172.0, 220.0, 292.0)
 	_top_bar.position = Vector2(sl + 6.0, st + 4.0)
@@ -1481,7 +1617,7 @@ func _relayout() -> void:
 func _refresh_action_bars() -> void:
 	if not _ui_built:
 		return
-	var hide_bars := paused or panel_open or charter_open or guide_open or station_order_open or bool(snapshot.get("finished", false))
+	var hide_bars := paused or panel_open or charter_open or guide_open or station_order_open or _has_endless_pact_choice() or bool(snapshot.get("finished", false))
 	_core_action_bar.visible = not hide_bars
 	_order_bar.visible = not hide_bars
 	_bottom_bar.visible = not hide_bars
@@ -1503,11 +1639,23 @@ func _refresh_action_bars() -> void:
 	_btn_support.disabled = slots <= 0
 	_btn_support.text = "援%d/%d" % [c_used, slots] if slots > 0 else "支援"
 	var can_promo := bool(snapshot.get("promo_ready", false))
-	_btn_guild.add_theme_stylebox_override("normal", _tab_style_active if (panel_open or can_promo) else _tab_style_normal)
+	var next_guild_state := 1 if (panel_open or can_promo) else 0
+	if next_guild_state != _guild_style_state:
+		_guild_style_state = next_guild_state
+		_btn_guild.add_theme_stylebox_override("normal", _tab_style_active if next_guild_state == 1 else _tab_style_normal)
 	if show_touch:
-		_btn_box_mode.add_theme_stylebox_override("normal", _tab_style_active if box_select_mode else _tab_style_normal)
-		_btn_rally_mode.add_theme_stylebox_override("normal", _tab_style_active if rally_place_mode else _tab_style_normal)
-		_btn_follow.add_theme_stylebox_override("normal", _tab_style_active if follow_mode else _tab_style_normal)
+		var next_box_state := 1 if box_select_mode else 0
+		if next_box_state != _touch_box_style_state:
+			_touch_box_style_state = next_box_state
+			_btn_box_mode.add_theme_stylebox_override("normal", _tab_style_active if next_box_state == 1 else _tab_style_normal)
+		var next_rally_state := 1 if rally_place_mode else 0
+		if next_rally_state != _touch_rally_style_state:
+			_touch_rally_style_state = next_rally_state
+			_btn_rally_mode.add_theme_stylebox_override("normal", _tab_style_active if next_rally_state == 1 else _tab_style_normal)
+		var next_follow_state := 1 if follow_mode else 0
+		if next_follow_state != _touch_follow_style_state:
+			_touch_follow_style_state = next_follow_state
+			_btn_follow.add_theme_stylebox_override("normal", _tab_style_active if next_follow_state == 1 else _tab_style_normal)
 
 
 func set_paused(value: bool) -> void:
@@ -1579,6 +1727,21 @@ func set_result_story(story_full: String) -> void:
 	_result_story_full = story_full
 	_result_story_expanded = false
 	_refresh_result()
+
+
+func set_result_summary_available(available: bool) -> void:
+	_result_summary_available = available
+	if available:
+		last_copied_feedback = ""
+	if _result_copy_btn != null:
+		_result_copy_btn.visible = available
+		_result_copy_btn.text = "复制战局摘要"
+
+
+func set_copy_summary_feedback(msg: String) -> void:
+	last_copied_feedback = msg
+	if _result_copy_btn != null:
+		_result_copy_btn.text = msg if msg != "" else "复制战局摘要"
 
 
 func toggle_charter() -> void:
@@ -1657,22 +1820,38 @@ func _refresh_all() -> void:
 	_route_stat_lbl.text = "%s(%d) ×%.1f" % [String(route.get("name", "路线")).left(2), int(route.get("used", 0)), zoom_level]
 
 	# Direct Top-Bar Promotion Button
+	var promo_txt := ""
+	var promo_dis := false
+	var next_promo_state := 0
 	if rank >= max_rank:
-		_btn_promote_top.text = "声望已满 R%d" % rank
-		_btn_promote_top.disabled = true
-		_btn_promote_top.add_theme_stylebox_override("normal", _promo_idle_style)
+		promo_txt = "声望已满 R%d" % rank
+		promo_dis = true
+		next_promo_state = 0
 	elif fame >= promo_kills and gold >= promo_cost:
-		_btn_promote_top.text = "▲ 晋级 R%d (%d金) [P]" % [rank + 1, promo_cost]
-		_btn_promote_top.disabled = false
-		_btn_promote_top.add_theme_stylebox_override("normal", _promo_ready_style)
+		promo_txt = "▲ 晋级 R%d (%d金) [P]" % [rank + 1, promo_cost]
+		promo_dis = false
+		next_promo_state = 2
 	elif fame >= promo_kills:
-		_btn_promote_top.text = "晋级 R%d 差%d金" % [rank + 1, promo_cost - gold]
-		_btn_promote_top.disabled = true
-		_btn_promote_top.add_theme_stylebox_override("normal", _promo_warn_style)
+		promo_txt = "晋级 R%d 差%d金" % [rank + 1, promo_cost - gold]
+		promo_dis = true
+		next_promo_state = 1
 	else:
-		_btn_promote_top.text = "声望 R%d · 功勋 %d/%d" % [rank, fame, promo_kills]
-		_btn_promote_top.disabled = true
-		_btn_promote_top.add_theme_stylebox_override("normal", _promo_idle_style)
+		promo_txt = "声望 R%d · 功勋 %d/%d" % [rank, fame, promo_kills]
+		promo_dis = true
+		next_promo_state = 0
+	if _btn_promote_top.text != promo_txt:
+		_btn_promote_top.text = promo_txt
+	if _btn_promote_top.disabled != promo_dis:
+		_btn_promote_top.disabled = promo_dis
+	if next_promo_state != _promo_style_state:
+		_promo_style_state = next_promo_state
+		if next_promo_state == 2:
+			_promo_ready_style.border_color = AppThemeScript.BORDER_GOLD_HI
+			_btn_promote_top.add_theme_stylebox_override("normal", _promo_ready_style)
+		elif next_promo_state == 1:
+			_btn_promote_top.add_theme_stylebox_override("normal", _promo_warn_style)
+		else:
+			_btn_promote_top.add_theme_stylebox_override("normal", _promo_idle_style)
 
 	var msg_txt := UIText.format_sim_code(String(snapshot.get("message_code", "")), snapshot.get("message_args", []), String(snapshot.get("message", "")))
 	if msg_txt.length() > 45:
@@ -1692,6 +1871,13 @@ func _refresh_all() -> void:
 				parts.append("%s×%d" % [_unit_name(String(u.get("id", ""))), int(u.get("count", 1))])
 			lines.append("%s：%s" % [String(r.get("name", "")), " ".join(PackedStringArray(parts))])
 		_wave_lbl.text = "\n".join(PackedStringArray(lines))
+	if _btn_early_call != null:
+		var ec: Dictionary = snapshot.get("early_call", {})
+		var ec_ready := bool(ec.get("ready", false))
+		_btn_early_call.visible = ec_ready
+		if ec_ready:
+			_btn_early_call.text = "提前召波 +%d金" % int(ec.get("bonus_gold", 0))
+			_btn_early_call.tooltip_text = "立即开波，奖励 +%d金 并缩减战术令冷却 %.0fs" % [int(ec.get("bonus_gold", 0)), float(ec.get("cd_reduce", 0.0))]
 
 	minimap_widget.update_state(snapshot, active_route, camera_pos, zoom_level, PlatformUIScript.viewport_size(self))
 	_refresh_action_bars()
@@ -1741,9 +1927,17 @@ func _refresh_orders() -> void:
 			label_txt = "[%s]%s %d金" % [hk, short_name, cost]
 		btn.set_meta("order_id", oid)
 		btn.visible = true
-		btn.text = label_txt
-		btn.disabled = not unlocked or cd > 0.0 or (not can_afford and active_order_id != oid)
-		btn.add_theme_stylebox_override("normal", _tab_style_active if active_order_id == oid else _tab_style_normal)
+		if btn.text != label_txt:
+			btn.text = label_txt
+		var o_dis := not unlocked or cd > 0.0 or (not can_afford and active_order_id != oid)
+		if btn.disabled != o_dis:
+			btn.disabled = o_dis
+		while _order_style_state.size() <= i:
+			_order_style_state.append(-1)
+		var next_os := 1 if active_order_id == oid else 0
+		if _order_style_state[i] != next_os:
+			_order_style_state[i] = next_os
+			btn.add_theme_stylebox_override("normal", _tab_style_active if next_os == 1 else _tab_style_normal)
 
 
 static func sort_catalog(catalog: Array, mode: String) -> Array:
@@ -1791,6 +1985,15 @@ static func sort_catalog(catalog: Array, mode: String) -> Array:
 	return out
 
 
+static func pull_up_count_from_y(pointer_y: float, rung_top_y: float, rung_bottom_y: float, max_count: int = 5) -> int:
+	if pointer_y > rung_bottom_y:
+		return 0
+	if pointer_y <= rung_top_y:
+		return max_count
+	var t := (rung_bottom_y - pointer_y) / maxf(1.0, rung_bottom_y - rung_top_y)
+	return clampi(int(floor(t * float(max_count))) + 1, 1, max_count)
+
+
 static func pull_up_count_from_dy(dy: float) -> int:
 	if dy < 16.0:
 		return 0
@@ -1805,11 +2008,22 @@ static func pull_up_count_from_dy(dy: float) -> int:
 	return 5
 
 
+func get_pull_rung_global_rect(count: int) -> Rect2:
+	if count < 1 or count > _pull_rung_panels.size():
+		return Rect2()
+	var rp: Panel = _pull_rung_panels[5 - count]
+	return rp.get_global_rect() if rp != null else Rect2()
+
+
 func displayed_catalog() -> Array:
-	var sorted := sort_catalog(snapshot.get("catalog", []), _recruit_sort_mode)
-	if sorted.size() > 8:
-		return sorted.slice(0, 8)
-	return sorted
+	var src: Array = snapshot.get("catalog", [])
+	if _cached_catalog_dirty or _cached_catalog_mode != _recruit_sort_mode or not is_same(src, _cached_catalog_source):
+		_cached_catalog_source = src
+		_cached_catalog_mode = _recruit_sort_mode
+		_cached_catalog_dirty = false
+		var sorted := sort_catalog(src, _recruit_sort_mode)
+		_cached_displayed_catalog = sorted.slice(0, 8) if sorted.size() > 8 else sorted
+	return _cached_displayed_catalog
 
 
 func get_recruit_sort_mode() -> String:
@@ -1820,6 +2034,7 @@ func cycle_recruit_sort_mode() -> void:
 	var cur := RECRUIT_SORT_MODES.find(_recruit_sort_mode)
 	var next_mode: String = RECRUIT_SORT_MODES[(cur + 1) % RECRUIT_SORT_MODES.size()]
 	_recruit_sort_mode = next_mode
+	_cached_catalog_dirty = true
 	var svc := _settings_svc()
 	if svc != null:
 		svc.set_recruit_sort_mode(next_mode)
@@ -1829,7 +2044,9 @@ func cycle_recruit_sort_mode() -> void:
 
 func _refresh_cards(gold: int, used: int, cap: int) -> void:
 	if _btn_recruit_sort != null:
-		_btn_recruit_sort.text = "排:%s ▲" % String(RECRUIT_SORT_LABELS.get(_recruit_sort_mode, "协会"))
+		var sort_txt := "排:%s ▲" % String(RECRUIT_SORT_LABELS.get(_recruit_sort_mode, "协会"))
+		if _btn_recruit_sort.text != sort_txt:
+			_btn_recruit_sort.text = sort_txt
 	var catalog := displayed_catalog()
 	var route := _active_route_data()
 	var cd_map: Dictionary = snapshot.get("cooldowns", {}).get(String(route.get("id", "")), {})
@@ -1837,6 +2054,10 @@ func _refresh_cards(gold: int, used: int, cap: int) -> void:
 	for qitem in snapshot.get("recruit_queue", []):
 		var qdef := String(qitem.get("def_id", ""))
 		q_counts[qdef] = int(q_counts.get(qdef, 0)) + 1
+	while _card_afford_state.size() < card_buttons.size():
+		_card_afford_state.append(-1)
+		_card_icon_ids.append("")
+		_card_cost_color_state.append(-1)
 	for i in range(card_buttons.size()):
 		var btn: Button = card_buttons[i]
 		var ov: Dictionary = _card_overlays[i]
@@ -1852,34 +2073,54 @@ func _refresh_cards(gold: int, used: int, cap: int) -> void:
 		var cd := float(cd_map.get(uid, 0.0))
 		var can_afford := unlocked and gold >= cost and used + pop <= cap and cd <= 0.0
 		var q_n := int(q_counts.get(uid, 0))
-		btn.icon = UnitViewScript.make_unit_icon(uid)
-		btn.text = ""
-		btn.tooltip_text = "%s (%d金/%d人)" % [String(card.get("name", uid)), cost, pop]
-		btn.add_theme_stylebox_override("normal", _card_style_normal if can_afford else _card_style_locked)
-		btn.modulate = Color.WHITE
+		if String(_card_icon_ids[i]) != uid:
+			_card_icon_ids[i] = uid
+			btn.icon = UnitViewScript.make_unit_icon(uid)
+		if btn.text != "":
+			btn.text = ""
+		var tip_txt := "%s (%d金/%d人)" % [String(card.get("name", uid)), cost, pop]
+		if btn.tooltip_text != tip_txt:
+			btn.tooltip_text = tip_txt
+		var next_afford := 1 if can_afford else 0
+		if int(_card_afford_state[i]) != next_afford:
+			_card_afford_state[i] = next_afford
+			btn.add_theme_stylebox_override("normal", _card_style_normal if can_afford else _card_style_locked)
 		var q_lbl: Label = ov["q"]
 		q_lbl.visible = q_n > 0
-		q_lbl.text = "×%d" % q_n
+		if q_n > 0:
+			var q_txt := "×%d" % q_n
+			if q_lbl.text != q_txt:
+				q_lbl.text = q_txt
 		var cost_lbl: Label = ov["cost"]
+		var next_cost_txt := ""
+		var next_color_state := 0
 		if unlocked:
-			cost_lbl.text = str(cost)
-			cost_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_GOLD if gold >= cost else AppThemeScript.TEXT_RED)
+			next_cost_txt = str(cost)
+			next_color_state = 1 if gold >= cost else 2
 		else:
 			var req := String(card.get("requirement", "")).strip_edges()
-			cost_lbl.text = "锁" if req == "" or req.contains("未开放") else "建交" if req.contains("建交") else "R" + req.right(1)
-			cost_lbl.add_theme_color_override("font_color", AppThemeScript.TEXT_MUTED)
+			next_cost_txt = "锁" if req == "" or req.contains("未开放") else "建交" if req.contains("建交") else "R" + req.right(1)
+			next_color_state = 0
+		if cost_lbl.text != next_cost_txt:
+			cost_lbl.text = next_cost_txt
+		if int(_card_cost_color_state[i]) != next_color_state:
+			_card_cost_color_state[i] = next_color_state
+			var ccol: Color = AppThemeScript.TEXT_MUTED if next_color_state == 0 else (AppThemeScript.TEXT_GOLD if next_color_state == 1 else AppThemeScript.TEXT_RED)
+			cost_lbl.add_theme_color_override("font_color", ccol)
 		var shade: ColorRect = ov["shade"]
 		var cd_lbl: Label = ov["cd"]
 		shade.visible = (not unlocked) or cd > 0.0
 		cd_lbl.visible = cd > 0.0
 		if cd > 0.0:
-			cd_lbl.text = "%.1f" % cd
+			var cd_txt := "%.1f" % cd
+			if cd_lbl.text != cd_txt:
+				cd_lbl.text = cd_txt
 
 
 func _refresh_recruit_queue() -> void:
 	if _queue_bar == null:
 		return
-	var hide_bars := paused or panel_open or charter_open or guide_open or station_order_open or bool(snapshot.get("finished", false))
+	var hide_bars := paused or panel_open or charter_open or guide_open or station_order_open or _has_endless_pact_choice() or bool(snapshot.get("finished", false))
 	var q_items: Array = snapshot.get("recruit_queue", [])
 	if hide_bars or q_items.is_empty():
 		_queue_bar.visible = false
@@ -1919,40 +2160,52 @@ func _refresh_recruit_queue() -> void:
 func _on_card_gui_input(idx: int, ev: InputEvent) -> void:
 	if paused or panel_open or charter_open or guide_open or station_order_open or bool(snapshot.get("finished", false)):
 		return
-	var shown := displayed_catalog()
-	if idx < 0 or idx >= shown.size():
+	if idx < 0 or idx >= card_buttons.size():
 		return
-	var card: Dictionary = shown[idx]
-	if ev is InputEventMouseButton:
+	var btn: Button = card_buttons[idx]
+	if ev is InputEventMouseMotion:
+		var mm := ev as InputEventMouseMotion
+		if mm.device == InputEvent.DEVICE_ID_EMULATION:
+			return
+		if _card_down_idx != idx or _card_active_touch_id != -1:
+			return
+		_update_card_drag(idx, _card_down_card, mm.global_position)
+		if _card_pull_active:
+			btn.accept_event()
+	elif ev is InputEventScreenDrag:
+		var sd := ev as InputEventScreenDrag
+		if _card_down_idx != idx or sd.index != _card_active_touch_id:
+			return
+		_update_card_drag(idx, _card_down_card, btn.get_global_position() + sd.position)
+		if _card_pull_active:
+			btn.accept_event()
+	elif ev is InputEventMouseButton:
 		var mb := ev as InputEventMouseButton
 		if mb.device == InputEvent.DEVICE_ID_EMULATION or mb.button_index != MOUSE_BUTTON_LEFT:
 			return
 		if mb.pressed:
-			_begin_card_press(idx, card, mb.global_position, mb.shift_pressed, -1)
+			var shown := displayed_catalog()
+			if idx >= shown.size():
+				return
+			_begin_card_press(idx, shown[idx], mb.global_position, mb.shift_pressed, -1)
 		else:
+			var was_pull := _card_pull_active
 			_end_card_press(idx, mb.global_position)
-	elif ev is InputEventMouseMotion:
-		var mm := ev as InputEventMouseMotion
-		if mm.device == InputEvent.DEVICE_ID_EMULATION:
-			return
-		if _card_down_idx == idx and _card_active_touch_id == -1:
-			_update_card_drag(idx, card, mm.global_position)
+			if was_pull:
+				btn.accept_event()
 	elif ev is InputEventScreenTouch:
 		var st := ev as InputEventScreenTouch
-		var gpos := st.position
-		if idx < card_buttons.size():
-			gpos = (card_buttons[idx] as Button).get_global_position() + st.position
+		var gpos := btn.get_global_position() + st.position
 		if st.pressed:
-			_begin_card_press(idx, card, gpos, false, st.index)
+			var shown := displayed_catalog()
+			if idx >= shown.size():
+				return
+			_begin_card_press(idx, shown[idx], gpos, false, st.index)
 		elif st.index == _card_active_touch_id:
+			var was_pull := _card_pull_active
 			_end_card_press(idx, gpos)
-	elif ev is InputEventScreenDrag:
-		var sd := ev as InputEventScreenDrag
-		if _card_down_idx == idx and sd.index == _card_active_touch_id:
-			var gpos := sd.position
-			if idx < card_buttons.size():
-				gpos = (card_buttons[idx] as Button).get_global_position() + sd.position
-			_update_card_drag(idx, card, gpos)
+			if was_pull:
+				btn.accept_event()
 
 
 func _begin_card_press(idx: int, card: Dictionary, global_pos: Vector2, shift: bool, touch_id: int) -> void:
@@ -1961,9 +2214,11 @@ func _begin_card_press(idx: int, card: Dictionary, global_pos: Vector2, shift: b
 	_card_long_shown = false
 	_card_down_pos = global_pos
 	_card_down_def_id = String(card.get("id", ""))
+	_card_down_card = card
 	_card_down_shift = shift
 	_card_pull_active = false
 	_card_pull_count = 0
+	_pull_highlighted_count = -1
 	_card_suppress_pressed = false
 	_card_active_touch_id = touch_id
 
@@ -1973,15 +2228,25 @@ func _update_card_drag(idx: int, card: Dictionary, global_pos: Vector2) -> void:
 		return
 	var dy := _card_down_pos.y - global_pos.y
 	if not _card_pull_active:
-		if absf(global_pos.x - _card_down_pos.x) > CARD_PULL_DEADZONE or dy > 16.0:
+		if absf(global_pos.x - _card_down_pos.x) > CARD_PULL_DEADZONE or dy > CARD_PULL_ACTIVATE_DY:
 			_card_down_elapsed = 0.0
-		if dy >= 16.0:
+		var above_btn := false
+		if idx >= 0 and idx < card_buttons.size():
+			above_btn = global_pos.y < (card_buttons[idx] as Button).get_global_position().y - 2.0
+		if dy >= CARD_PULL_ACTIVATE_DY or above_btn:
 			_card_pull_active = true
 			hover_card = -1
 			_refresh_tooltip()
-	if _card_pull_active:
-		_card_pull_count = pull_up_count_from_dy(dy)
-		_refresh_pull_preview(idx, card)
+			_open_pull_preview(idx, card)
+			var init_count := pull_up_count_from_y(global_pos.y, _pull_rung_top_y, _pull_rung_bottom_y, 5)
+			_card_pull_count = init_count
+			_set_pull_preview_count(init_count, card)
+		return
+	var next_count := pull_up_count_from_y(global_pos.y, _pull_rung_top_y, _pull_rung_bottom_y, 5)
+	if next_count == _card_pull_count and _pull_highlighted_count == next_count:
+		return
+	_card_pull_count = next_count
+	_set_pull_preview_count(next_count, card)
 
 
 func _end_card_press(idx: int, global_pos: Vector2) -> void:
@@ -1989,53 +2254,87 @@ func _end_card_press(idx: int, global_pos: Vector2) -> void:
 		return
 	var was_pull := _card_pull_active
 	var was_long := _card_long_shown
-	var pull_n := _card_pull_count
 	var def_id := _card_down_def_id
+	var inside_btn := false
+	if idx >= 0 and idx < card_buttons.size():
+		inside_btn = (card_buttons[idx] as Button).get_global_rect().has_point(global_pos)
 	if was_pull:
-		pull_n = pull_up_count_from_dy(_card_down_pos.y - global_pos.y)
-		_card_suppress_pressed = true
+		var pull_n := pull_up_count_from_y(global_pos.y, _pull_rung_top_y, _pull_rung_bottom_y, 5)
+		_card_suppress_pressed = inside_btn
 		if pull_n > 0 and def_id != "":
 			spawn_batch_requested.emit(def_id, pull_n)
 			PlatformUIScript.haptic(20)
 	elif was_long:
-		_card_suppress_pressed = true
+		_card_suppress_pressed = inside_btn
 		hover_card = -1
 		_refresh_tooltip()
 	_hide_pull_preview()
 	_card_down_idx = -1
 	_card_active_touch_id = -1
+	_card_down_card = {}
 	_card_pull_active = false
 	_card_pull_count = 0
+	_pull_highlighted_count = -1
 	_card_long_shown = false
 
 
-func _refresh_pull_preview(idx: int, card: Dictionary) -> void:
-	if _pull_preview_panel == null or _pull_preview_lbl == null:
+func _open_pull_preview(idx: int, _card: Dictionary) -> void:
+	if _pull_preview_panel == null or idx < 0 or idx >= card_buttons.size():
 		return
-	_pull_preview_panel.visible = true
 	var btn: Button = card_buttons[idx]
 	var bpos := btn.get_global_position()
+	var vp := PlatformUIScript.viewport_size(self)
+	var rung_h := 20.0 if PlatformUIScript.is_touch_ui() else 16.0
+	var rung_pitch := rung_h + PULL_RUNG_GAP
+	var rungs_top_local := PULL_PAD_TOP + PULL_HEADER_H + 2.0
+	var panel_h := rungs_top_local + 5.0 * rung_pitch + PULL_PAD_BOTTOM
+	var px := clampf(bpos.x + (btn.size.x - PULL_PANEL_W) * 0.5, 4.0, vp.x - PULL_PANEL_W - 4.0)
+	var py := maxf(4.0, bpos.y - panel_h - 2.0)
+	var self_gpos := get_global_position()
+	_pull_preview_panel.position = Vector2(px, py) - self_gpos
+	_pull_preview_panel.size = Vector2(PULL_PANEL_W, panel_h)
+	_pull_rung_top_y = py + rungs_top_local
+	_pull_rung_bottom_y = _pull_rung_top_y + 5.0 * rung_pitch
+	for i in range(_pull_rung_panels.size()):
+		var rp: Panel = _pull_rung_panels[i]
+		var rl: Label = _pull_rung_labels[i]
+		rp.position = Vector2(PULL_PAD_X, rungs_top_local + float(i) * rung_pitch + PULL_RUNG_GAP * 0.5)
+		rp.size = Vector2(PULL_PANEL_W - PULL_PAD_X * 2.0, rung_h)
+		rp.add_theme_stylebox_override("panel", _pull_rung_idle_style)
+		rl.add_theme_color_override("font_color", AppThemeScript.TEXT_BODY)
+	_pull_highlighted_count = -1
+	_pull_preview_panel.visible = true
+
+
+func _set_pull_preview_count(count: int, card: Dictionary) -> void:
+	if _pull_preview_panel == null or _pull_header_lbl == null:
+		return
+	var prev := _pull_highlighted_count
+	if prev == count:
+		return
+	if prev >= 1 and prev <= 5:
+		var old_idx := 5 - prev
+		(_pull_rung_panels[old_idx] as Panel).add_theme_stylebox_override("panel", _pull_rung_idle_style)
+		(_pull_rung_labels[old_idx] as Label).add_theme_color_override("font_color", AppThemeScript.TEXT_BODY)
+	if count >= 1 and count <= 5:
+		var new_idx := 5 - count
+		(_pull_rung_panels[new_idx] as Panel).add_theme_stylebox_override("panel", _pull_rung_active_style)
+		(_pull_rung_labels[new_idx] as Label).add_theme_color_override("font_color", AppThemeScript.BORDER_GOLD_HI)
 	var name_txt := String(card.get("name", ""))
-	if _card_pull_count <= 0:
-		_pull_preview_lbl.text = "%s\n拖回取消" % name_txt
+	if count <= 0:
+		_pull_header_lbl.text = "%s · 松开取消" % name_txt
 	else:
-		var tot_gold := int(card.get("cost", 0)) * _card_pull_count
-		var tot_pop := int(card.get("pop", 1)) * _card_pull_count
-		var rungs := ""
-		for r in range(5, 0, -1):
-			rungs += ("▸ ×%d\n" % r) if r == _card_pull_count else ("  ×%d\n" % r)
-		_pull_preview_lbl.text = "%s\n%s%d金/%d人" % [name_txt, rungs, tot_gold, tot_pop]
-	var psize := _pull_preview_panel.get_combined_minimum_size()
-	_pull_preview_panel.size = psize
-	_pull_preview_panel.position = Vector2(
-		clampf(bpos.x + (btn.size.x - psize.x) * 0.5, 4.0, PlatformUIScript.viewport_size(self).x - psize.x - 4.0),
-		maxf(4.0, bpos.y - psize.y - 6.0)
-	)
+		var tot_gold := int(card.get("cost", 0)) * count
+		var tot_pop := int(card.get("pop", 1)) * count
+		_pull_header_lbl.text = "%s · %d金/%d人" % [name_txt, tot_gold, tot_pop]
+	_pull_highlighted_count = count
+	_pull_visual_updates += 1
 
 
 func _hide_pull_preview() -> void:
 	if _pull_preview_panel != null:
 		_pull_preview_panel.visible = false
+	_pull_highlighted_count = -1
 
 
 func _refresh_tooltip() -> void:
@@ -2090,6 +2389,27 @@ func _refresh_company() -> void:
 		guild_buttons.append(new_btn)
 		forge_buttons.append(f_btn)
 
+		var b_row := HBoxContainer.new()
+		b_row.add_theme_constant_override("separation", 4)
+		b_row.visible = false
+		var b_btns: Array = []
+		for _bi in range(2):
+			var bb := Button.new()
+			bb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			bb.custom_minimum_size = Vector2(0.0, 22.0)
+			bb.add_theme_font_size_override("font_size", 8)
+			bb.add_theme_color_override("font_color", AppThemeScript.BORDER_GOLD_HI)
+			bb.pressed.connect(func() -> void:
+				var gid_v := String(bb.get_meta("guild_id", ""))
+				var bid_v := String(bb.get_meta("branch_id", ""))
+				if gid_v != "":
+					forge_branch_requested.emit(gid_v, bid_v)
+			)
+			b_row.add_child(bb)
+			b_btns.append(bb)
+		row_box.add_child(b_row)
+		_forge_branch_rows.append({"row": b_row, "buttons": b_btns})
+
 	for i in range(guild_buttons.size()):
 		var row_box: VBoxContainer = _guild_row_containers[i]
 		var btn: Button = guild_buttons[i]
@@ -2119,9 +2439,17 @@ func _refresh_company() -> void:
 		var fgate := int(g.get("forge_rank_gate", 2))
 		var f_unlocked := bool(g.get("forge_unlocked", false))
 		var f_can := bool(g.get("forge_can_afford", false))
+		var f_branches: Array = g.get("forge_lv3_branches", [])
+		var f_branch_id := String(g.get("forge_branch", ""))
+		var f_branch_name := ""
+		if f_branch_id != "":
+			for fb_item in f_branches:
+				if String(fb_item.get("id", "")) == f_branch_id:
+					f_branch_name = String(fb_item.get("name_cn", f_branch_id))
+					break
 		var f_txt := ""
 		if flv >= fmax:
-			f_txt = "%s Lv.%d/%d · 已满级" % [forge_name, flv, fmax]
+			f_txt = "%s Lv.%d/%d · 已满级%s" % [forge_name, flv, fmax, (" (%s)" % f_branch_name) if f_branch_name != "" else ""]
 		elif tier < 0:
 			f_txt = "%s Lv.%d/%d · 需先建交" % [forge_name, flv, fmax]
 		elif not f_unlocked:
@@ -2132,6 +2460,22 @@ func _refresh_company() -> void:
 		if f_btn.text != f_txt:
 			f_btn.text = f_txt
 		f_btn.disabled = flv >= fmax or not f_unlocked or not f_can
+		var show_branch_choice := flv == 2 and f_unlocked and f_branches.size() >= 2
+		f_btn.visible = not show_branch_choice
+		if i < _forge_branch_rows.size():
+			var br_entry: Dictionary = _forge_branch_rows[i]
+			var b_row: HBoxContainer = br_entry["row"]
+			var b_btns: Array = br_entry["buttons"]
+			b_row.visible = show_branch_choice
+			if show_branch_choice:
+				for bi in range(mini(2, b_btns.size())):
+					var bb: Button = b_btns[bi]
+					var bdata: Dictionary = f_branches[bi]
+					bb.set_meta("guild_id", gid)
+					bb.set_meta("branch_id", String(bdata.get("id", "")))
+					bb.text = "Lv3 %s %d金" % [String(bdata.get("name_cn", "")), int(g.get("forge_next_cost", 0))]
+					bb.tooltip_text = String(bdata.get("desc_cn", ""))
+					bb.disabled = not f_can
 
 	var rank := int(snapshot.get("rep_rank", 0))
 	var max_rank := int(snapshot.get("max_rank", 3))
@@ -2302,11 +2646,11 @@ func _move_station(index: int, delta: int) -> void:
 func _refresh_guide() -> void:
 	if guide_page == 0:
 		if PlatformUIScript.is_touch_ui():
-			_guide_lbl.text = "【触控操作】(1/2)\n单指拖动：平移地图  双指捏合：缩放视野\n点己方单位：选中；再点已选单位：快选周边小队\n选中后点地面：移动（边走边打）  长按地面：设集结点\n左侧按钮：框选模式 / 集结模式 / 跟随 / 回基地\n长按底部招募卡：查看兵种详情  顶部按钮：暂停 / 晋级 / 协会 / 支援"
+			_guide_lbl.text = "【触控操作】(1/2)\n单指拖动：平移地图  双指捏合：缩放视野\n点己方单位：选中；再点已选单位：快选周边小队\n选中后点地面：移动（边走边打）  长按地面：设集结点\n右下招募卡：单击×1 / 上拉批量入队(×1–×5) / 长按0.35s看详情\n点「排:」切换属性排序  下波预告可点「提前召波」赚风险金\n顶部按钮：暂停 / 晋级 / 协会 / 支援"
 		else:
-			_guide_lbl.text = "【操作与编队】(1/2)\n1-8：当前出生口招募；Alt+1-8：下一出生口招募\nQ/E：切换出生口  左键/拖框：选择  Shift：加选\n右键拖动：平移地图  右键短按：移动  Shift+右键：设集结点\nZ/X/C/V：战术令  P：快捷晋级  Del：遣散  H：驻守  R：归线\nB：协会/锻造  T：派系支援  Space/Esc：暂停菜单"
+			_guide_lbl.text = "【操作与编队】(1/2)\n1-8：招募；Alt+1-8：下一出生口  Shift+点：×3入队\n右下招募卡：上拉批量入队(×1–×5) / 点「排:」切排序 / 悬停详情\nQ/E：切换出生口  左键/拖框：选择  右键拖：平移  短按：移动\nZ/X/C/V：战术令  P：快捷晋级  提前召波：赚风险金+减冷却\nB：协会/锻造  T：派系支援  Del：遣散  H：驻守  R：归线  Esc：暂停"
 	else:
-		_guide_lbl.text = "【地形与克制】(2/2)\n草丛：停驻1秒隐蔽，首击伏击 ×1.35\n沼泽：移速 ×0.65，寻路自动偏好绕行\n高地：打非高地伤害 ×1.10\n自动编队：前排重甲/近战，后排按射程排序\n密林/水域/岩壁不可通行，窄桥自动收为纵队"
+		_guide_lbl.text = "【地形、锻造与克制】(2/2)\n草丛：停驻1秒隐蔽，首击伏击 ×1.35；雾隐伏击手可用照明弹 [C] 显形\n沼泽：移速 ×0.65，寻路自动偏好绕行\n高地：打非高地伤害 ×1.20，远程射程 +10%\n远程对重甲伤害 ×0.75；锻造 Lv3 可二选一专精分支\n自动编队：前排重甲/近战，后排按射程排序；窄桥自动收纵队"
 
 
 func _refresh_result() -> void:
@@ -2320,6 +2664,9 @@ func _refresh_result() -> void:
 		"击杀：%d  战损：%d  悬赏：%d/%d" % [int(snapshot.get("kills", 0)), int(stats.get("units_lost", 0)), int(snapshot.get("target_kills", 0)), int(snapshot.get("target_total", 0))],
 		"余金：%d  招募：%d 人  锻造：%d  战术令：%d" % [int(snapshot.get("gold", 0)), int(stats.get("units_recruited", 0)), int(stats.get("gold_spent_forge", 0)), int(stats.get("gold_spent_orders", 0))],
 	]
+	var hlv := int(snapshot.get("hero_level", 0))
+	if hlv > 0:
+		lines.append("团长 Lv.%d（起始金 +%d · 战术令费 -%d%%）" % [hlv, int(snapshot.get("hero_gold_bonus", 0)), int(snapshot.get("hero_order_discount_pct", 0))])
 	if faction_text != "":
 		lines.append(faction_text)
 	_result_body_lbl.text = "\n".join(PackedStringArray(lines))
@@ -2337,11 +2684,37 @@ func _refresh_result() -> void:
 				_result_story_lbl.text = _result_story_full.left(57) + "…"
 
 
+func _has_endless_pact_choice() -> bool:
+	var choices: Variant = snapshot.get("pending_endless_choices", [])
+	return choices is Array and not (choices as Array).is_empty()
+
+
+func _refresh_endless_pact_modal() -> void:
+	if _endless_pact_modal == null:
+		return
+	var choices: Array = snapshot.get("pending_endless_choices", [])
+	var fin := bool(snapshot.get("finished", false))
+	var show_it := (not fin) and (not choices.is_empty()) and (not paused or not pause_menu)
+	_endless_pact_modal.visible = show_it
+	if not show_it:
+		return
+	for i in range(_endless_pact_buttons.size()):
+		var btn: Button = _endless_pact_buttons[i]
+		if i >= choices.size():
+			btn.visible = false
+			continue
+		var c: Dictionary = choices[i]
+		btn.visible = true
+		btn.set_meta("pact_id", String(c.get("id", "")))
+		btn.text = "%s\n\n%s" % [String(c.get("name_cn", "")), String(c.get("desc_cn", ""))]
+
+
 func _refresh_modals() -> void:
 	if not _ui_built:
 		return
 	var fin := bool(snapshot.get("finished", false))
-	if paused or panel_open or charter_open or guide_open or station_order_open or fin:
+	var has_pact := _has_endless_pact_choice()
+	if paused or panel_open or charter_open or guide_open or station_order_open or has_pact or fin:
 		_reset_world_drag_state()
 	_company_modal.visible = panel_open
 	_charter_modal.visible = charter_open
@@ -2349,10 +2722,11 @@ func _refresh_modals() -> void:
 	_station_modal.visible = station_order_open
 	_guide_modal.visible = guide_open
 	_result_modal.visible = fin
-	_wave_panel.visible = not paused and not panel_open and not charter_open and not guide_open and not fin
-	_checklist_panel.visible = checklist_open and not panel_open and not charter_open and not guide_open and not fin and not paused
-	_selection_panel.visible = _selection_visible()
-	var suppress_overlays := paused or panel_open or charter_open or guide_open or station_order_open or fin
+	_refresh_endless_pact_modal()
+	_wave_panel.visible = not paused and not panel_open and not charter_open and not guide_open and not has_pact and not fin
+	_checklist_panel.visible = checklist_open and not panel_open and not charter_open and not guide_open and not has_pact and not fin and not paused
+	_selection_panel.visible = _selection_visible() and not has_pact
+	var suppress_overlays := paused or panel_open or charter_open or guide_open or station_order_open or has_pact or fin
 	if tutorial_overlay != null:
 		tutorial_overlay.set_suppressed(suppress_overlays)
 	if _story_cue_panel != null:
@@ -2372,8 +2746,10 @@ func _reset_world_drag_state() -> void:
 	_pinch_active = false
 	_card_down_idx = -1
 	_card_active_touch_id = -1
+	_card_down_card = {}
 	_card_pull_active = false
 	_card_pull_count = 0
+	_pull_highlighted_count = -1
 	_card_long_shown = false
 	_card_suppress_pressed = false
 	_hide_pull_preview()

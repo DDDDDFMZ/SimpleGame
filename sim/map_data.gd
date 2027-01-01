@@ -36,6 +36,9 @@ const GROUND_ROAD := 1
 const GROUND_SWAMP := 2
 const GROUND_WATER := 3
 const GROUND_BRIDGE := 4
+const GROUND_TIDAL_SHOAL := 5
+
+const VALID_ECON_KINDS := ["star_lighthouse", "salt_warehouse", "tide_caravan", "soul_furnace"]
 
 const COVER_NONE := 0
 const COVER_GRASS := 1
@@ -285,6 +288,7 @@ func _parse_v3(source: Dictionary) -> void:
 				"radius": maxf(1.0, float(d.get("radius", 10.0))),
 				"blocking": bool(d.get("blocking", false)),
 			})
+	_parse_regions(source.get("regions", []))
 	_rebuild_indexes()
 	_ensure_spawn_rallies()
 
@@ -325,6 +329,7 @@ func _parse_v4(source: Dictionary) -> void:
 				"s": ground_cells[idx] = GROUND_SWAMP
 				"~": ground_cells[idx] = GROUND_WATER
 				"b": ground_cells[idx] = GROUND_BRIDGE
+				"t": ground_cells[idx] = GROUND_TIDAL_SHOAL
 				_: ground_cells[idx] = GROUND_OPEN
 			if e_ch == "r" or e_ch == "R":
 				ramp_cells[idx] = 1
@@ -354,12 +359,64 @@ func _parse_v4(source: Dictionary) -> void:
 				"width": maxf(8.0, float(raw.get("width", 40.0))),
 				"points": pts,
 			})
-	var raw_regions: Variant = source.get("regions", [])
-	if raw_regions is Array:
-		for raw in raw_regions:
-			if typeof(raw) != TYPE_DICTIONARY:
-				continue
-			var rect_arr: Array = raw.get("rect", [0, 0, 1, 1])
+	_parse_regions(source.get("regions", []))
+	var entity_source := source.duplicate(false)
+	entity_source["terrain"] = {"rows": terrain_rows}
+	_parse_entities(entity_source)
+
+
+func _parse_regions(raw_regions: Variant) -> void:
+	if not (raw_regions is Array):
+		return
+	for raw in raw_regions:
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var d: Dictionary = raw
+		var rtype := String(d.get("type", ""))
+		if rtype == "econ_node":
+			var kind := String(d.get("kind", "star_lighthouse"))
+			var default_owner := "enemy" if kind == "soul_furnace" else "neutral"
+			var default_payout := 45.0
+			var default_interval := 25.0
+			var default_fame := 0
+			if kind == "tide_caravan":
+				default_payout = 80.0
+				default_interval = 42.0
+				default_fame = 1
+			elif kind == "soul_furnace":
+				default_payout = 90.0
+				default_interval = 0.0
+				default_fame = 1
+			elif kind == "star_lighthouse":
+				default_payout = 0.0
+				default_interval = 0.0
+			var wps_out: Array = []
+			var raw_wps: Variant = d.get("waypoints", [])
+			if raw_wps is Array:
+				for wp in raw_wps:
+					wps_out.append(_read_pos_value(wp))
+			regions.append({
+				"id": String(d.get("id", "econ_%d" % regions.size())),
+				"type": "econ_node",
+				"kind": kind,
+				"name_cn": String(d.get("name_cn", kind)),
+				"x": float(d.get("x", 0.0)),
+				"y": float(d.get("y", 0.0)),
+				"radius": clampf(float(d.get("radius", 64.0)), 16.0, 220.0),
+				"owner": String(d.get("owner", default_owner)),
+				"capture_time": maxf(0.5, float(d.get("capture_time", 4.0))),
+				"income_per_sec": maxf(0.0, float(d.get("income_per_sec", 1.2 if kind == "star_lighthouse" else 0.0))),
+				"reveal_radius": maxf(0.0, float(d.get("reveal_radius", 180.0 if kind == "star_lighthouse" else 0.0))),
+				"payout_gold": maxf(0.0, float(d.get("payout_gold", default_payout))),
+				"payout_interval": maxf(0.0, float(d.get("payout_interval", default_interval))),
+				"cost_discount": clampf(float(d.get("cost_discount", 0.05 if kind == "salt_warehouse" else 0.0)), 0.0, 0.30),
+				"reward_fame": maxi(0, int(d.get("reward_fame", default_fame))),
+				"waypoints": wps_out,
+				"story_cue_capture": String(d.get("story_cue_capture", "")),
+				"story_cue_lost": String(d.get("story_cue_lost", "")),
+			})
+		else:
+			var rect_arr: Array = d.get("rect", [0, 0, 1, 1])
 			var rect := Rect2i(
 				int(rect_arr[0]) if rect_arr.size() > 0 else 0,
 				int(rect_arr[1]) if rect_arr.size() > 1 else 0,
@@ -367,16 +424,13 @@ func _parse_v4(source: Dictionary) -> void:
 				int(rect_arr[3]) if rect_arr.size() > 3 else 1
 			)
 			var tags: Array = []
-			for t in raw.get("tags", []):
+			for t in d.get("tags", []):
 				tags.append(String(t))
 			regions.append({
-				"id": String(raw.get("id", "region_%d" % regions.size())),
+				"id": String(d.get("id", "region_%d" % regions.size())),
 				"rect": rect,
 				"tags": tags,
 			})
-	var entity_source := source.duplicate(false)
-	entity_source["terrain"] = {"rows": terrain_rows}
-	_parse_entities(entity_source)
 
 
 func _parse_entities(source: Dictionary) -> void:
@@ -446,6 +500,7 @@ func _parse_entities(source: Dictionary) -> void:
 				"radius": maxf(1.0, float(d.get("radius", 10.0))),
 				"blocking": bool(d.get("blocking", false)),
 			})
+	_parse_regions(source.get("regions", []))
 	_rebuild_indexes()
 	_ensure_spawn_rallies()
 
@@ -489,6 +544,7 @@ func _compile_layers_from_terrain_rows() -> void:
 				"s": ground_cells[idx] = GROUND_SWAMP
 				"~": ground_cells[idx] = GROUND_WATER
 				"b": ground_cells[idx] = GROUND_BRIDGE
+				"t": ground_cells[idx] = GROUND_TIDAL_SHOAL
 				"h": elevation_cells[idx] = 1
 				"g": cover_cells[idx] = COVER_GRASS
 				"f": cover_cells[idx] = COVER_FOREST
@@ -512,6 +568,8 @@ func _composite_char(idx: int) -> String:
 		return "."
 	if g == GROUND_SWAMP:
 		return "s"
+	if g == GROUND_TIDAL_SHOAL:
+		return "t"
 	if c == COVER_FOREST:
 		return "f"
 	if c == COVER_GRASS:
@@ -699,6 +757,23 @@ func _validate_v3() -> void:
 			errors.append("道具 %s 超出世界边界" % prop_id)
 		if float(prop.get("radius", 0.0)) <= 0.0:
 			errors.append("道具 %s 半径无效" % prop_id)
+	var seen_econ_ids := {}
+	for region in regions:
+		if String(region.get("type", "")) != "econ_node":
+			continue
+		var eid := String(region.get("id", ""))
+		if eid == "" or seen_econ_ids.has(eid):
+			errors.append("经济据点 id 为空或重复：%s" % eid)
+		seen_econ_ids[eid] = true
+		var kind := String(region.get("kind", ""))
+		if not VALID_ECON_KINDS.has(kind):
+			errors.append("经济据点 %s 类型无效：%s" % [eid, kind])
+		var ex := float(region.get("x", -1.0))
+		var ey := float(region.get("y", -1.0))
+		if ex < 0.0 or ey < 0.0 or ex >= world_width or ey >= world_height:
+			errors.append("经济据点 %s 超出世界边界" % eid)
+		if float(region.get("radius", 0.0)) < 16.0:
+			errors.append("经济据点 %s 半径无效（需 >=16）" % eid)
 	_validate_grid_connectivity()
 
 
@@ -855,12 +930,74 @@ func region_tags_at_world(pos: Vector2) -> Array:
 	var cell := world_to_cell(pos)
 	var out: Array = []
 	for region in regions:
+		if String(region.get("type", "")) == "econ_node":
+			continue
 		var rect: Rect2i = region.get("rect", Rect2i())
 		if rect.has_point(cell):
 			for tag in region.get("tags", []):
 				if not out.has(String(tag)):
 					out.append(String(tag))
 	return out
+
+
+func econ_nodes() -> Array:
+	var out: Array = []
+	for region in regions:
+		if String(region.get("type", "")) == "econ_node":
+			out.append(region)
+	return out
+
+
+func tidal_shoal_cells() -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var rows_count := _rows()
+	var cols := _cols()
+	for y in range(mini(rows_count, terrain_rows.size())):
+		var row := String(terrain_rows[y])
+		for x in range(mini(cols, row.length())):
+			if row.substr(x, 1) == "t":
+				out.append(Vector2i(x, y))
+	return out
+
+
+func _serialize_regions() -> Array:
+	var regions_out: Array = []
+	for region in regions:
+		if String(region.get("type", "")) == "econ_node":
+			var wps_out: Array = []
+			for wp in region.get("waypoints", []):
+				var wpv: Vector2 = wp if wp is Vector2 else _read_pos_value(wp)
+				wps_out.append([wpv.x, wpv.y])
+			var item := {
+				"id": String(region.get("id", "")),
+				"type": "econ_node",
+				"kind": String(region.get("kind", "star_lighthouse")),
+				"name_cn": String(region.get("name_cn", "")),
+				"x": float(region.get("x", 0.0)),
+				"y": float(region.get("y", 0.0)),
+				"radius": float(region.get("radius", 64.0)),
+				"owner": String(region.get("owner", "neutral")),
+				"capture_time": float(region.get("capture_time", 4.0)),
+				"income_per_sec": float(region.get("income_per_sec", 0.0)),
+				"reveal_radius": float(region.get("reveal_radius", 0.0)),
+				"payout_gold": float(region.get("payout_gold", 0.0)),
+				"payout_interval": float(region.get("payout_interval", 0.0)),
+				"cost_discount": float(region.get("cost_discount", 0.0)),
+				"reward_fame": int(region.get("reward_fame", 0)),
+				"story_cue_capture": String(region.get("story_cue_capture", "")),
+				"story_cue_lost": String(region.get("story_cue_lost", "")),
+			}
+			if not wps_out.is_empty():
+				item["waypoints"] = wps_out
+			regions_out.append(item)
+		else:
+			var rect: Rect2i = region.get("rect", Rect2i())
+			regions_out.append({
+				"id": String(region.get("id", "")),
+				"rect": [rect.position.x, rect.position.y, rect.size.x, rect.size.y],
+				"tags": (region.get("tags", []) as Array).duplicate(),
+			})
+	return regions_out
 
 
 func bases_for_team(team: int) -> Array:
@@ -1066,6 +1203,7 @@ func to_dict() -> Dictionary:
 					GROUND_SWAMP: gs += "s"
 					GROUND_WATER: gs += "~"
 					GROUND_BRIDGE: gs += "b"
+					GROUND_TIDAL_SHOAL: gs += "t"
 					_: gs += ","
 				es += "r" if ramp_cells[idx] != 0 else str(elevation_cells[idx])
 				match cover_cells[idx]:
@@ -1088,14 +1226,7 @@ func to_dict() -> Dictionary:
 				"width": float(spline.get("width", 40.0)),
 				"points": pts_out,
 			})
-		var regions_out: Array = []
-		for region in regions:
-			var rect: Rect2i = region.get("rect", Rect2i())
-			regions_out.append({
-				"id": String(region.get("id", "")),
-				"rect": [rect.position.x, rect.position.y, rect.size.x, rect.size.y],
-				"tags": (region.get("tags", []) as Array).duplicate(),
-			})
+		var regions_out := _serialize_regions()
 		var out_v4 := {
 			"version": 4,
 			"id": id,
@@ -1123,6 +1254,8 @@ func to_dict() -> Dictionary:
 		"spawns": spawns_out,
 		"props": props_out,
 	}
+	if not regions.is_empty():
+		out_v3["regions"] = _serialize_regions()
 	if atmosphere != "":
 		out_v3["atmosphere"] = atmosphere
 	return out_v3
@@ -1199,6 +1332,9 @@ func to_snapshot() -> Dictionary:
 		"bases": bases_out,
 		"spawns": spawns_out,
 		"props": props_out,
+		"regions": _serialize_regions(),
+		"econ_nodes": _serialize_regions().filter(func(r: Dictionary) -> bool: return String(r.get("type", "")) == "econ_node"),
+		"has_tidal_shoal": not tidal_shoal_cells().is_empty(),
 		"nodes": [],
 		"edges": [],
 	}

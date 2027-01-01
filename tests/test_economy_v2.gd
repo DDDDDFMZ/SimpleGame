@@ -150,7 +150,7 @@ func _test_guild_forging(data: GameData) -> void:
 	_check(sim.economy.forge_level("iron") == 1, "iron forge upgraded to Lv1")
 	_check(sim.gold_spent_forge == 90, "iron forge Lv1 costs 90 gold")
 	_check(g_before - sim.gold < 92.0 and g_before - sim.gold > 88.0, "gold deducted for iron forge Lv1")
-	_check(absf(sw.max_hp / sw_hp0 - 1.08) < 0.01, "iron forge Lv1 boosts existing swordsman max_hp +8%")
+	_check(absf(sw.max_hp / sw_hp0 - 1.06) < 0.01, "iron forge Lv1 boosts existing swordsman max_hp +6%")
 	_check(absf(sw.hp / sw.max_hp - 0.5) < 0.01, "iron forge preserves current HP ratio")
 	_check(absf(ar.max_hp / ar_hp0 - 1.0) < 0.001, "iron forge does NOT affect verdant archer")
 
@@ -171,7 +171,7 @@ func _test_guild_forging(data: GameData) -> void:
 	# Verdant forge boosts archer damage & range
 	sim.queue_forge("verdant")
 	sim.tick()
-	_check(absf(ar.damage / ar_dmg0 - 1.08) < 0.01, "verdant forge Lv1 boosts archer damage +8%")
+	_check(absf(ar.damage / ar_dmg0 - 1.06) < 0.01, "verdant forge Lv1 boosts archer damage +6%")
 
 
 func _test_tactical_orders(data: GameData) -> void:

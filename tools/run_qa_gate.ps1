@@ -4,7 +4,9 @@ param(
 	[switch]$SkipAutoplay,
 	[switch]$ParallelAutoplay,
 	[switch]$WithExportSmoke,
-	[string]$ExportExePath = ""
+	[string]$ExportExePath = "",
+	[int]$EndlessWarnThreshold = 30,
+	[switch]$FailOnEndlessWarn
 )
 
 $ErrorActionPreference = "Stop"
@@ -84,6 +86,7 @@ if (-not (Test-Path $GodotExe)) {
 
 $swTotal = [System.Diagnostics.Stopwatch]::StartNew()
 $failedCount = 0
+$warnCount = 0
 
 Write-Host "=== SimpleGame QA Gate ===" -ForegroundColor Cyan
 Write-Host "Project: $ProjectDir"
@@ -212,6 +215,12 @@ if (-not $SkipAutoplay) {
 				Write-Host (($ar.StdOut -split "`r?`n" | Select-Object -Last 20) -join "`n")
 			}
 			$failedCount++
+		} elseif ($endlessWave -gt $EndlessWarnThreshold) {
+			$warnCount++
+			Write-Host "WARN autoplay [$($ar.Origin)] endless=$endlessWave exceeds inflation threshold ($EndlessWarnThreshold) [$($nodeLines -join ', ')]" -ForegroundColor Yellow
+			if ($FailOnEndlessWarn) {
+				$failedCount++
+			}
 		} else {
 			Write-Host "PASS autoplay [$($ar.Origin)] wins=$wins/$expectedNodes endless=$endlessWave [$($nodeLines -join ', ')]" -ForegroundColor Green
 		}
@@ -246,6 +255,6 @@ if ($WithExportSmoke) {
 }
 
 $swTotal.Stop()
-Write-Host "`n=== QA Gate Done in $([math]::Round($swTotal.Elapsed.TotalSeconds, 1))s | Failures=$failedCount ===" -ForegroundColor $(if ($failedCount -eq 0) { "Green" } else { "Red" })
+Write-Host "`n=== QA Gate Done in $([math]::Round($swTotal.Elapsed.TotalSeconds, 1))s | Failures=$failedCount | Warnings=$warnCount ===" -ForegroundColor $(if ($failedCount -eq 0) { if ($warnCount -gt 0) { "Yellow" } else { "Green" } } else { "Red" })
 if ($failedCount -gt 0) { exit 1 }
 exit 0

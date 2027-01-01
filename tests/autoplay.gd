@@ -61,15 +61,7 @@ func _initialize() -> void:
 		if not result["finished"] or result["winner"] != BattleSim.PLAYER:
 			all_won = false
 
-	var endless_level := {
-		"mode": "endless",
-		"base_hp": 20,
-		"base_damage": 1,
-		"starting_gold": 180,
-		"stipend": 3.0,
-		"available_guilds": ["iron", "verdant", "arcane"],
-		"waves": [],
-	}
+	var endless_level := _load_json("res://data/levels/endless.json")
 	var endless := _run_level(endless_level, ["iron", "verdant", "arcane"], origin_id, "", {}, "", {}, strategy)
 	print("endless: waves=%d finished=%s winner=%d base=%s score=%d" % [
 		endless["endless_wave"], endless["finished"], endless["winner"], str(endless["base"]), endless["score"],
@@ -121,6 +113,8 @@ func _run_level(level: Dictionary, guilds: Array, origin_id: String, patron: Str
 	var lines_set := false
 
 	for i in range(18000):
+		if not sim.pending_endless_choices.is_empty():
+			sim.queue_choose_endless_pact(String(sim.pending_endless_choices[0].get("id", "")))
 		var route_count := sim.player_spawns.size()
 		var use_routes := mini(route_count, 3)
 		if not lines_set:

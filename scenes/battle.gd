@@ -1,11 +1,17 @@
 extends Node2D
 
 const PlatformUIScript := preload("res://ui/platform_ui.gd")
+const PlaytestLogScript := preload("res://ui/playtest_log.gd")
 
 enum PauseMode { NONE, MENU, GUIDE, RESULT }
 
 var battle_seed_override: int = -1
 var _rng := RandomNumberGenerator.new()
+var playtest_log: PlaytestLogScript = PlaytestLogScript.new()
+var _battle_real_elapsed: float = 0.0
+var _playtest_logged: bool = false
+var _last_sim_error_seen: String = ""
+var _last_summary_text: String = ""
 
 @onready var runner: SimRunner = $SimRunner
 @onready var view: BattleView = $BattleView
@@ -42,6 +48,9 @@ func _ready() -> void:
 	hud.guild_action_requested.connect(_on_guild_action)
 	hud.guild_panel_opened.connect(_on_guild_panel_opened)
 	hud.forge_requested.connect(_on_forge_requested)
+	hud.forge_branch_requested.connect(_on_forge_branch_requested)
+	hud.call_wave_early_requested.connect(_on_call_wave_early_requested)
+	hud.endless_pact_chosen.connect(_on_endless_pact_chosen)
 	hud.order_requested.connect(_on_order_requested)
 	hud.order_mode_changed.connect(_on_order_mode_changed)
 	hud.dismiss_requested.connect(_on_dismiss_requested)
@@ -67,12 +76,14 @@ func _ready() -> void:
 	hud.home_requested.connect(_on_home_requested)
 	hud.world_touch_tap.connect(_on_world_touch_tap)
 	hud.guide_close_requested.connect(_on_guide_close_requested)
+	hud.copy_summary_requested.connect(_on_copy_summary_requested)
 	hud.station_order_changed.connect(_on_station_order_changed)
 	settings_panel.station_order_changed.connect(_on_station_order_changed)
 	settings_panel.formation_mode_changed.connect(_on_formation_mode_changed)
 	settings_panel.closed.connect(_on_settings_closed)
 	if hud.tutorial_overlay != null:
 		hud.tutorial_overlay.step_started.connect(_on_tutorial_step_started)
+		hud.tutorial_overlay.step_completed.connect(_on_tutorial_step_completed)
 		hud.tutorial_overlay.sequence_finished.connect(_on_tutorial_sequence_finished)
 	_reset_and_start()
 
@@ -123,15 +134,32 @@ func _reset_and_start() -> void:
 	_tutorial_contract = 0
 	_last_wave_index_seen = 0
 	_fired_story_cues.clear()
+	_battle_real_elapsed = 0.0
+	_playtest_logged = false
+	_last_sim_error_seen = ""
+	_last_summary_text = ""
+	playtest_log.reset({
+		"platform": "android" if PlatformUIScript.is_android() else "desktop",
+		"touch_ui": PlatformUIScript.is_touch_ui(),
+		"contract": 0 if GameState.endless_mode else int(GameState.selected_contract),
+		"endless": GameState.endless_mode,
+		"level_id": String(level_data.get("id", "endless" if GameState.endless_mode else ("level_%02d" % int(GameState.selected_contract)))),
+		"origin": String(GameState.origin_id),
+		"patron": String(GameState.selected_patron),
+		"contract_term": String(GameState.selected_contract_term),
+		"hero_level": int(GameState.hero_level),
+	})
 	camera.cancel_focus()
 	camera.reset_shake()
 	camera.director_paused = false
 	hud.clear_story_cue()
 	hud.set_result_story("")
+	hud.set_result_summary_available(false)
 	if hud.tutorial_overlay != null:
 		hud.tutorial_overlay.clear_sequence()
 		hud.tutorial_overlay.set_paused_state(false)
 	_setup_level_tutorial_and_cues(init_snap)
+	playtest_log.tutorial_contract = _tutorial_contract
 	var audio := _audio()
 	if audio != null:
 		audio.reset_battle_state()
@@ -141,6 +169,7 @@ func _reset_and_start() -> void:
 func _process(delta: float) -> void:
 	if pause_mode != PauseMode.NONE or sim == null or sim.is_finished():
 		return
+	_battle_real_elapsed += delta
 	var pan := Vector2.ZERO
 	if Input.is_action_pressed("cam_left"):
 		pan.x -= 1.0
@@ -170,6 +199,16 @@ func _on_ticked(snapshot: Dictionary) -> void:
 	var audio := _audio()
 	if audio != null:
 		audio.consume_battle_snapshot(snapshot, camera.camera_rect())
+	for ev in snapshot.get("events", []):
+		if not (ev is Dictionary):
+			continue
+		var etype := String(ev.get("type", ""))
+		if etype in ["econ_node_captured", "econ_node_lost", "caravan_arrived", "caravan_raided", "econ_node_destroyed", "tide_warning"]:
+			var pl: Dictionary = ev.get("payload", {})
+			var cue_txt := String(pl.get("story_cue", ""))
+			if cue_txt != "":
+				var speaker := "暗潮观测" if etype == "tide_warning" else String(pl.get("name_cn", "据点战报"))
+				hud.show_story_cue(speaker, cue_txt, 3.6)
 	var hp_arr: Array = snapshot.get("base_hp", [])
 	if not hp_arr.is_empty():
 		var cur_hp := int(hp_arr[0])
@@ -185,6 +224,16 @@ func _on_ticked(snapshot: Dictionary) -> void:
 	if wave_idx > _last_wave_index_seen:
 		_last_wave_index_seen = wave_idx
 		_trigger_story_cues("wave", wave_idx, snapshot)
+	var pact_choices: Array = snapshot.get("pending_endless_choices", [])
+	if not pact_choices.is_empty() and pause_mode == PauseMode.NONE and not bool(snapshot.get("finished", false)):
+		runner.paused = true
+	var err_key := String(snapshot.get("error_code", "")) + "|" + String(snapshot.get("error", ""))
+	if err_key != "|" and err_key != _last_sim_error_seen:
+		var ec := String(snapshot.get("error_code", ""))
+		var et := String(snapshot.get("error", ""))
+		if ec in ["not_enough_gold", "pop_full", "unit_locked", "cooldown", "guild_locked", "need_contact", "queue_full"] or et.find("金币") >= 0 or et.find("人口") >= 0 or et.find("冷却") >= 0 or et.find("未解锁") >= 0 or et.find("建交") >= 0 or et.find("队列") >= 0:
+			playtest_log.record_failed_recruit()
+	_last_sim_error_seen = err_key
 
 	if bool(snapshot.get("finished", false)) and not result_recorded:
 		result_recorded = true
@@ -198,6 +247,9 @@ func _on_ticked(snapshot: Dictionary) -> void:
 			var issuer: Dictionary = GameState.current_issuer()
 			GameState.record_result(int(snapshot.get("contract", 0)), int(snapshot.get("stars", 0)), snapshot.get("guild_usage", {}), String(snapshot.get("patron_id", "")), snapshot, String(issuer.get("type", "")), String(issuer.get("id", "")))
 			hud.set_result_story(String(level_data.get("story_full_cn", "")))
+		var outcome := "victory" if int(snapshot.get("winner", -1)) == BattleSim.PLAYER else "defeat"
+		var loss_reason := "" if outcome == "victory" else "base_breached"
+		_flush_playtest_log(snapshot, outcome, loss_reason)
 		var result_note := GameState.last_faction_text
 		if GameState.last_favor_text != "":
 			result_note = (result_note + " · " if result_note != "" else "") + GameState.last_favor_text
@@ -236,23 +288,27 @@ func _on_hud_spawn(def_id: String) -> void:
 		sim.queue_recruit_batch(active_route, def_id, 1)
 	else:
 		sim.queue_spawn(BattleSim.PLAYER, active_route, def_id)
+	playtest_log.record_action("recruit_clicks")
 	_notify_tutorial("recruit_unit")
 
 
 func _on_hud_spawn_batch(def_id: String, count: int) -> void:
 	if sim != null and pause_mode == PauseMode.NONE and not sim.is_finished() and def_id != "":
 		sim.queue_recruit_batch(active_route, def_id, count)
+		playtest_log.record_action("recruit_batches")
 		_notify_tutorial("recruit_unit")
 
 
 func _on_recruit_queue_cancel(index: int) -> void:
 	if sim != null and pause_mode == PauseMode.NONE and not sim.is_finished():
 		sim.queue_cancel_recruit(index)
+		playtest_log.record_action("queue_cancels")
 
 
 func _on_recruit_queue_clear() -> void:
 	if sim != null and pause_mode == PauseMode.NONE and not sim.is_finished():
 		sim.queue_clear_recruit()
+		playtest_log.record_action("queue_cancels")
 
 
 func _on_charter_spawn(def_id: String) -> void:
@@ -261,6 +317,7 @@ func _on_charter_spawn(def_id: String) -> void:
 
 
 func _on_guild_panel_opened() -> void:
+	playtest_log.record_action("guild_panel_opens")
 	_notify_tutorial("open_guild")
 
 
@@ -272,18 +329,43 @@ func _on_guild_action(guild_id: String) -> void:
 func _on_promote() -> void:
 	if sim != null and pause_mode == PauseMode.NONE:
 		sim.queue_promote()
+		playtest_log.record_action("promotions")
 		_notify_tutorial("promote_rank")
 
 
 func _on_forge_requested(guild_id: String) -> void:
 	if sim != null and pause_mode == PauseMode.NONE:
 		sim.queue_forge(guild_id)
+		playtest_log.record_forge("")
+		_play_ui("ui_click")
+
+
+func _on_forge_branch_requested(guild_id: String, branch_id: String) -> void:
+	if sim != null and pause_mode == PauseMode.NONE:
+		sim.queue_forge(guild_id, branch_id)
+		playtest_log.record_forge(branch_id)
+		_play_ui("ui_click")
+
+
+func _on_call_wave_early_requested() -> void:
+	if sim != null and pause_mode == PauseMode.NONE and not sim.is_finished():
+		sim.queue_call_wave_early()
+		playtest_log.record_action("early_calls")
+		_play_ui("ui_click")
+
+
+func _on_endless_pact_chosen(pact_id: String) -> void:
+	if sim != null and not sim.is_finished():
+		sim.queue_choose_endless_pact(pact_id)
+		playtest_log.record_endless_pact(pact_id)
+		runner.paused = false
 		_play_ui("ui_click")
 
 
 func _on_order_requested(order_id: String, world_pos: Vector2) -> void:
 	if sim != null and pause_mode == PauseMode.NONE and not sim.is_finished():
 		sim.queue_order(order_id, world_pos, active_route)
+		playtest_log.record_order_cast(order_id)
 		_play_ui("order_move")
 		_notify_tutorial("tactical_order")
 
@@ -311,6 +393,7 @@ func _order_preview_style(order_id: String) -> Dictionary:
 func _on_dismiss_requested(unit_ids: Array) -> void:
 	if sim != null and pause_mode == PauseMode.NONE and not unit_ids.is_empty():
 		sim.queue_dismiss(unit_ids)
+		playtest_log.record_action("dismissals")
 		_play_ui("ui_click")
 		_notify_tutorial("dismiss_rotate")
 
@@ -386,6 +469,7 @@ func _on_drag_finished(screen_pos: Vector2, additive: bool) -> void:
 		view.set_drag_rect(Rect2(), false)
 		if sim != null and not sim.is_finished():
 			sim.queue_order(oid, end, active_route)
+			playtest_log.record_order_cast(oid)
 			_play_ui("order_move")
 			_notify_tutorial("tactical_order")
 		return
@@ -442,6 +526,7 @@ func _on_world_right_click(screen_pos: Vector2, shift: bool) -> void:
 	if hud.active_order_id != "":
 		hud.clear_active_order()
 		view.set_order_preview(false)
+		playtest_log.record_order_cancel()
 		return
 	var world_pos := _screen_to_world(screen_pos)
 	if shift:
@@ -596,6 +681,7 @@ func _on_world_touch_tap(screen_pos: Vector2) -> void:
 		hud.clear_active_order()
 		view.set_order_preview(false)
 		sim.queue_order(oid, world_pos, active_route)
+		playtest_log.record_order_cast(oid)
 		_play_ui("order_move")
 		_notify_tutorial("tactical_order")
 		return
@@ -639,6 +725,7 @@ func _on_world_touch_tap(screen_pos: Vector2) -> void:
 		return
 	selected_ids.clear()
 	_update_selection_view()
+	playtest_log.record_empty_ground_tap(screen_pos, _battle_real_elapsed)
 
 
 func _notification(what: int) -> void:
@@ -736,6 +823,8 @@ func _set_pause_mode(mode: int) -> void:
 	if audio != null:
 		audio.set_paused(mode == PauseMode.MENU or mode == PauseMode.GUIDE)
 	if prev_mode != mode:
+		if mode == PauseMode.MENU:
+			playtest_log.record_pause()
 		if mode == PauseMode.MENU or mode == PauseMode.GUIDE:
 			_play_ui("ui_panel_open")
 		elif mode == PauseMode.NONE and (prev_mode == PauseMode.MENU or prev_mode == PauseMode.GUIDE):
@@ -765,9 +854,13 @@ func _on_pause_action(action: String) -> void:
 			hud.set_pause_menu(false)
 			settings_panel.open(0)
 		"restart":
+			if not result_recorded and sim != null and sim.elapsed >= 5.0:
+				_flush_playtest_log(sim.get_snapshot(), "abandoned", "abandoned_early" if sim.elapsed < 45.0 else "abandoned_mid")
 			_set_pause_mode(PauseMode.NONE)
 			_reset_and_start()
 		"levels":
+			if not result_recorded and sim != null and sim.elapsed >= 5.0:
+				_flush_playtest_log(sim.get_snapshot(), "abandoned", "abandoned_early" if sim.elapsed < 45.0 else "abandoned_mid")
 			get_tree().change_scene_to_file("res://main/level_select.tscn")
 
 
@@ -890,6 +983,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if hud.active_order_id != "":
 			hud.clear_active_order()
 			view.set_order_preview(false)
+			playtest_log.record_order_cancel()
 		elif hud.charter_open:
 			hud.close_charter()
 			_play_ui("ui_panel_close")
@@ -1028,14 +1122,40 @@ func _setup_level_tutorial_and_cues(init_snap: Dictionary) -> void:
 
 
 func _on_tutorial_step_started(step_id: String, _step: Dictionary) -> void:
+	playtest_log.record_tutorial_start(step_id)
 	if _tutorial_contract == 1 and step_id == "command_squad" and sim != null:
 		var focus_pos := _find_enemy_spawn_pos("enemy_north")
 		camera.focus_world_point(focus_pos, -1.0, 1.0, 0.5, true)
 
 
-func _on_tutorial_sequence_finished(_skipped: bool) -> void:
+func _on_tutorial_step_completed(step_id: String) -> void:
+	playtest_log.record_tutorial_complete(step_id)
+
+
+func _on_tutorial_sequence_finished(skipped: bool) -> void:
+	playtest_log.record_tutorial_finish(skipped)
 	if _tutorial_contract == 1:
 		GameState.mark_tutorial_seen()
+
+
+func _flush_playtest_log(snapshot: Dictionary, outcome: String, loss_reason: String) -> void:
+	if _playtest_logged:
+		return
+	_playtest_logged = true
+	var payload: Dictionary = playtest_log.build_payload(snapshot, outcome, loss_reason, _battle_real_elapsed)
+	_last_summary_text = PlaytestLogScript.format_summary_text(payload)
+	playtest_log.write_summary(snapshot, outcome, loss_reason, _battle_real_elapsed)
+	if hud != null:
+		hud.set_result_summary_available(_last_summary_text != "")
+
+
+func _on_copy_summary_requested() -> void:
+	if _last_summary_text == "":
+		return
+	if DisplayServer.get_name() != "headless":
+		DisplayServer.clipboard_set(_last_summary_text)
+	if hud != null:
+		hud.set_copy_summary_feedback("已复制摘要 ✓")
 
 
 func _find_enemy_spawn_pos(route_id: String) -> Vector2:

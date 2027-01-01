@@ -56,7 +56,7 @@
 			"walkable": true,
 			"nav_cost": 1.1,
 			"speed_mult": 1.0,
-			"damage_mult": 1.1,
+			"damage_mult": 1.2,
 			"concealment": false,
 			"color": "#7D7452",
 			"pattern": "high"
@@ -120,6 +120,18 @@
 			"concealment": false,
 			"color": "#4E4842",
 			"pattern": "rock"
+		},
+		{
+			"id": "tidal_shoal",
+			"char": "t",
+			"name_cn": "潮汐滩涂",
+			"walkable": true,
+			"nav_cost": 1.25,
+			"speed_mult": 0.85,
+			"damage_mult": 1.0,
+			"concealment": false,
+			"color": "#4E6866",
+			"pattern": "tidal_shoal"
 		}
 	]
 }
