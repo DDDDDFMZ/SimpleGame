@@ -2,13 +2,17 @@
 
 俯视网格地形自动推兵 + 冒险者公会经营游戏（Godot 4.7，`640×360` 像素视口）。完整设计文档见 [Docs/README.md](Docs/README.md)。
 
-## 当前版本：v1.2.0（第一章 7 关重构 + 经济/HUD/编辑器升级）
+## 当前版本：v1.4.0-beta.1（视听沉浸脱胎 + 经济重构 + 第二章首期抢先体验）
 
-在 `v1.1.0`（Android 横屏移植与双端自适应）基础上，`v1.2.0` 完成 Wave A–D 迭代与发行清债：第一章《灰港魂账》重构为 **7 关分支战役**（5 主线 + 2 支线）并配套世界图/区域图、局内经济/声望/锻造/号令系统重构、卷轴旗帜委托板与统一暗石板 HUD、支持路线编辑与瓦片属性预览的地图编辑器、分步教学引导与镜头焦点，以及导出包瘦身与全量 **34 项** CI 无头门禁。后续迭代见 [Docs/24-短期迭代执行规划（v1.2至v1.4）.md](Docs/24-短期迭代执行规划（v1.2至v1.4）.md)。
+在 `v1.2.0`（第一章 7 关分支战役与双端自适应）基础上，`v1.4.0-beta.1` 完成视听沉浸升级、经济与战斗重构、操控/HUD 革新以及第二章《沉都雾渊》首期 3 关（`2-1..2-3`）抢先体验；全量 **39 项** 无头测试覆盖核心模拟、UI、音频与导出冒烟。
 
 ### 核心特性
 
-- **v1.3–v1.4 演进（工作区已实现，待盲测/推送）**：视听沉浸脱胎（死亡留尸/震屏跳字/雾潮与形状感知噪波水面、7 首 Lyria 4 BGM + 4 条环境音 + 52 个分层 SFX、8 张 `64×64` 人物像素头像与数据驱动 `story_cues`）；右下角 `4×2` 纯图标招募栏（4 维属性排序 + Pull-Up FIFO 部署队列）；经济方案 A/B/C1（叠加收口、锻造 Lv3 六大分支、提前召波、无尽三选一契约、`hero_level` 赋能、3 种赤旗专属敌兵 + `1-4` 伪契祭坛与两阶段 Boss）；纯本地脱敏盲测日志 `PlaytestLog` 与 [Docs/25-v1.3盲测指南与3分钟反馈问卷.md](Docs/25-v1.3盲测指南与3分钟反馈问卷.md)；**经济方案 B 四类剧情化据点**（校潮星灯塔 / 防雾盐仓 / 暗河渡船 / 赤旗魂账炉）、动态潮汐滩涂 `tidal_shoal`、`MapEditor` `[3] 据点` 模式、3 种第二章雾沼异兽与 **第二章《沉都雾渊》首批 3 张样板图/关（`2-1..2-3`）**。
+- **v1.4.0-beta.1 视听、操控与第二章首期**：
+  - **视听与氛围**：单位阵亡倒地留尸渐隐、镜头微震与分色伤害跳字、双层滚动雾潮与形状感知噪波潮汐水面；7 首 Lyria 4 BGM + 4 条环境音 + 52 个分层 SFX、8 张 `64×64` 人物像素头像、数据驱动 `story_cues`；出征界面保持章节音乐连续播放。
+  - **操控与 HUD**：右下角 `4×2` 纯图标招募栏（4 维属性排序 + 指哪选哪的 Pull-Up FIFO 批量部署队列）、单侧贴障防抖编队与非阻挡道具防卡位。
+  - **玩法与经济**：叠加收口、锻造 Lv3 六大专精分支、提前召波、无尽三选一雾潮契约、`hero_level` 赋能、5 种赤旗/伪契敌军与 `1-4` 两阶段 Boss、纯本地脱敏盲测日志 `PlaytestLog`。
+  - **第二章《沉都雾渊》抢先体验**：四类剧情化经济据点（校潮星灯塔 / 防雾盐仓 / 暗河渡船 / 赤旗魂账炉）、动态潮汐滩涂 `tidal_shoal`、`MapEditor [3] 据点` 模式、3 种雾沼异兽与 `2-1..2-3` 三张样板图/关。
 
 - **v1.2.0 第一章 7 关、经济与编辑器升级**：第一幕重构为 7 关分支结构（含 `1-2S`、`1-3S` 可选支线）与 6 张分层地图；落地声望/锻造/战术令等局内经济循环；升级卷轴/旗帜委托板、暗石板 HUD、分步教学与镜头焦点；地图编辑器支持瓦片属性预览与敌方路线编辑；Windows/Android 导出排除 `Docs/*`/`tests/*`/`tools/*` 瘦身，CI 补全全量 34 项无头测试与 Win64 构建作业。
 
@@ -19,7 +23,7 @@
 - **分层网格与三路新图**：v4 分层地图架构（`ground` / `elevation`+`ramp` / `cover` / `regions` + 可选 `splines`，兼容 v1/v2/v3），包含 `greyhaven_road.json`、`mistmarsh_road.json` 与节点 4 专属三路双渡口地图 `ledger_causeway.json`（《界港魂账堤道》）；`MapRenderer` 基于 `TileMapLayer` + 实时崖壁/岸线/路缘/桥栏过渡层渲染。
 - **双轨寻路与编队修复**：`AStarGrid2D`（玩家整组大路径）+ 缓存 Dijkstra `FlowField`（敌军/多路线检查点），64px `SpatialGrid` 空间哈希，自动/自定义编队与窄桥纵队/宽地展开；`v1.0.0` 包含**窄桥拐角防卡死修复**（`MapNav.sample_flow_target()` 狭窄通道中心漏斗引导、`_try_step()` 最小位移校验、前瞻避让抑制与净空优先角度扫描）。
 - **沉浸式像素美术与 VFX**：13 个兵种 `4×4` 原创像素精灵表、`unit_sprite.gdshader`（四色阶阵营换色/受击闪白/草丛隐蔽半透）、地形 4 变体、`64×64` 像素营地与受损态、池化 `VfxLayer`（投射物与战斗特效对象池 + 镜头微震）、倒角中世纪暗石板 UI 主题。
-- **音频系统与 Google Flow Music 管线**：`AudioService`（Deck A/B 交叉淡入、暂停 LowPass 与闪避、16 SFX + 4 UI 对象池与节流）、`default_bus_layout.tres`（Master Limiter / BGM LowPass / SFX Compressor）、7 首无缝循环 OGG BGM/过场音 + 34 组（39 个）WAV 音效，设置面板新增 **`音频`** 页签；附 Google Flow Music (Lyria 4) 分轨提示词 [Docs/audio_google_flow_prompts.md](Docs/audio_google_flow_prompts.md) 与 `tools/import_flow_bgm.py` 一键响度标准化导入脚本。在 `--headless` 无头模式下自动切换 `MODE_HEADLESS` 安全静音，无 WASAPI 报错或资源泄漏。
+- **音频系统**：`AudioService`（Deck A/B 交叉淡入、暂停 LowPass 与闪避、16 SFX + 4 UI 对象池与节流）、`default_bus_layout.tres`（Master Limiter / BGM LowPass / SFX Compressor / Ambience）、7 首无缝循环 OGG BGM/过场音 + 4 条环境音 + 34 组（52 个）WAV 音效，设置面板提供 **`音频`** 页签。在 `--headless` 无头模式下自动切换 `MODE_HEADLESS` 安全静音，无 WASAPI 报错或资源泄漏。
 - **模块化模拟层与 QA 门禁**：零 SceneTree 的 `sim/models/` 与 `sim/systems/` 五子系统（经济/波次/编队/战斗/快照）、`InputMap` 动作绑定、原生 `Control` UI、原子写入存档与迁移链、以及 `tools/run_qa_gate.ps1` 一键严格回归门禁。
 
 ## 运行与构建
@@ -89,7 +93,7 @@
 
 ## 测试与 QA 门禁
 
-一键运行完整 QA 门禁（数据校验 + 全量 34 项无头测试 + 三出身自动试玩 + 零错误/零泄漏扫描 + 可选导出冒烟）：
+一键运行完整 QA 门禁（数据校验 + 全量 39 项无头测试 + 三出身自动试玩 + 零错误/零泄漏扫描 + 可选导出冒烟）：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools/run_qa_gate.ps1 -WithExportSmoke
@@ -118,21 +122,21 @@ LICENSE                  MIT License（源代码与工程工具）
 LICENSE-ASSETS.md        CC BY-NC-SA 4.0（原创美术、音频、剧情与关卡设计）
 default_bus_layout.tres  Godot 音频总线布局（Master/BGM/SFX/UI）
 assets/art/              像素精灵、营地道具、投射物、色板、注册表与 shader
-assets/audio/            7 首 OGG BGM/过场音 + 39 个 WAV SFX
+assets/audio/            7 首 OGG BGM/过场音 + 4 条环境音 + 52 个 WAV SFX
 autoload/                GameState + SaveService + SettingsService + AudioService
 data/                    units/guilds/balance/terrain/counters/audio/origins/factions/campaign JSON
-data/maps/               v4 网格地形（6 张：greyhaven_road / greyhaven_docks / mistmarsh_road / ledger_causeway / outer_altar_ruin / endless_altar_night）
-data/levels/             第一幕 7 委托（level_01..07）+ 无尽（endless）
+data/maps/               v4 网格地形（9 张：第一章/无尽 6 张 + 第二章首期 3 张）
+data/levels/             第一幕 7 委托（level_01..07）+ 第二章首期 3 关（level_ch2_01..03）+ 无尽（endless）
 main/                    关卡选择/存档备份/设置入口、调试网格地图编辑器
 scenes/battle.*          战斗场景与控制器
 sim/                     纯逻辑模拟层 + GameData/MapData/MapNav/Formation/SpatialGrid
 sim/models/              类型化模型（BaseState/SquadState/UnitModifier/BattleEvent/BattleCommand）
-sim/systems/             五个零 SceneTree 子系统（经济/波次/编队/战斗/快照）
-tools/                   数据校验、run_qa_gate.ps1、像素/音频生成与 Google Flow BGM 导入工具
+sim/systems/             六个零 SceneTree 子系统（经济/波次/编队/战斗/地貌据点/快照）
+tools/                   数据校验与 run_qa_gate.ps1
 ui/                      AppTheme 全局主题、设置（含音频页签）/出身/出征面板、中文标签
 view/                    HUD、TileMapLayer 地图渲染、池化 VFX 层、小地图组件、相机/单位视图
-tests/                   34 项无头自动化测试 + 三出身自动试玩
-Docs/                    完整 GDD、世界观与剧情、Google Flow 音频提示词、项目组协作规范
+tests/                   39 项无头自动化测试 + 三出身自动试玩
+Docs/                    公开设计文档、世界观设定与配套小说（Docs/novel/）
 ```
 
 ## 开源协议 / License
@@ -144,11 +148,7 @@ Docs/                    完整 GDD、世界观与剧情、Google Flow 音频提
 
 Copyright (c) 2026 DDDDDFMZ. 本项目使用 Godot Engine 4.7（MIT License）构建；内嵌像素字体 **Fusion Pixel Font** 遵循 [SIL Open Font License 1.1](assets/fonts/OFL-FusionPixel.txt)。
 
-## 后续路线图（v1.2.0 → v1.4.0）
+## 后续方向
 
-唯一短期执行蓝图见 [Docs/24-短期迭代执行规划（v1.2至v1.4）.md](Docs/24-短期迭代执行规划（v1.2至v1.4）.md)：
-
-- **迭代 1（`v1.3-A`）**：视听与叙事沉浸感脱胎（死亡帧留尸/震屏/雾潮 Shader/Google Flow BGM/人物像素头像）
-- **迭代 2（`v1.3-B`）**：第一幕玩法闭环 + 经济方案 A & C1（叠加收口/锻造 Lv3 分支/提前召波/敌军生态与 `1-4` 两阶段 Boss）
-- **迭代 3（`v1.3-C`）**：首次真人盲测、安卓真机验证与决策门 D（方案 D 评估）
-- **迭代 4（`v1.4.0`）**：经济方案 B 剧情化据点 + 第二章《沉都雾渊》协同首期（3–4 关）
+- 真人盲测与安卓真机验证，根据反馈调优平衡并决定长期经济演进项
+- 基于地图编辑器继续扩充第二章《沉都雾渊》关卡与手绘场景资源

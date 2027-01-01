@@ -30,3 +30,29 @@ tests/debug_*.gd.uid
 
 # Raw AI concept art (never commit/bundle raw inputs)
 tools/art_raw/
+
+# Local-only internal docs, AI/team specs, raw world maps & offline generator scripts
+AGENTS.md
+.agents/
+Docs/audio_google_flow_prompts.md
+Docs/项目组分工与协作规范.md
+Docs/08-待办清单.md
+Docs/09-风险与决策记录.md
+Docs/20-局内经济与声望重构方案.md
+Docs/21-世界法则与三版世界地图方案.md
+Docs/22-全组复盘与规划会议纪要.md
+Docs/23-经济系统深度分析与演进可行性报告.md
+Docs/24-短期迭代执行规划（v1.2至v1.4）.md
+Docs/25-v1.3盲测指南与3分钟反馈问卷.md
+Docs/hud_art_spec.md
+Docs/Playtest-Guide.md
+Docs/Build-Release.md
+Docs/world_maps/
+tools/art_pipeline.gd
+tools/art_pipeline.gd.uid
+tools/bake_tilemap_to_json.gd
+tools/bake_tilemap_to_json.gd.uid
+tools/gen_*.py
+tools/gen_*.gd
+tools/gen_*.gd.uid
+tools/import_flow_bgm.py
